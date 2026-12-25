@@ -6,7 +6,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
 import std/[math, strutils, tables]
-import retroui, retroui/[systemall, picture]
+import retroui, retroui/[system, device, allow, picture]
 import model, omni, engine, state, look, acts
 
 type

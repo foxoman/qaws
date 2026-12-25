@@ -77,6 +77,7 @@
     const g = n.tagName.toLowerCase();
     if (g === "br" || g === "hr") return `<${g}>`;
     if (!t.trim()) return "";
+    if (g === "h1") return "";                   // (the page's name stands over the article already)
     return g === "a" && /^https?:/.test(n.href) ? `<a href="${esc(n.href)}">${t}</a>` : `<${g}>${t}</${g}>`;
   }
   function reader() {
@@ -147,9 +148,26 @@
     soon(200);
   }
 
+  // ---- a video shown alone, for the app's small window ----------------------------------------------
+  // (full screen in its own surface, which the app lays out small: one picture, drawn once)
+  function pop(m) {
+    let best = null, most = 0;
+    for (const v of document.querySelectorAll("video")) {
+      const r = v.getBoundingClientRect(), on = !v.paused && !v.ended;
+      if (v.readyState < 2 || r.width < 120 || (m.auto && (!on || v.muted || v.volume === 0))) continue;
+      const n = r.width * r.height * (on ? 10 : 1);
+      if (n > most) { most = n; best = v; }
+    }
+    if (best) best.requestFullscreen().then(() => send({ t: "popped", ok: true, w: best.videoWidth, h: best.videoHeight }),
+                                            e => send({ t: "popped", ok: false, auto: !!m.auto, why: String(e) }));
+    else browser.runtime.sendMessage({ t: "pop", auto: !!m.auto }).then(
+      r => send(Object.assign({ t: "popped", ok: false, auto: !!m.auto }, r || {})), () => send({ t: "popped", ok: false, auto: !!m.auto }));
+  }
+
   port.onMessage.addListener(m => {
     if (m.t === "zoom") { document.documentElement.style.zoom = m.z === 1 ? "" : m.z; soon(200); }
     else if (m.t === "reader") reader();
+    else if (m.t === "pop") pop(m);
     else if (m.t === "zap") { if (m.on) zapStart(); else if (zap) zap(); }
     else if (m.t === "try") tryStyle(m.css || "");
     else if (m.t === "top") scrollTo({ top: 0, behavior: "smooth" });

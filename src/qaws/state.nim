@@ -21,9 +21,9 @@ type
     engine*: int = 0              ## Engines' index
     ownSearch*: string            ## an engine of the person's own ("%s")
     hints*: bool = true           ## the engine's suggestions as one types
-    tracking*: int = 2            ## 0 off, 1 standard, 2 strict
+    tracking*: int = 1            ## 0 off, 1 standard, 2 strict
     ads*: bool = true
-    https*: int = 2               ## 0 any, 1 private spaces, 2 everywhere
+    https*: int = 1               ## 0 any, 1 private spaces, 2 everywhere
     gpc*: bool = true
     safe*: bool = true
     strip*: bool = true
@@ -52,6 +52,7 @@ type
     met*: bool = false            ## the first run's welcome was seen
     spared*: seq[string]          ## sites whose ads are let be
     listAt*: int64 = 0            ## when the block list was last fetched
+    follow*: bool = true          ## a video that plays goes to the small window as its tab is left
     background*: bool = true      ## what plays goes on with the app away
 
   Panel* = enum
@@ -65,6 +66,7 @@ type
     at*, since*: int
     was*: int64
     speed*: float
+    private*: bool                ## begun in a private space: not kept
   Addon* = object
     id*, name*, version*, about*, by*, options*, icon*, page*: string
     on*, private*, inTab*: bool
@@ -93,7 +95,7 @@ var
   addons*: seq[Addon]
   buttons*: OrderedTable[string, AddonButton]
   asks*: seq[Asked]
-  dirtyModel*, dirtyPrefs*, dirtyHistory*: int   ## (`ui.now` each last changed; 0: kept)
+  dirtyModel*, dirtyPrefs*, dirtyHistory*, dirtyDowns*: int   ## (`ui.now` each last changed; 0: kept)
   lastFocus*: int                        ## the pane that has the page's keys (a row's id)
   notice*: string                        ## the last trouble the engine told, for the diagnostics
   troubles*: seq[string]
@@ -123,6 +125,13 @@ proc loadAll*() =
   except CatchableError: history = @[]
   try: picks = picksOf(readFile(dataDir() / "picks.json"))
   except CatchableError: picks = Picks()
+  # (the downloads of before: their numbers under 0, the engine's begin at 1 each time)
+  downs.setLen(0)
+  try:
+    for x in parseJson(readFile(dataDir() / "downs.json")):
+      downs.add Down(id: -(downs.len + 1), name: x{"name"}.getStr, url: x{"url"}.getStr, mime: x{"mime"}.getStr, uri: x{"uri"}.getStr,
+                     state: x{"state"}.getStr, size: x{"size"}.getBiggestInt, got: x{"size"}.getBiggestInt)
+  except CatchableError: discard
 
 proc changed*() =
   ## The model changed: kept a moment later.
@@ -153,13 +162,20 @@ proc keepNow*(wait = false) =
   if dirtyHistory > 0:
     put("history.txt", historyText(history))
     put("picks.json", picks.toText)
+  if dirtyDowns > 0:
+    var l = newJArray()
+    for d in downs:
+      if d.private or l.len >= 200 or d.state == "going": continue
+      l.add %*{"name": d.name, "url": d.url, "mime": d.mime, "uri": d.uri, "state": d.state, "size": d.size}
+    put("downs.json", $l)
   dirtyModel = 0
   dirtyPrefs = 0
   dirtyHistory = 0
+  dirtyDowns = 0
 
 proc keepSome*() =
   ## (once a frame: what changed a second and a half ago)
-  for d in [dirtyModel, dirtyPrefs, dirtyHistory]:
+  for d in [dirtyModel, dirtyPrefs, dirtyHistory, dirtyDowns]:
     if d > 0:
       if ui.now - d > 1500:
         keepNow()
@@ -249,7 +265,7 @@ proc speedSettings*(): JsonNode =
     "network.http.speculative-parallel-limit": (if prefs.ahead: 10 else: 0),
     "network.dns.disablePrefetch": not prefs.ahead, "network.dns.disablePrefetchFromHTTPS": not prefs.ahead,
     "network.prefetch-next": prefs.ahead, "network.predictor.enabled": prefs.ahead,
-    "network.http.http3.enable": true, "network.ssl_tokens_cache_capacity": 10240,
+    "network.http.http3.enable": true, "dom.security.https_first": true, "network.ssl_tokens_cache_capacity": 10240,
     # what was seen kept close: Back is at once
     "browser.sessionhistory.max_total_viewers": 4,
     "browser.cache.disk.smart_size.enabled": false, "browser.cache.disk.capacity": 512000,

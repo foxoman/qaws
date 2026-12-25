@@ -4,7 +4,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
 import std/[json, tables, strutils, times, sets, hashes, math]
-import retroui, retroui/[jobs, systemall, mediasession, memwatch, notify]
+import retroui, retroui/[jobs, system, device, allow, mediasession, memwatch, notify]
 import model, omni, engine, state, look
 
 type
@@ -38,8 +38,9 @@ var
   sel*: Sel                        ## words chosen in a page
   reader*: ReaderPage
   extPopup*: tuple[id: int, ext: string, at: int]     ## an add-on's popup (id under 0; 0: none)
-  pip*: tuple[id, from0: int]      ## a video in a window of its own
+  pip*: tuple[id: int, w, h: int]  ## the tab whose video is in the small window, and its shape (id 0: none)
   pipR*: Rect
+  popAsked*: tuple[id, at: int]    ## a tab asked for its video, not yet answered: kept on the screen till then
   finding*: bool
   findText*: string
   barOpen*: bool                   ## the command bar
@@ -114,6 +115,13 @@ proc wake*(id: int) =
     openTab(id, u, profile = s.profile, private = s.private, desktop = r.desktop,
             shield = hostOf(u) notin prefs.spared, zoom = (if r.zoom > 0: r.zoom else: 100), state = st)
 
+proc endPip*() =
+  ## The video back in its page.
+  if pip.id == 0: return
+  tell(pip.id, "pop", "0")
+  pip = (0, 0, 0)
+  ui.redraw = true
+
 proc show*(id: int) =
   ## Tab `id` on the screen.
   if id <= 0: return
@@ -121,6 +129,13 @@ proc show*(id: int) =
   if w.i < 0: return
   if w.section != scFavorites: m.at = w.space
   if m.cur.active != id: sel.on = false
+  # (a video that plays goes on in the small window as its tab is left; back in its tab, it is the page's)
+  let was = activeId()
+  if was != id and was > 0 and pip.id == 0 and prefs.follow and live(was) != nil and live(was).media.playing and
+     not live(was).full:
+    popAsked = (was, ui.now)
+    tell(was, "pop", "1", "1")
+  elif pip.id == id: endPip()
   m.cur.active = id
   withRow(m, id, r): r.used = nowSec()
   onTop = pnNone
@@ -157,7 +172,7 @@ proc closeRow*(id: int; quiet = false) =
   let w = m.find(id)
   if w.i < 0: return
   let today = w.section == scToday
-  if today and pip.from0 == id: tell(pip.id, "unpip")
+  if pip.id == id: pip = (0, 0, 0)
   let back = if activeId() == id: openers.getOrDefault(id) else: 0
   openers.del id
   closeTab(id)
@@ -398,8 +413,12 @@ proc copyLink*(id: int) =
   tell2("Link copied")
 
 proc doPip*() =
+  ## The page's video in a small window over everything -- or back.
   let a = activeId()
-  if a > 0: tell(a, "pip")
+  if pip.id != 0: endPip()
+  elif a > 0:
+    popAsked = (a, ui.now)
+    tell(a, "pop", "1", "0")
 
 proc startNote*(i = -1) =
   if i < 0:
@@ -627,7 +646,7 @@ proc goBack*(): bool =
     let p = live(peeked.id)
     if p != nil and p.canBack: tell(peeked.id, "back") else: closePeek()
   elif sideFloat: sideFloat = false
-  elif l != nil and l.full: tell(a, "exitfull")
+  elif l != nil and l.full and pip.id != a: tell(a, "exitfull")
   elif onTop == pnNote: onTop = pnLibrary
   elif onTop != pnNone: onTop = pnNone
   elif l != nil and l.canBack: tell(a, "back")
@@ -685,6 +704,15 @@ proc said(event: string; j: JsonNode) =
         if reader.html.len < 200:
           onTop = pnNone
           tell2("This page has no article to read")
+    of "popped":
+      if j{"ok"}.getBool:
+        if pip.id == id and j{"w"}.getInt > 0 and j{"h"}.getInt > 0:
+          pip.w = j{"w"}.getInt
+          pip.h = j{"h"}.getInt
+          pipR.w = 0
+      else:
+        popAsked = (0, 0)
+        if not j{"auto"}.getBool: tell2("There is no video to put in a small window here")
     of "zapped":
       if styleFor.len > 0:
         let i = styleOf(styleFor)
@@ -720,14 +748,6 @@ proc said(event: string; j: JsonNode) =
     let n = odd()
     adopt(n, j{"key"}.getStr)
     extPopup = (n, j{"url"}.getStr, ui.now)
-  of "pip":
-    let n = odd()
-    adopt(n, j{"key"}.getStr)
-    pip = (n, id)
-  of "pipoff": pip = (0, 0)
-  of "pipend":
-    if pip.id != 0: tell(pip.id, "unpip")
-  of "nopip": tell2("There is no video to put in a small window here")
   of "close":
     if id == extPopup.id and id != 0:
       closeTab(id)
@@ -762,7 +782,13 @@ proc said(event: string; j: JsonNode) =
         break
   of "key": discard doKey(j{"name"}.getStr)
   of "full":
-    fullScreenWindow(j{"on"}.getBool or fullWindow)
+    # (a video asked for the small window is full screen in its page's surface alone)
+    if popAsked.id == id and id != 0 and j{"on"}.getBool:
+      pip = (id, 16, 9)
+      popAsked = (0, 0)
+    elif pip.id == id and id != 0:
+      if not j{"on"}.getBool: pip = (0, 0, 0)
+    else: fullScreenWindow(j{"on"}.getBool or fullWindow)
   of "gone":
     if id == activeId(): tell2("This page stopped working")
   of "download":
@@ -771,7 +797,7 @@ proc said(event: string; j: JsonNode) =
     for i in 0 ..< downs.len:
       if downs[i].id == n: at = i
     if at < 0:
-      downs.insert(Down(id: n, at: ui.now, since: ui.now), 0)
+      downs.insert(Down(id: n, at: ui.now, since: ui.now, private: privateRow(activeId())), 0)
       at = 0
       tell2("Downloading", proc () = openLib(ltDownloads), "Show")
     template d: untyped = downs[at]
@@ -787,6 +813,8 @@ proc said(event: string; j: JsonNode) =
       d.speed = if d.speed <= 0: s else: d.speed * 0.6 + s * 0.4
       d.was = d.got
       d.since = ui.now
+    if d.state != "going": dirtyDowns = max(1, ui.now)
+    if d.state == "done" and ui.paused: discard notify(tr("Downloaded"), d.name, tag = "download")
     if d.state == "done":
       let x = d
       tell2(tr("Downloaded") & " " & d.name, proc () = ask("dl.open", x.uri, x.mime), "Open")

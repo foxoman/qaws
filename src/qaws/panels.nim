@@ -5,7 +5,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
 import std/[json, strutils, times, tables, math, os]
-import retroui, retroui/[systemall, picture, jobs, gpubackend, memwatch, speedlog, systemfiles]
+import retroui, retroui/[system, device, allow, picture, jobs, gpubackend, memwatch, speedlog, systemfiles]
 import model, omni, engine, state, look, acts, side, prompts
 
 var
@@ -124,6 +124,7 @@ proc library*(r: Rect) =
         for d in downs:
           if d.state == "going": keep0.add d
         downs = keep0
+        dirtyDowns = max(1, ui.now)
     of ltNotes:
       if button("New Note", accent = true): startNote()
     of ltPasswords:
@@ -206,7 +207,9 @@ proc library*(r: Rect) =
                 gone = i
             if menuItem("Copy Link", enabled = d.url.len > 0): putClipboardText(d.url)
             if menuItem("Take off the List"): gone = i
-      if gone >= 0: downs.delete(gone)
+      if gone >= 0:
+        downs.delete(gone)
+        dirtyDowns = max(1, ui.now)
   of ltNotes:
     if m.notes.len == 0: emptyState("", tr("Nothing here"), h = dp(160), detail = tr("Write something down beside the page you read."))
     else:
@@ -545,6 +548,8 @@ proc settingsPanel*(r: Rect) =
         if pick("Archived After", a, ["Never", "12 h", "1 day", "7 days", "30 days"], "archive"):
           prefs.archive = [0, 12, 24, 168, 720][a]
           prefsChanged()
+      tableGroup "":
+        told sw("Videos Follow You", prefs.follow, about = "Leave a tab whose video plays, and it goes on in a small window.")
       tableGroup "Pinned Tabs":
         if sw("Open Links to Other Sites in a Peek", prefs.peek, about = "The pinned page stays where it is."):
           prefsChanged()
@@ -630,9 +635,13 @@ proc readerPanel*(r: Rect) =
     esc(reader.title) & "</h1><p class=m>" & esc(reader.site) & (if reader.by.len > 0: " - " & esc(reader.by) else: "") & " - " & $max(1, reader.words div 220) & " " & tr("min") &
     "</p>" & reader.html & "</body></html>")
   let vr = rect(r.x + (r.w - w) div 2, r.y + dp(50), w, r.h - dp(54))
-  pushClip(inset(vr, 2))                  # (the view without the kit's line round it)
+  # (the view without the kit's line round it: in the paper's own color)
+  let themeWas = ui.theme
+  ui.theme.line = back
+  ui.theme.edge = back
+  ui.theme.field = back
   let e = htmlView(html, height = r.h - dp(54), key = "qaws:reader")
-  popClip()
+  ui.theme = themeWas
   discard popFrame()
   if e.link.startsWith("http"): newTab(e.link)
 

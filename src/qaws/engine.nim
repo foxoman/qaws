@@ -7,6 +7,7 @@
 
 import std/[json, tables, strutils, os]
 import retroui
+from retroui/uirelays/input import interruptWaitEvent
 import omni
 when defined(android): import retroui/glue
 
@@ -195,9 +196,14 @@ proc startEngine*() =
   ## The engine started -- once, as early as can be: the first page waits for nothing else.
   if started: return
   started = true
-  when defined(android): onGlue("qaws", proc (event, data: string) =
-    try: handle(event, parseJson(data))
-    except CatchableError as e: echo "qaws: ", event, ": ", e.msg)
+  when defined(android):
+    let had = idlePollers.len
+    onGlue("qaws", proc (event, data: string) =
+      try: handle(event, parseJson(data))
+      except CatchableError as e: echo "qaws: ", event, ": ", e.msg)
+    # (kit 0.99.50 asks for events every 50 ms, at rest too, beside being woken for each -- and a wake
+    # that comes late in one of those waits is lost. Woken alone: no turn at rest, none lost)
+    if idlePollers.len > had: idlePollers.setLen(had)
   cmd("start", $config)
 
 proc configure*() =
@@ -328,6 +334,8 @@ proc handle(event: string; j: JsonNode) =
   let id = tabOf(j{"k"}.getStr)
   let l = live(id)
   ui.redraw = true
+  when defined(android):
+    if ui.paused: interruptWaitEvent()        # (away: one turn more, what changed told to the system)
   case event
   of "ready": engineVersion = j{"version"}.getStr
   of "pressed": giveKeys(id)               # (the page touched: what is typed is its own)

@@ -235,7 +235,9 @@ public final class Qaws {
         .suspendMediaWhenInactive(false)
         .fullAccessibilityTree(false)
         .userAgentMode(t.desktop ? GeckoSessionSettings.USER_AGENT_MODE_DESKTOP : GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
-        .viewportMode(t.desktop ? GeckoSessionSettings.VIEWPORT_MODE_DESKTOP : GeckoSessionSettings.VIEWPORT_MODE_MOBILE);
+        // (a page as wide as it is laid out, in a split too: a tablet's is a laptop's already, so a
+        // desktop's page needs only the desktop's name, not a width of its own)
+        .viewportMode(GeckoSessionSettings.VIEWPORT_MODE_MOBILE);
     if (t.profile.length() > 0) b.contextId(t.profile);
     if (t.ua.length() > 0) b.userAgentOverride(t.ua);
     GeckoSession s = new GeckoSession(b.build());
@@ -355,6 +357,11 @@ public final class Qaws {
         for (JSONObject o : w) tell(t, o);
       }
     }, "qaws");
+  }
+
+  static GeckoResult<Void> gesture(boolean wanted) {
+    return GeckoPreferenceController.setGeckoPref("full-screen-api.allow-trusted-requests-only", wanted,
+        GeckoPreferenceController.PREF_BRANCH_USER);
   }
 
   static void tell(Tab t, JSONObject o) {
@@ -503,7 +510,6 @@ public final class Qaws {
     s.setPromptDelegate(QawsPrompts.of(t));
     s.setPermissionDelegate(QawsPrompts.permissions(t));
     s.setMediaSessionDelegate(QawsMedia.of(t));
-    s.setPictureInPictureDelegate(QawsMedia.pip(t));
     s.setTranslationsSessionDelegate(new TranslationsController.SessionTranslation.Delegate() {
       @Override public void onOfferTranslate(GeckoSession g) { post("offer", j("k", t.key)); }
       @Override public void onTranslationStateChange(GeckoSession g, TranslationsController.SessionTranslation.TranslationState st) {
@@ -666,7 +672,6 @@ public final class Qaws {
         if (arg.equals("desktop")) {
           t.desktop = arg2.equals("1");
           g.setUserAgentMode(t.desktop ? GeckoSessionSettings.USER_AGENT_MODE_DESKTOP : GeckoSessionSettings.USER_AGENT_MODE_MOBILE);
-          g.setViewportMode(t.desktop ? GeckoSessionSettings.VIEWPORT_MODE_DESKTOP : GeckoSessionSettings.VIEWPORT_MODE_MOBILE);
           s.reload();
         } else if (arg.equals("js")) { t.js = arg2.equals("1"); g.setAllowJavascript(t.js); s.reload(); }
         else if (arg.equals("shield")) { t.tracking = arg2.equals("1"); g.setUseTrackingProtection(t.tracking); s.reload(); }
@@ -706,8 +711,17 @@ public final class Qaws {
       case "untranslate": s.getSessionTranslation().restoreOriginalPage().accept(v -> post("translated", j("k", key, "ok", true, "off", true)), x -> { }); return;
       case "text": s.getSessionPageExtractor().getPageContent().accept(v -> post("text", j("k", key, "text", v == null ? "" : v)), x -> post("text", j("k", key, "text", ""))); return;
       case "media": QawsMedia.command(t, arg, arg2); return;
-      case "pip": QawsMedia.askPip(t); return;
-      case "unpip": QawsMedia.endPip(t); return;
+      case "pop": {
+        // (a video alone in its page, for the small window: a press in the app stands for the press
+        // in the page that full screen wants -- only for the moment it is asked)
+        if (arg.equals("0")) { s.exitFullScreen(); return; }
+        final JSONObject o = j("t", "pop", "auto", arg2.equals("1"));
+        gesture(false).accept(v -> {
+          tell(t, o);
+          ui.postDelayed(new Runnable() { public void run() { gesture(true); } }, 3000);
+        }, x -> trouble("small window", x));
+        return;
+      }
       default: trouble("command", new Exception("unknown: " + what));
     }
   }

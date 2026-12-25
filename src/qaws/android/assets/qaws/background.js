@@ -57,3 +57,23 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   return { cancel: true };
 }, { urls: ["<all_urls>"] }, ["blocking"]);
 browser.tabs && browser.tabs.onRemoved && browser.tabs.onRemoved.addListener(id => counts.delete(id));
+
+// A video inside a frame of the page (a player put in it), asked full screen for the small window.
+const POP = auto => `(() => {
+  if (window === top) return null;
+  let best = null, most = 0;
+  for (const v of document.querySelectorAll("video")) {
+    const r = v.getBoundingClientRect(), on = !v.paused && !v.ended;
+    if (v.readyState < 2 || r.width < 120 || (${auto} && (!on || v.muted || v.volume === 0))) continue;
+    const n = r.width * r.height * (on ? 10 : 1);
+    if (n > most) { most = n; best = v; }
+  }
+  return best ? best.requestFullscreen().then(() => [best.videoWidth, best.videoHeight], () => null) : null;
+})()`;
+browser.runtime.onMessage.addListener((m, from) => {
+  if (m.t !== "pop" || !from.tab) return;
+  return browser.tabs.executeScript(from.tab.id, { allFrames: true, code: POP(!!m.auto) }).then(l => {
+    const r = l.find(x => Array.isArray(x));
+    return r ? { ok: true, w: r[0], h: r[1] } : { ok: false };
+  });
+});

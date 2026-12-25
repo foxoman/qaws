@@ -4,7 +4,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
 import std/[strutils, sets, math, hashes, times]
-import retroui, retroui/[jobs, systemall]
+import retroui, retroui/[jobs, system, device, allow]
 import model, omni, engine, state, look, acts
 
 var

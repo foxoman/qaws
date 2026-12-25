@@ -36,6 +36,8 @@ const Arabic* = @[
   ("Load It Again", "تحميلها من جديد"), ("Screenshot saved in Pictures", "حُفظت الصورة في الصور"), ("This page could not be translated", "تعذرت ترجمة هذه الصفحة"), ("Cleared", "تم المسح"),
   ("Password kept for", "حُفظت كلمة المرور لموقع"), ("Playing in the background", "يعمل في الخلفية"), ("Pause", "إيقاف مؤقت"), ("Play", "تشغيل"), ("Play or Pause", "تشغيل أو إيقاف"),
   ("Back to the Page", "العودة إلى الصفحة"), ("Show", "عرض"),
+  ("Its video is in the small window", "الفيديو في النافذة الصغيرة"), ("Bring It Back", "إعادته"), ("Videos Follow You", "الفيديو يتبعك"),
+  ("Leave a tab whose video plays, and it goes on in a small window.", "إن غادرت تبويبًا يعمل فيه فيديو استمر في نافذة صغيرة."),
   # a link's menu
   ("Open in New Tab", "فتح في تبويب جديد"), ("Opened behind this one", "فُتح خلف هذا التبويب"), ("Copy the Link's Words", "نسخ نص الرابط"), ("Share Link", "مشاركة الرابط"), ("Download Link", "تنزيل الرابط"),
   ("Open Picture in New Tab", "فتح الصورة في تبويب جديد"), ("Open Video in New Tab", "فتح الفيديو في تبويب جديد"), ("Open Sound in New Tab", "فتح الصوت في تبويب جديد"),
@@ -44,7 +46,7 @@ const Arabic* = @[
   # a site's card
   ("Secure connection", "اتصال آمن"), ("Not secure", "غير آمن"), ("Its certificate cannot be trusted", "لا يمكن الوثوق بشهادته"), ("Keep Ads and Trackers Out", "حجب الإعلانات والمتتبعات"),
   ("{n} kept out of this page|{n} kept out of this page", "لم يُحجب شيء|حُجب واحد من هذه الصفحة|حُجب اثنان من هذه الصفحة|حُجبت {n} من هذه الصفحة|حُجب {n} من هذه الصفحة|حُجب {n} من هذه الصفحة"),
-  ("Dark Page", "صفحة داكنة"), ("On", "يعمل"), ("Off", "متوقف"), ("Show the Original", "عرض الأصل"), ("Translating. The first time it downloads the language", "جارٍ الترجمة. في المرة الأولى تُنزَّل اللغة"),
+  ("Dark Page", "صفحة داكنة"), ("This page is dark already", "هذه الصفحة داكنة أصلًا"), ("On", "يعمل"), ("Off", "متوقف"), ("Show the Original", "عرض الأصل"), ("Translating. The first time it downloads the language", "جارٍ الترجمة. في المرة الأولى تُنزَّل اللغة"),
   ("This page's language is not known, or it is yours already", "لغة الصفحة غير معروفة، أو هي لغتك أصلًا"), ("Always Open Here", "يُفتح دائمًا هنا"), ("Links to it open in", "روابطه تُفتح في"),
   ("Clear What It Keeps Here", "مسح ما يحفظه هنا"), ("Certificate from", "الشهادة من"),
   # downloads and the library

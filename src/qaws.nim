@@ -9,7 +9,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
 import std/[os, strutils, tables, json]
-import retroui, retroui/[systemall, service, notify, gpubackend]
+import retroui, retroui/[system, device, allow, service, notify, gpubackend]
 from retroui/uirelays/services import nil
 import qaws/[model, omni, engine, state, look, acts, side, bar, prompts, pages, panels, words]
 
@@ -22,6 +22,7 @@ var
   serving = false
   servedAt = 0
   freshStart = true
+  floatsTold = false
 when defined(android):
   var askedLink: services.JavaAsked
 
@@ -101,6 +102,9 @@ pauseHooks.add proc () {.nimcall.} =
   if not ready: return
   for id in panes(): keepState(id)
   keepNow(wait = true)
+  # (kit 0.99.50: its at-rest trim is never done while an app is away, and its loop turns without end
+  # waiting for it -- the trim is put off till the app is back)
+  restTrimMs = 0
 
 uiLook = lookHarmony
 systemColors = false
@@ -110,6 +114,7 @@ setBareWindow()
 
 app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
   if not ready: begin()
+  if restTrimMs == 0 and not ui.paused: restTrimMs = 3000
   when defined(qawsLog):
     if ui.paused: echo "QAWS away: frame ", ui.frameNo, " at ", ui.now
   language()
@@ -123,7 +128,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
   let a = activeId()
   let l = live(a)
   let pipped = inPictureInPicture()
-  let full = (l != nil and l.full and onTop == pnNone) or pipped
+  let full = (l != nil and l.full and pip.id != a and onTop == pnNone) or pipped
   let whole = rect(0, 0, ui.w, ui.h)
 
   # ---- keys ----
@@ -242,6 +247,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
   for (id, r) in pageRects: on.add id
   if extPopup.id != 0: on.add extPopup.id
   if pip.id != 0: on.add pip.id
+  if popAsked.id != 0 and popAsked.id notin on and live(popAsked.id) != nil: on.add popAsked.id
   for id in on:
     if not isActive(id) and live(id) != nil: setActive(id, true, front = id == a or id == peeked.id)
   for id in wasOn:
@@ -253,6 +259,11 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
   padsOff()
   tellMedia()
   background()
+  # (Home pressed while a video is large or in the small window: it goes on in the system's own)
+  let floats = pip.id != 0 or (l != nil and l.full and l.media.playing)
+  if floats != floatsTold:
+    floatsTold = floats
+    setAutoPip(floats, (if pip.id != 0: pip.w else: 16), (if pip.id != 0: pip.h else: 9))
   tend()
   keepSome()
   freshStart = false

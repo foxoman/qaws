@@ -5,7 +5,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
 import std/[json, strutils, tables, math]
-import retroui, retroui/[systemall, picture, device]
+import retroui, retroui/[system, device, allow, picture]
 import model, omni, engine, state, look, acts, side
 
 var
@@ -19,6 +19,7 @@ var
   findShown = false
   pageRects*: seq[(int, Rect)]     ## the panes on the screen this frame
   pipMove: tuple[on: bool, dx, dy: int]
+  pipSizes = false
 
 proc corners(r: Rect; radius: float; c: Color) =
   ## The page's corners rounded: the window's color over them (a page is a surface of the system's).
@@ -132,6 +133,13 @@ proc page(r: Rect; id: int; focused, single, bar: bool; clear: bool) =
       emptyState("", tr("This page stopped working"), h = dp(90), detail = tr("Its part of the browser closed. Your other tabs are fine."))
       if button("Load It Again", accent = true, isDefault = focused, w = dp(320), h = dp(44)): wake(id)
       discard popFrame()
+  elif pip.id == id:
+    # (its video is in the small window, its page with it)
+    fill(pr, pal.card)
+    pushFrame(rect(pr.x + (pr.w - dp(320)) div 2, pr.y + pr.h div 3, dp(320), 0))
+    emptyState("", tr("Its video is in the small window"), h = dp(70))
+    if button("Bring It Back", w = dp(320), h = dp(44)): endPip()
+    discard popFrame()
   else:
     pageRects.add (id, pr)
     drawPage(id, pr, clear)
@@ -470,12 +478,15 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
   let styled0 = si >= 0 and m.styles[si].on and dragStyle(m.styles[si]).len > 0
   if host.len > 0:
     if rowSwitch("Dark Page", m.styles[si].on and m.styles[si].dark, "dark", "moon"):
-      m.styles[si].dark = not (m.styles[si].on and m.styles[si].dark)
-      m.styles[si].on = true
-      tellStyles()
-      tell(a, "tell", $(%*{"t": "try", "css": dragStyle(m.styles[si])}))
-      if not m.styles[si].dark: tell(a, "reload", "0")
-      changed()
+      # (turning a dark page's colors round would make it light)
+      if not m.styles[si].dark and l.tone.a > 0 and luma(l.tone) < 0.3: tell2("This page is dark already")
+      else:
+        m.styles[si].dark = not (m.styles[si].on and m.styles[si].dark)
+        m.styles[si].on = true
+        tellStyles()
+        tell(a, "tell", $(%*{"t": "try", "css": dragStyle(m.styles[si])}))
+        if not m.styles[si].dark: tell(a, "reload", "0")
+        changed()
     if rowPress("This Site's Own Style", "paintbrush", "style", if styled0: tr("On") else: ""): startStyle()
   # its language
   if l.langNow.len > 0:
@@ -628,47 +639,60 @@ proc drawExtPopup*(area: Rect) =
 
 proc drawPip*(area: Rect) =
   ## A page's video in a small window over everything; the app away, it is the system's.
+  if popAsked.id != 0 and ui.now - popAsked.at > 4000: popAsked = (0, 0)
   if pip.id == 0: return
   let l = live(pip.id)
   if l == nil:
-    pip = (0, 0)
+    pip = (0, 0, 0)
     return
   if inPictureInPicture():
     drawPage(pip.id, rect(0, 0, ui.w, ui.h), false)
     return
-  if pipR.w == 0: pipR = rect(area.x + area.w - dp(380), area.y + area.h - dp(230), dp(360), dp(203))
+  # (its shape the video's own, at the page's lower corner until it is dragged)
+  let shape = clamp(float(pip.w) / float(max(1, pip.h)), 0.4, 2.6)
+  if pipR.w == 0:
+    let w = if shape >= 1: dp(380) else: dp(220)
+    let h = int(float(w) / shape)
+    pipR = rect(area.x + area.w - w - dp(16), area.y + area.h - h - dp(16), w, h)
   pipR.x = clamp(pipR.x, dp(8), max(dp(8), ui.w - pipR.w - dp(8)))
   pipR.y = clamp(pipR.y, ui.safe.top + dp(8), max(ui.safe.top + dp(8), ui.h - pipR.h - dp(8)))
   let r = pipR
   beginFloating(r)
-  shadow(r, dpf(14))
-  if not isActive(pip.id): setActive(pip.id, true)
+  shadow(r, dpf(6))
   drawPage(pip.id, r, false)
   let id = idOfLabel("qaws", "pip")
   let h = interact(id, r, focusable = false, drags = true)
+  # (its lower corner makes it larger or smaller, anywhere else moves it)
   if h.dragging:
-    if not pipMove.on: pipMove = (true, ui.mx - pipR.x, ui.my - pipR.y)
-    pipR.x = ui.mx - pipMove.dx
-    pipR.y = ui.my - pipMove.dy
+    if not pipMove.on:
+      pipMove = (true, ui.mx - pipR.x, ui.my - pipR.y)
+      pipSizes = h.startX > r.x + r.w - dp(44) and h.startY > r.y + r.h - dp(44)
+    if pipSizes:
+      pipR.w = clamp(ui.mx - pipR.x, dp(200), max(dp(200), ui.w * 7 div 10))
+      pipR.h = int(float(pipR.w) / shape)
+    else:
+      pipR.x = ui.mx - pipMove.dx
+      pipR.y = ui.my - pipMove.dy
   else: pipMove.on = false
-  let show0 = animated(if h.hover or h.down: 1.0 else: 0.55, 160)
+  let show0 = animated(if h.hover or h.down: 1.0 else: 0.6, 160)
   let b = dp(38)
   template btn(x: int; glyph, tip: string): bool =
     let q = rect(x, r.y + dp(8), b, b)
     roundRect(q, dpf(19), color(0, 0, 0, int(150 * show0)))
     iconButton("pip" & glyph, glyph, tip, q, ink = color(255, 255, 255), size = 16, radius = 19).clicked
-  if btn(r.x + dp(8), "x", "Close"): tell(pip.id, "unpip")
+  if btn(r.x + dp(8), "x", "Close"):
+    tell(pip.id, "media", "pause")
+    endPip()
   elif btn(r.x + r.w - b - dp(8), "corner-down-left", "Back to the Page"):
-    let f = pip.from0
-    tell(pip.id, "unpip")
+    let f = pip.id
+    endPip()
     if m.has(f): show(f)
-  else:
-    let src = live(pip.from0)
-    if src != nil and src.media.here:
-      let q = rect(r.x + (r.w - dp(52)) div 2, r.y + (r.h - dp(52)) div 2, dp(52), dp(52))
-      roundRect(q, dpf(26), color(0, 0, 0, int(150 * show0)))
-      if iconButton("pipplay", if src.media.playing: "pause" else: "play", "Play or Pause", q, ink = color(255, 255, 255), size = 22, radius = 26).clicked:
-        tell(pip.from0, "media", if src.media.playing: "pause" else: "play")
+  elif l.media.here:
+    let q = rect(r.x + (r.w - dp(52)) div 2, r.y + (r.h - dp(52)) div 2, dp(52), dp(52))
+    roundRect(q, dpf(26), color(0, 0, 0, int(150 * show0)))
+    if iconButton("pipplay", if l.media.playing: "pause" else: "play", "Play or Pause", q, ink = color(255, 255, 255), size = 22, radius = 26).clicked:
+      tell(pip.id, "media", if l.media.playing: "pause" else: "play")
+  if canHover() and h.hover and ui.mx > r.x + r.w - dp(44) and ui.my > r.y + r.h - dp(44): ui.cursor = curSizeNWSE
   endFloating()
 
 proc drawToast*() =

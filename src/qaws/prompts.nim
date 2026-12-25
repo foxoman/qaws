@@ -4,7 +4,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
 import std/[json, strutils, tables]
-import retroui, retroui/[systemall, systemfiles]
+import retroui, retroui/[system, device, allow, systemfiles]
 import omni, engine, state, look, acts
 
 proc permWords(p: string): string =
