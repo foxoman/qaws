@@ -31,8 +31,9 @@ to its maker.
 
 **And** a reader, translation on the tablet itself, a style of your own for any site (dark, a tint,
 another font, parts hidden, CSS and scripts), notes, downloads, PDF, print, a picture of a whole
-page, a video in a small window, sound that goes on with the screen off, bookmarks and Arc's sidebar
-brought in.
+page, an article read aloud, sound that goes on with the screen off, bookmarks and Arc's sidebar
+brought in. A video that plays follows you: leave its tab and it goes on in a small window, leave
+Qaws and it is Android's own.
 
 ## Shortcuts
 

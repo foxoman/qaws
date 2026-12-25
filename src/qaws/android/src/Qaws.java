@@ -359,11 +359,6 @@ public final class Qaws {
     }, "qaws");
   }
 
-  static GeckoResult<Void> gesture(boolean wanted) {
-    return GeckoPreferenceController.setGeckoPref("full-screen-api.allow-trusted-requests-only", wanted,
-        GeckoPreferenceController.PREF_BRANCH_USER);
-  }
-
   static void tell(Tab t, JSONObject o) {
     if (t.port == null) { if (t.waiting.size() < 20) t.waiting.add(o); return; }
     try { t.port.postMessage(o); } catch (Throwable x) { trouble("page script", x); }
@@ -726,17 +721,10 @@ public final class Qaws {
       case "untranslate": s.getSessionTranslation().restoreOriginalPage().accept(v -> post("translated", j("k", key, "ok", true, "off", true)), x -> { }); return;
       case "text": s.getSessionPageExtractor().getPageContent().accept(v -> post("text", j("k", key, "text", v == null ? "" : v)), x -> post("text", j("k", key, "text", ""))); return;
       case "media": QawsMedia.command(t, arg, arg2); return;
-      case "pop": {
-        // (a video alone in its page, for the small window: a press in the app stands for the press
-        // in the page that full screen wants -- only for the moment it is asked)
-        if (arg.equals("0")) { s.exitFullScreen(); return; }
-        final JSONObject o = j("t", "pop", "auto", arg2.equals("1"));
-        gesture(false).accept(v -> {
-          tell(t, o);
-          ui.postDelayed(new Runnable() { public void run() { gesture(true); } }, cfg("slow", false) ? 30000 : 2500);
-        }, x -> trouble("small window", x));
+      case "pop":
+        // (a video alone in its page, for the small window -- or back: the page script's)
+        tell(t, j("t", "pop", "on", arg.equals("1"), "auto", arg2.equals("1")));
         return;
-      }
       default: trouble("command", new Exception("unknown: " + what));
     }
   }

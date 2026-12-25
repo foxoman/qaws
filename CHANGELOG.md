@@ -11,5 +11,10 @@ The first one: a browser for Android tablets in the manner of Arc, on GeckoView 
 - Firefox's add-ons: put in from Mozilla's site, what they ask said first, their buttons and popups.
 - Ads and trackers kept out; secure connections; passwords encrypted on the device.
 - Reader, translation on the device, dark pages, a style of its own for a site, parts of a page hidden.
-- Downloads, notes, archive, PDF, print, a picture of a whole page, a video in a small window.
+- Downloads, notes, archive, PDF, print, a picture of a whole page.
+- A video that plays goes on in a small window as you leave its tab, one in a frame of the page too;
+  sound goes on with the app away, with Android's own controls.
+- An article read aloud.
+- Quick starts: the connection to a site is opened while its address is typed, and Android's slow
+  extra DNS question is not asked.
 - English and Arabic, light and dark.

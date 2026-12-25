@@ -58,26 +58,92 @@ browser.webRequest.onBeforeRequest.addListener(d => {
 }, { urls: ["<all_urls>"] }, ["blocking"]);
 browser.tabs && browser.tabs.onRemoved && browser.tabs.onRemoved.addListener(id => counts.delete(id));
 
-// A video inside a frame of the page (a player put in it), asked full screen for the small window.
-const POP = auto => `(() => {
-  if (window === top) return null;
-  let best = null, most = 0;
-  for (const v of document.querySelectorAll("video")) {
-    const r = v.getBoundingClientRect(), on = !v.paused && !v.ended;
-    if (v.readyState < 2 || r.width < 120 || (${auto} && (!on || v.muted || v.volume === 0))) continue;
-    const n = r.width * r.height * (on ? 10 : 1);
-    if (n > most) { most = n; best = v; }
-  }
-  const full = n => best.requestFullscreen().catch(e => {
-    if (n > 9) throw e;
-    return new Promise(r => setTimeout(r, 150)).then(() => full(n + 1));
-  });
-  return best ? full(0).then(() => [best.videoWidth, best.videoHeight], () => null) : null;
-})()`;
+// A video alone in its page, for the app's small window: the best one of all the page's frames is put
+// over everything (the page's top layer, where a popover is: no parent cuts it, no leave is needed) and
+// fills the page, which the app then lays out small. The frames it is in fill theirs.
+const ALONE = `[data-qaws-pop] { display: block !important; visibility: visible !important; opacity: 1 !important;
+  position: fixed !important; inset: 0 !important; width: 100% !important; height: 100% !important;
+  min-width: 0 !important; min-height: 0 !important; max-width: none !important; max-height: none !important;
+  margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important;
+  transform: none !important; translate: none !important; scale: none !important; rotate: none !important;
+  clip-path: none !important; filter: none !important; transition: none !important; animation: none !important;
+  object-fit: contain !important; background: #000 !important; }`;
+const POPS = `(() => {
+  if (window.qawsPop) return;
+  const up = [];                                       // (what fills this frame)
+  let best = null, id = "", key = "";
+  const lone = e => {
+    if (e.hasAttribute("data-qaws-pop")) return;
+    const had = e.getAttribute("popover");
+    e.setAttribute("popover", "manual");
+    e.setAttribute("data-qaws-pop", "");
+    try { e.showPopover(); }
+    catch (x) { back1([e, had]); throw x; }
+    up.push([e, had]);
+  };
+  const back1 = ([e, had]) => {
+    try { e.hidePopover(); } catch (x) { }
+    e.removeAttribute("data-qaws-pop");
+    if (had === null) e.removeAttribute("popover"); else e.setAttribute("popover", had);
+  };
+  const all = root => {                                // (players of their own keep theirs in a shadow)
+    const l = [...root.querySelectorAll("video")];
+    for (const e of root.querySelectorAll("*")) {
+      const s = e.openOrClosedShadowRoot;
+      if (s) l.push(...all(s));
+    }
+    return l;
+  };
+  const told = () => { if (window !== top) parent.postMessage("qaws-pop " + key, "*"); };
+  addEventListener("message", e => {                   // (a frame in this one shows it: that frame, large)
+    if (!key || e.data !== "qaws-pop " + key) return;
+    e.stopImmediatePropagation();
+    for (const f of document.querySelectorAll("iframe, frame, embed, object"))
+      if (f.contentWindow === e.source) { try { lone(f); told(); } catch (x) { } }
+    key = "";
+  }, true);
+  window.qawsPop = {
+    look(auto, k) {
+      key = k;
+      best = null;
+      let most = 0;
+      for (const v of all(document)) {
+        const r = v.getBoundingClientRect(), on = !v.paused && !v.ended;
+        if (v.readyState < 2 || r.width < 120 || (auto && (!on || v.muted || v.volume === 0))) continue;
+        const n = r.width * r.height * (on ? 10 : 1);
+        if (n > most) { most = n; best = v; }
+      }
+      id = best ? k + Math.random() : "";
+      return [most, id];
+    },
+    async take(which) {
+      if (!which || which !== id || !best) return null;
+      if (document.fullscreenElement) await document.exitFullscreen().catch(() => 0);
+      lone(best);
+      const v = best;                                  // (the page took it away: the app is told)
+      v.addEventListener("toggle", e => {
+        if (e.newState === "closed" && v.hasAttribute("data-qaws-pop")) browser.runtime.sendMessage({ t: "unpopped" });
+      });
+      told();
+      return [best.videoWidth, best.videoHeight];
+    },
+    back() { key = ""; while (up.length) back1(up.pop()); }
+  };
+})();`;
+const everywhere = (tab, code) =>
+  browser.tabs.executeScript(tab, { allFrames: true, matchAboutBlank: true, runAt: "document_start", code });
+async function popIn(tab, auto) {
+  await browser.tabs.insertCSS(tab, { allFrames: true, matchAboutBlank: true, cssOrigin: "user", runAt: "document_start", code: ALONE });
+  const key = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const l = await everywhere(tab, POPS + ` qawsPop.look(${!!auto}, "${key}")`);
+  const best = l.filter(x => x && x[1]).sort((a, b) => b[0] - a[0])[0];
+  if (!best) return { ok: false };
+  const r = (await everywhere(tab, `qawsPop.take("${best[1]}")`)).find(x => Array.isArray(x));
+  return r ? { ok: true, w: r[0], h: r[1] } : { ok: false };
+}
 browser.runtime.onMessage.addListener((m, from) => {
+  if (m.t === "unpopped" && from.tab) { browser.tabs.sendMessage(from.tab.id, m, { frameId: 0 }); return; }
   if (m.t !== "pop" || !from.tab) return;
-  return browser.tabs.executeScript(from.tab.id, { allFrames: true, code: POP(!!m.auto) }).then(l => {
-    const r = l.find(x => Array.isArray(x));
-    return r ? { ok: true, w: r[0], h: r[1] } : { ok: false };
-  });
+  if (m.on) return popIn(from.tab.id, m.auto).catch(e => ({ ok: false, why: String(e) }));
+  return everywhere(from.tab.id, "window.qawsPop && qawsPop.back(); 0").then(() => ({ ok: true }), () => ({ ok: false }));
 });

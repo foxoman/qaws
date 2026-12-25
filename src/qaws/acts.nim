@@ -41,7 +41,6 @@ var
   pip*: tuple[id: int, w, h: int]  ## the tab whose video is in the small window, and its shape (id 0: none)
   pipR*: Rect
   popAsked*: tuple[id, at: int]    ## a tab asked for its video, not yet answered: kept on the screen till then
-  showWait: tuple[id, at: int]     ## the tab to be shown once it has
   finding*: bool
   findText*: string
   barOpen*: bool                   ## the command bar
@@ -123,28 +122,18 @@ proc endPip*() =
   pip = (0, 0, 0)
   ui.redraw = true
 
-const PopWait = when defined(qawsLog): 25_000 else: 450
-  ## How long a tab's video is waited for before the tab is left (ms; an emulator is slow).
-
-proc show*(id: int; now = false) =
+proc show*(id: int) =
   ## Tab `id` on the screen.
   if id <= 0: return
   let w = m.find(id)
   if w.i < 0: return
+  # (a video that plays goes on in the small window as its tab is left; back in its tab, it is the page's)
   let was = activeId()
-  if was != id and not now:
-    # (a video that plays goes on in the small window as its tab is left: it is asked first -- the
-    # engine gives it only to the tab in front --, the tab left as it is given, a blink later)
-    if showWait.id != 0:
-      showWait.id = id
-      return
-    let l = live(was)
-    if was > 0 and id notin panes() and pip.id == 0 and prefs.follow and l != nil and l.media.playing and not l.full and onTop == pnNone:
-      popAsked = (was, ui.now)
-      showWait = (id, ui.now)
-      tell(was, "pop", "1", "1")
-      wakeIn(PopWait)
-      return
+  let l = live(was)
+  if was > 0 and was != id and pip.id == 0 and popAsked.id == 0 and prefs.follow and l != nil and l.media.playing and
+     not l.full and id notin panes():
+    popAsked = (was, ui.now)
+    tell(was, "pop", "1", "1")
   if pip.id == id: endPip()
   if w.section != scFavorites: m.at = w.space
   if m.cur.active != id: sel.on = false
@@ -156,15 +145,23 @@ proc show*(id: int; now = false) =
   wake(id)
   changed()
 
+proc popped(id: int; w, h: int; auto: bool) =
+  ## Tab `id`'s video is alone in its page: the page drawn in the small window.
+  if popAsked.id != id or not m.has(id): return
+  popAsked = (0, 0)
+  if auto and id in panes():               # (its tab is on the screen again)
+    tell(id, "pop", "0")
+    return
+  pip = (id, (if w > 0: w else: 16), (if h > 0: h else: 9))
+  pipR.w = 0
+  ui.redraw = true
+
 proc settle*() =
-  ## (once a frame: the tab asked for shown, its video given or not coming)
-  if popAsked.id != 0 and ui.now - popAsked.at > PopWait + 200: popAsked = (0, 0)
-  if showWait.id != 0:
-    if popAsked.id == 0 or ui.now - showWait.at > PopWait:
-      let id = showWait.id
-      showWait = (0, 0)
-      show(id, now = true)
-    else: wakeIn(max(1, PopWait - (ui.now - showWait.at)))
+  ## (once a frame: a page that never answered is not kept working for it)
+  if popAsked.id == 0: return
+  const Wait = when defined(qawsLog): 60_000 else: 5000      # (an emulator is slow)
+  if ui.now - popAsked.at > Wait: popAsked = (0, 0)
+  else: wakeIn(Wait - (ui.now - popAsked.at) + 1)
 
 proc newTab*(url: string; space = -1; front = true; under = 0): int {.discardable.} =
   let s = if space >= 0: space else: m.at
@@ -727,14 +724,12 @@ proc said(event: string; j: JsonNode) =
           onTop = pnNone
           tell2("This page has no article to read")
     of "popped":
-      if j{"ok"}.getBool:
-        if pip.id == id and j{"w"}.getInt > 0 and j{"h"}.getInt > 0:
-          pip.w = j{"w"}.getInt
-          pip.h = j{"h"}.getInt
-          pipR.w = 0
+      if j{"ok"}.getBool: popped(id, j{"w"}.getInt, j{"h"}.getInt, j{"auto"}.getBool)
       else:
         popAsked = (0, 0)
         if not j{"auto"}.getBool: tell2("There is no video to put in a small window here")
+    of "unpopped":
+      if pip.id == id: pip = (0, 0, 0)
     of "zapped":
       if styleFor.len > 0:
         let i = styleOf(styleFor)
@@ -804,14 +799,11 @@ proc said(event: string; j: JsonNode) =
         break
   of "key": discard doKey(j{"name"}.getStr)
   of "full":
-    # (a video asked for the small window is full screen in its page's surface alone)
-    if popAsked.id == id and id != 0 and j{"on"}.getBool:
-      pip = (id, 16, 9)
-      popAsked = (0, 0)
-    elif pip.id == id and id != 0:
-      if not j{"on"}.getBool: pip = (0, 0, 0)
-    else: fullScreenWindow(j{"on"}.getBool or fullWindow)
+    if pip.id != id or id == 0: fullScreenWindow(j{"on"}.getBool or fullWindow)
+  of "start":
+    if pip.id == id and id != 0: pip = (0, 0, 0)       # (a new page: its video went with the old)
   of "gone":
+    if pip.id == id: pip = (0, 0, 0)
     if id == activeId(): tell2("This page stopped working")
   of "download":
     let n = j{"id"}.getInt

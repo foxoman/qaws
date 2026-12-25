@@ -20,6 +20,7 @@ var
   pageRects*: seq[(int, Rect)]     ## the panes on the screen this frame
   pipMove: tuple[on: bool, dx, dy: int]
   pipSizes = false
+  leaves = 0                       ## (a pane asked out of its split)
 
 proc corners(r: Rect; radius: float; c: Color) =
   ## The page's corners rounded: the window's color over them (a page is a surface of the system's).
@@ -62,10 +63,7 @@ proc pageBar(r: Rect; id: int; single: bool) =
       if l != nil and l.loading: tell(id, "halt") else: tell(id, "reload", "0")
   if not single:
     if iconButton("bx" & k, "x", "Leave the Split", atEnd(), ink = soft, size = 16).clicked:
-      m.leaveSplit(id)
-      if activeId() == id:
-        discard
-      changed()
+      leaves = id                          # (once the panes are drawn: they are of the split as it is)
   let tune = atEnd()
   if iconButton("bsite" & k, "sliders-horizontal", "This Site", tune, ink = soft, on = siteCard and activeId() == id).clicked:
     if activeId() != id: show(id)
@@ -174,6 +172,10 @@ proc nothing(r: Rect) =
 
 proc drawPages*(r: Rect; bar: bool) =
   ## The tabs on the screen in `r`: one, or a split's.
+  if leaves != 0:
+    m.leaveSplit(leaves)
+    leaves = 0
+    changed()
   pageRects.setLen(0)
   pageDrop = r
   let ps = panes()

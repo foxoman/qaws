@@ -149,25 +149,10 @@
   }
 
   // ---- a video shown alone, for the app's small window ----------------------------------------------
-  // (full screen in its own surface, which the app lays out small: one picture, drawn once)
-  function pop(m) {
-    let best = null, most = 0;
-    for (const v of document.querySelectorAll("video")) {
-      const r = v.getBoundingClientRect(), on = !v.paused && !v.ended;
-      if (v.readyState < 2 || r.width < 120 || (m.auto && (!on || v.muted || v.volume === 0))) continue;
-      const n = r.width * r.height * (on ? 10 : 1);
-      if (n > most) { most = n; best = v; }
-    }
-    // (the leave to do it without a press reaches this process a moment after the asking)
-    const full = n => best.requestFullscreen().catch(e => {
-      if (n > 11) throw e;
-      return new Promise(r => setTimeout(r, 150)).then(() => full(n + 1));
-    });
-    if (best) full(0).then(() => send({ t: "popped", ok: true, w: best.videoWidth, h: best.videoHeight }),
-                           e => send({ t: "popped", ok: false, auto: !!m.auto, why: String(e) }));
-    else browser.runtime.sendMessage({ t: "pop", auto: !!m.auto }).then(
-      r => send(Object.assign({ t: "popped", ok: false, auto: !!m.auto }, r || {})), () => send({ t: "popped", ok: false, auto: !!m.auto }));
-  }
+  // (background.js looks in every frame of the page)
+  const pop = m => browser.runtime.sendMessage({ t: "pop", on: m.on, auto: !!m.auto }).catch(() => null).then(
+    r => { if (m.on) send(Object.assign({ t: "popped", ok: false, auto: !!m.auto }, r || {})); });
+  browser.runtime.onMessage.addListener(m => { if (m.t === "unpopped") send({ t: "unpopped" }); });
 
   port.onMessage.addListener(m => {
     if (m.t === "zoom") { document.documentElement.style.zoom = m.z === 1 ? "" : m.z; soon(200); }

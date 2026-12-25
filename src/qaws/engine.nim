@@ -79,6 +79,7 @@ else:
   var
     fakes: Table[string, Fake]
     fakeShots: Table[string, Bitmap]
+    owed: seq[(string, JsonNode)]          # (answers that come a frame later, as the engine's do)
   proc later(event: string; j: JsonNode) = handle(event, j)
   proc fakeTitle(u: string): string =
     let h = hostOf(u)
@@ -114,6 +115,8 @@ else:
   proc fakeStep*() =
     ## (once a frame: the loads that are done)
     var done: seq[string]
+    let now = move(owed)
+    for (e, j) in now: later(e, j)
     for k, f in fakes:
       if f.begun > 0 and ui.now - f.begun > 260: done.add k
     for k in done:
@@ -154,6 +157,10 @@ else:
     of "find": later("found", %*{"k": a(0), "at": (if a(1).len > 0: 1 else: 0), "of": (if a(1).len > 0: 7 else: 0)})
     of "media":
       if a(1) in ["play", "pause"]: later("media", %*{"k": a(0), "on": a(1) == "play"})
+    of "pop":
+      if a(1) == "1":
+        owed.add ("page", %*{"k": a(0), "t": "popped", "ok": true, "auto": a(2) == "1", "w": 640, "h": 360})
+        wakeIn(30)
     of "tell":
       let o = parseJson(a(1))
       if o{"t"}.getStr == "reader":
