@@ -571,7 +571,11 @@ public final class Qaws {
       else if (v instanceof Integer) l.add(GeckoPreferenceController.SetGeckoPreference.setIntPref(k, (Integer) v, at));
       else if (v instanceof String) l.add(GeckoPreferenceController.SetGeckoPreference.setStringPref(k, (String) v, at));
     }
-    if (l.size() > 0) GeckoPreferenceController.setGeckoPrefs(l).accept(r -> { }, x -> trouble("speed settings", x));
+    // (kept in the engine's own profile: told again only when one of them, or the engine, has changed)
+    final String mark = p.toString() + org.mozilla.geckoview.BuildConfig.MOZ_APP_BUILDID;
+    final android.content.SharedPreferences kept = act.getSharedPreferences("qaws", 0);
+    if (mark.equals(kept.getString("prefs", ""))) return;
+    if (l.size() > 0) GeckoPreferenceController.setGeckoPrefs(l).accept(r -> kept.edit().putString("prefs", mark).apply(), x -> trouble("speed settings", x));
   }
 
   // ---- the app's commands ---------------------------------------------------------------------------
@@ -607,11 +611,22 @@ public final class Qaws {
     return "1";
   }
 
+  static org.mozilla.geckoview.GeckoWebExecutor warmer;
+  static String warmed = "";
+
   static void command(final Activity a, String what, final String key, String arg, String arg2, String[] args) throws Exception {
     if (act != a) act = a;
     switch (what) {
       case "start": start(a); return;
       case "config": apply(); return;
+      case "warm": {
+        // (the way to a site opened -- its name looked up, its handshake done -- before it is gone to)
+        if (runtime == null || !key.startsWith("http") || key.equals(warmed)) return;
+        warmed = key;
+        if (warmer == null) warmer = new org.mozilla.geckoview.GeckoWebExecutor(runtime);
+        warmer.speculativeConnect(key);
+        return;
+      }
       case "answer": {
         Asked q;
         synchronized (asked) { q = asked.remove(Integer.parseInt(key)); }
@@ -718,7 +733,7 @@ public final class Qaws {
         final JSONObject o = j("t", "pop", "auto", arg2.equals("1"));
         gesture(false).accept(v -> {
           tell(t, o);
-          ui.postDelayed(new Runnable() { public void run() { gesture(true); } }, 3000);
+          ui.postDelayed(new Runnable() { public void run() { gesture(true); } }, cfg("slow", false) ? 30000 : 2500);
         }, x -> trouble("small window", x));
         return;
       }

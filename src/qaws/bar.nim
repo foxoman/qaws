@@ -20,7 +20,13 @@ var
 proc askHints(q: string) =
   ## The search engine's suggestions, asked a moment after the typing stops; nothing of a private
   ## space's is sent.
-  if not prefs.hints or m.cur.private or q.len < 2 or looksLikeUrl(q): return
+  if m.cur.private or q.len < 2: return
+  if prefs.ahead:
+    # (the connection made while the rest is typed: the page begins sooner)
+    let to = if looksLikeUrl(q): toUrl(q) else: go(q, prefs.engine, prefs.ownSearch)
+    let h = hostOf(to)
+    if h.len > 3 and '.' in h: ask("warm", "https://" & h & "/")
+  if not prefs.hints or looksLikeUrl(q): return
   let (e, w) = engineOf(q, prefs.engine)
   let u = Engines[e].hints
   if u.len == 0 or w.len == 0: return

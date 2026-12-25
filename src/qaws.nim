@@ -123,6 +123,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
     tellEngine(isDark())
   when not defined(android): fakeStep()
   fromOutside()
+  settle()
   let (drawn, toward) = swipePart()
   paint(drawn, toward)
   let a = activeId()
@@ -184,6 +185,8 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
     of pnNote: notePanel(area)
     of pnWelcome: welcome(area)
     of pnNone: discard
+
+  if onTop != pnReader: readerGone()
 
   if not full:
     # ---- the sidebar ----

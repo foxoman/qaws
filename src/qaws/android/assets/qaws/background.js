@@ -68,7 +68,11 @@ const POP = auto => `(() => {
     const n = r.width * r.height * (on ? 10 : 1);
     if (n > most) { most = n; best = v; }
   }
-  return best ? best.requestFullscreen().then(() => [best.videoWidth, best.videoHeight], () => null) : null;
+  const full = n => best.requestFullscreen().catch(e => {
+    if (n > 9) throw e;
+    return new Promise(r => setTimeout(r, 150)).then(() => full(n + 1));
+  });
+  return best ? full(0).then(() => [best.videoWidth, best.videoHeight], () => null) : null;
 })()`;
 browser.runtime.onMessage.addListener((m, from) => {
   if (m.t !== "pop" || !from.tab) return;

@@ -1,4 +1,4 @@
 <!doctype html><meta name=viewport content="width=device-width"><title>Video page</title>
 <style>body{font:18px sans-serif;margin:24px}video{width:640px}button{font:18px sans-serif;padding:14px 24px}</style>
-<button id=p>Play</button><button id=f>Full</button><br><video id=v src=v.webm loop muted playsinline></video>
+<button id=p>Play</button><button id=f>Full</button><br><video id=v src=v.webm loop playsinline></video>
 <script>p.onclick=()=>{v.play();document.title="video on"};f.onclick=()=>v.requestFullscreen()</script>

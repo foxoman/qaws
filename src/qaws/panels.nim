@@ -602,6 +602,56 @@ proc settingsPanel*(r: Rect) =
 
 # ---- the reader ----------------------------------------------------------------------------------------
 
+var
+  parts: seq[string]              # the article read aloud, a paragraph at a time
+  partAt = -1                     # the one being said (-1: nothing)
+  partsOf = ""
+  spokeAt = 0
+
+proc wordsOf(html: string): seq[string] =
+  ## An article's paragraphs as plain words, none too long for a voice to take at once.
+  var cur = ""
+  template cut() =
+    let t = cur.multiReplace(("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&amp;", "&")).strip
+    if t.len > 0: result.add t
+    cur.setLen(0)
+  var i = 0
+  while i < html.len:
+    if html[i] == '<':
+      let e = html.find('>', i)
+      if e < 0: break
+      let tag = html[i + 1 ..< e].toLowerAscii
+      if tag in ["/p", "/h2", "/h3", "/h4", "/li", "/blockquote", "/pre", "/td", "br"]: cut()
+      i = e + 1
+    else:
+      cur.add html[i]
+      inc i
+      if cur.len > 1500 and cur[^1] in {'.', '!', '?'}: cut()
+  cut()
+
+proc quiet() =
+  if partAt >= 0: stopSpeaking()
+  partAt = -1
+
+proc listen() =
+  ## The next paragraph said when the last one is done.
+  if partAt < 0: return
+  wakeIn(400)
+  if ui.now - spokeAt < 400: return
+  spokeAt = ui.now
+  if speaking(): return
+  if partAt >= parts.len:
+    partAt = -1
+    return
+  let l = live(activeId())
+  if not speak(parts[partAt], if l != nil and l.lang.len > 0: l.lang elif reader.rtl: "ar" else: ""):
+    partAt = -1
+    tell2("No voice here to read with")
+  else: inc partAt
+
+proc readerGone*() = quiet()
+  ## (the reader left: nothing read aloud any more)
+
 proc readerPanel*(r: Rect) =
   const tones = [(255, 255, 255, 28, 30, 36), (247, 240, 226, 62, 50, 36), (30, 31, 36, 222, 224, 230)]
   if readerTone == 0 and pal.dark and readerSize == 18 and reader.busy: readerTone = 2
@@ -617,6 +667,16 @@ proc readerPanel*(r: Rect) =
   if iconButton("rdf", "type", "Letters", at(2), ink = soft).clicked: readerFont = (readerFont + 1) mod 2
   let a1 = at(3)
   if iconButton("rdp", "plus", "Larger", a1, ink = soft).clicked: readerSize = min(30, readerSize + 2)
+  if not reader.busy:
+    if iconButton("rdl", if partAt >= 0: "volume-x" else: "volume-2", if partAt >= 0: "Stop Reading" else: "Listen", at(5), ink = soft, on = partAt >= 0).clicked:
+      if partAt >= 0: quiet()
+      else:
+        parts = @[reader.title] & wordsOf(reader.html)
+        partsOf = reader.url
+        partAt = 0
+        spokeAt = 0
+    if partAt >= 0 and partsOf != reader.url: quiet()
+    listen()
   let a2 = at(4)
   if iconButton("rdm", "", "Smaller", a2, ink = soft).clicked: readerSize = max(12, readerSize - 2)
   fill(rect(a2.x + dp(13), a2.y + dp(18), dp(12), max(1, dp(2))), soft)

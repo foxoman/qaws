@@ -25,7 +25,7 @@ const Arabic* = @[
   ("Copy", "نسخ"), ("Copied", "نُسخ"), ("Back", "رجوع"), ("Forward", "تقدم"), ("Reload", "تحديث"), ("Stop", "إيقاف"), ("Reload Without the Cache", "تحديث كامل"),
   ("Show or Hide the Sidebar", "إظهار الشريط الجانبي أو إخفاؤه"), ("This Site", "هذا الموقع"), ("Add-on", "إضافة"), ("Library", "المكتبة"),
   # what a page can do
-  ("Reader", "القارئ"), ("Find on Page", "بحث في الصفحة"), ("Find on page", "ابحث في الصفحة"), ("Next", "التالي"), ("Previous", "السابق"), ("Desktop Site", "موقع سطح المكتب"),
+  ("Reader", "القارئ"), ("Listen", "استماع"), ("Stop Reading", "إيقاف القراءة"), ("No voice here to read with", "لا صوت هنا للقراءة به"), ("Find on Page", "بحث في الصفحة"), ("Find on page", "ابحث في الصفحة"), ("Next", "التالي"), ("Previous", "السابق"), ("Desktop Site", "موقع سطح المكتب"),
   ("Translate Page", "ترجمة الصفحة"), ("Video in a Small Window", "الفيديو في نافذة صغيرة"), ("Screenshot of the Whole Page", "صورة للصفحة كاملة"), ("Save as PDF", "حفظ بصيغة PDF"),
   ("Print", "طباعة"), ("Share", "مشاركة"), ("Copy Link", "نسخ الرابط"), ("Link copied", "نُسخ الرابط"), ("This Site's Own Style", "مظهر خاص لهذا الموقع"), ("Ads on This Site", "إعلانات هذا الموقع"),
   ("Back to the Top", "إلى الأعلى"), ("Zoom", "التكبير"), ("Zoom In", "تكبير"), ("Zoom Out", "تصغير"), ("Zoom to 100%", "الحجم الأصلي"), ("Smaller", "أصغر"), ("Larger", "أكبر"),

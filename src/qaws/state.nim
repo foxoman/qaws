@@ -265,10 +265,17 @@ proc speedSettings*(): JsonNode =
     "network.http.speculative-parallel-limit": (if prefs.ahead: 10 else: 0),
     "network.dns.disablePrefetch": not prefs.ahead, "network.dns.disablePrefetchFromHTTPS": not prefs.ahead,
     "network.prefetch-next": prefs.ahead, "network.predictor.enabled": prefs.ahead,
-    "network.http.http3.enable": true, "dom.security.https_first": true, "network.ssl_tokens_cache_capacity": 10240,
+    "network.http.http3.enable": true, "network.http.http3.enable_0rtt": true, "security.tls.enable_0rtt_data": true,
+    # (Android's own resolver is also asked for each site's HTTPS record, and waited for up to 20 seconds:
+    # many routers and private DNS servers never answer that, and every new site hangs. Not asked)
+    "network.dns.native_https_query": false, "network.dns.native_https_timeout_android": 2000, "dom.security.https_first": true, "network.ssl_tokens_cache_capacity": 10240,
     # what was seen kept close: Back is at once
     "browser.sessionhistory.max_total_viewers": 4,
     "browser.cache.disk.smart_size.enabled": false, "browser.cache.disk.capacity": 512000,
+    # an add-on that reads its lists in for the first time is not stopped half way
+    "dom.max_ext_content_script_run_time": 0,
+    # a sign-in page asks for a passkey as it loads: on Android the system's whole sheet, unasked. Only on a press
+    "security.webauthn.enable_conditional_mediation": false,
     # what the person chose
     "permissions.default.image": (if prefs.images: 1 else: 2),
     "general.smoothScroll": prefs.motion, "ui.prefersReducedMotion": (if prefs.motion: 0 else: 1),
@@ -284,7 +291,7 @@ proc tellEngine*(dark: bool) =
     if code > 0: ks.add %*[code, mods, k]
   config = %*{"tracking": prefs.tracking, "https": prefs.https, "gpc": prefs.gpc, "safebrowsing": prefs.safe,
     "stripparams": prefs.strip, "js": prefs.js, "webfonts": prefs.webfonts, "logins": prefs.logins, "drm": prefs.drm,
-    "autoplay": prefs.autoplay, "doh": prefs.doh, "computer": prefs.computer, "alwayszoom": prefs.alwaysZoom, "fontsize": prefs.textSize / 100,
+    "autoplay": prefs.autoplay, "doh": prefs.doh, "computer": prefs.computer, "slow": defined(qawsLog), "alwayszoom": prefs.alwaysZoom, "fontsize": prefs.textSize / 100,
     "scheme": (if prefs.pageDark == 1: 1 elif prefs.pageDark == 2: 2 elif dark: 2 else: 1),
     "keys": ks, "prefs": speedSettings(), "locales": (if arabic: %*["ar", "en-US"] else: %*["en-US", "ar"]),
     "errors": {"dir": (if arabic: "rtl" else: "ltr"), "again": tr("Try again"), "anyway": tr("Continue anyway"),

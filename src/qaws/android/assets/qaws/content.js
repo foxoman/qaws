@@ -158,8 +158,13 @@
       const n = r.width * r.height * (on ? 10 : 1);
       if (n > most) { most = n; best = v; }
     }
-    if (best) best.requestFullscreen().then(() => send({ t: "popped", ok: true, w: best.videoWidth, h: best.videoHeight }),
-                                            e => send({ t: "popped", ok: false, auto: !!m.auto, why: String(e) }));
+    // (the leave to do it without a press reaches this process a moment after the asking)
+    const full = n => best.requestFullscreen().catch(e => {
+      if (n > 11) throw e;
+      return new Promise(r => setTimeout(r, 150)).then(() => full(n + 1));
+    });
+    if (best) full(0).then(() => send({ t: "popped", ok: true, w: best.videoWidth, h: best.videoHeight }),
+                           e => send({ t: "popped", ok: false, auto: !!m.auto, why: String(e) }));
     else browser.runtime.sendMessage({ t: "pop", auto: !!m.auto }).then(
       r => send(Object.assign({ t: "popped", ok: false, auto: !!m.auto }, r || {})), () => send({ t: "popped", ok: false, auto: !!m.auto }));
   }

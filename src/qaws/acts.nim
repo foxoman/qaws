@@ -41,6 +41,7 @@ var
   pip*: tuple[id: int, w, h: int]  ## the tab whose video is in the small window, and its shape (id 0: none)
   pipR*: Rect
   popAsked*: tuple[id, at: int]    ## a tab asked for its video, not yet answered: kept on the screen till then
+  showWait: tuple[id, at: int]     ## the tab to be shown once it has
   finding*: bool
   findText*: string
   barOpen*: bool                   ## the command bar
@@ -122,20 +123,31 @@ proc endPip*() =
   pip = (0, 0, 0)
   ui.redraw = true
 
-proc show*(id: int) =
+const PopWait = when defined(qawsLog): 25_000 else: 450
+  ## How long a tab's video is waited for before the tab is left (ms; an emulator is slow).
+
+proc show*(id: int; now = false) =
   ## Tab `id` on the screen.
   if id <= 0: return
   let w = m.find(id)
   if w.i < 0: return
+  let was = activeId()
+  if was != id and not now:
+    # (a video that plays goes on in the small window as its tab is left: it is asked first -- the
+    # engine gives it only to the tab in front --, the tab left as it is given, a blink later)
+    if showWait.id != 0:
+      showWait.id = id
+      return
+    let l = live(was)
+    if was > 0 and id notin panes() and pip.id == 0 and prefs.follow and l != nil and l.media.playing and not l.full and onTop == pnNone:
+      popAsked = (was, ui.now)
+      showWait = (id, ui.now)
+      tell(was, "pop", "1", "1")
+      wakeIn(PopWait)
+      return
+  if pip.id == id: endPip()
   if w.section != scFavorites: m.at = w.space
   if m.cur.active != id: sel.on = false
-  # (a video that plays goes on in the small window as its tab is left; back in its tab, it is the page's)
-  let was = activeId()
-  if was != id and was > 0 and pip.id == 0 and prefs.follow and live(was) != nil and live(was).media.playing and
-     not live(was).full:
-    popAsked = (was, ui.now)
-    tell(was, "pop", "1", "1")
-  elif pip.id == id: endPip()
   m.cur.active = id
   withRow(m, id, r): r.used = nowSec()
   onTop = pnNone
@@ -143,6 +155,16 @@ proc show*(id: int) =
   lastFocus = id
   wake(id)
   changed()
+
+proc settle*() =
+  ## (once a frame: the tab asked for shown, its video given or not coming)
+  if popAsked.id != 0 and ui.now - popAsked.at > PopWait + 200: popAsked = (0, 0)
+  if showWait.id != 0:
+    if popAsked.id == 0 or ui.now - showWait.at > PopWait:
+      let id = showWait.id
+      showWait = (0, 0)
+      show(id, now = true)
+    else: wakeIn(max(1, PopWait - (ui.now - showWait.at)))
 
 proc newTab*(url: string; space = -1; front = true; under = 0): int {.discardable.} =
   let s = if space >= 0: space else: m.at

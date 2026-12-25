@@ -639,7 +639,6 @@ proc drawExtPopup*(area: Rect) =
 
 proc drawPip*(area: Rect) =
   ## A page's video in a small window over everything; the app away, it is the system's.
-  if popAsked.id != 0 and ui.now - popAsked.at > 4000: popAsked = (0, 0)
   if pip.id == 0: return
   let l = live(pip.id)
   if l == nil:

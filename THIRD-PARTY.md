@@ -13,6 +13,10 @@ The two block lists were put together by **Cra** and **Pi for Mac** (MIT, © Vic
 contributors, https://github.com/ChrisCoder9000/pi-for-mac). Pi was also the reference for how
 Qaws looks and behaves. None of its code is here.
 
+**Ark Browser** (© visiuun, https://github.com/visiuun/ark-browser, PolyForm Noncommercial with
+credit) was read for what its author found out about GeckoView on Android, such as the slow DNS
+question that Qaws no longer asks either. None of its code is here.
+
 Qaws is not made by, or with, Mozilla or The Browser Company. Firefox and Arc are their names.
 
 ## Lucide's licence (ISC)
