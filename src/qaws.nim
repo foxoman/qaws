@@ -110,6 +110,8 @@ uiLook = lookHarmony
 systemColors = false
 setFontFallback([ffSystem])
 setGpuMode(gmGpu)
+loadPrefs()                        # (before the window: what draws it)
+if prefs.draw == 1: setGpuApis([gaGl])
 setBareWindow()
 
 app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:

@@ -491,6 +491,9 @@ proc settingsPanel*(r: Rect) =
     of 1:
       tableGroup("Drawing", "Pages and the app are both drawn by the graphics card. Qaws never falls back to the processor by itself."):
         if tableRow(tr("Drawn By"), detail = gpuDescription()).clicked: discard
+        if pick("Draw With", prefs.draw, ["Automatic", "OpenGL"], "monitor"):
+          prefsChanged()
+          tell2("Works the next time Qaws opens")
         told sw("Direct Touch", prefs.touch, about = "Fingers go straight to the page. Turn it off if scrolling misbehaves.")
         told sw("Smooth Scrolling and Motion", prefs.motion)
       tableGroup("Loading", "Changes work on the next page you open."):

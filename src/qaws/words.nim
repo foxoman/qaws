@@ -38,6 +38,7 @@ const Arabic* = @[
   ("Back to the Page", "العودة إلى الصفحة"), ("Show", "عرض"),
   ("Its video is in the small window", "الفيديو في النافذة الصغيرة"), ("Bring It Back", "إعادته"), ("Videos Follow You", "الفيديو يتبعك"),
   ("Leave a tab whose video plays, and it goes on in a small window.", "إن غادرت تبويبًا يعمل فيه فيديو استمر في نافذة صغيرة."),
+  ("Draw With", "الرسم بواسطة"), ("Works the next time Qaws opens", "يعمل عند فتح قوس من جديد"),
   # a link's menu
   ("Open in New Tab", "فتح في تبويب جديد"), ("Opened behind this one", "فُتح خلف هذا التبويب"), ("Copy the Link's Words", "نسخ نص الرابط"), ("Share Link", "مشاركة الرابط"), ("Download Link", "تنزيل الرابط"),
   ("Open Picture in New Tab", "فتح الصورة في تبويب جديد"), ("Open Video in New Tab", "فتح الفيديو في تبويب جديد"), ("Open Sound in New Tab", "فتح الصوت في تبويب جديد"),

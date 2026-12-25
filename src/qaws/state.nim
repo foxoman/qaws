@@ -52,6 +52,7 @@ type
     met*: bool = false            ## the first run's welcome was seen
     spared*: seq[string]          ## sites whose ads are let be
     listAt*: int64 = 0            ## when the block list was last fetched
+    draw*: int = 0                ## the window drawn with: 0 the system's best (Vulkan), 1 OpenGL
     follow*: bool = true          ## a video that plays goes to the small window as its tab is left
     background*: bool = true      ## what plays goes on with the app away
 
@@ -106,7 +107,7 @@ proc dataDir*(): string =
   let e = getEnv("QAWS_DATA")
   if e.len > 0: e else: services.dataDir("qaws")
 
-proc loadPrefs() =
+proc loadPrefs*() =
   let f = dataDir() / "prefs.json"
   prefs = Prefs()
   if fileExists(f):
@@ -115,6 +116,7 @@ proc loadPrefs() =
   prefs.sideW = clamp(prefs.sideW, 220, 420)
   prefs.engine = clamp(prefs.engine, 0, Engines.high)
   prefs.textSize = clamp(prefs.textSize, 50, 200)
+  prefs.draw = clamp(prefs.draw, 0, 1)
 
 proc loadAll*() =
   createDir(dataDir())
