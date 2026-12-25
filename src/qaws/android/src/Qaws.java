@@ -1,0 +1,723 @@
+package net.foxoman.qaws;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.RectF;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Base64;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.mozilla.geckoview.AllowOrDeny;
+import org.mozilla.geckoview.ContentBlocking;
+import org.mozilla.geckoview.GeckoPreferenceController;
+import org.mozilla.geckoview.GeckoResult;
+import org.mozilla.geckoview.GeckoRuntime;
+import org.mozilla.geckoview.GeckoRuntimeSettings;
+import org.mozilla.geckoview.GeckoSession;
+import org.mozilla.geckoview.GeckoSessionSettings;
+import org.mozilla.geckoview.StorageController;
+import org.mozilla.geckoview.TranslationsController;
+import org.mozilla.geckoview.WebExtension;
+import org.mozilla.geckoview.WebNotification;
+import org.mozilla.geckoview.WebNotificationDelegate;
+import org.mozilla.geckoview.WebRequestError;
+import org.mozilla.geckoview.WebResponse;
+import org.retro.RetroGlue;
+
+/** Qaws' engine: Mozilla's GeckoView (Firefox's) for the browser's tabs. One GeckoRuntime; a
+ *  GeckoSession a tab, its picture drawn into a surface under the app's own (QawsPage), its events
+ *  told to the app as small JSON texts (`post`), the app's commands taken by `call`.
+ *
+ *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
+public final class Qaws {
+  private Qaws() { }
+
+  static final String EXT = "{5d1f0b52-6c1a-4b6e-9a3e-71c0a0a5b7e1}";   // (the built-in extension)
+  static final Handler ui = new Handler(Looper.getMainLooper());
+  static final HashMap<String, Tab> tabs = new HashMap<String, Tab>();
+  static Activity act;
+  static GeckoRuntime runtime;
+  static WebExtension own;
+  static WebExtension.Port back;                  // (its background page)
+  static JSONObject config = new JSONObject();    // (what the app set: speed, privacy, words)
+  static final HashMap<String, String> kept = new HashMap<String, String>();  // (rules, block, inject)
+  static final HashMap<Integer, Asked> asked = new HashMap<Integer, Asked>();
+  static int nextAsk = 1, nextWindow = 1;
+
+  /** Something the engine waits for the app to answer. */
+  interface Asked { void answer(JSONObject a) throws Exception; }
+
+  /** A tab: its session, the surface it is drawn on, what is known of it. */
+  static final class Tab {
+    String key = "";
+    GeckoSession session;
+    QawsPage page;
+    WebExtension.Port port;
+    GeckoSession.SessionState state;
+    GeckoSession.SelectionActionDelegate.Selection selection;
+    org.mozilla.geckoview.MediaSession media;
+    String profile = "", ua = "", url = "", find = "";
+    boolean priv, desktop, js = true, tracking = true, active, popup;
+    float zoom = 1f, atX, atY;            // (atX, atY: where it was last pressed)
+    long atTime;
+    final ArrayList<JSONObject> waiting = new ArrayList<JSONObject>();
+  }
+
+  // ---- told to the app ----------------------------------------------------------------------------
+
+  static JSONObject j(Object... kv) {
+    JSONObject o = new JSONObject();
+    try { for (int i = 0; i + 1 < kv.length; i += 2) o.put((String) kv[i], kv[i + 1]); } catch (Throwable x) { }
+    return o;
+  }
+
+  static void post(String event, JSONObject o) {
+    try { RetroGlue.post("qaws", event, o.toString()); } catch (Throwable x) { }
+  }
+
+  static void trouble(String where, Throwable x) {
+    post("trouble", j("where", where, "what", String.valueOf(x)));
+  }
+
+  /** `a` waits for the app's answer: its number, told with what is asked. */
+  static int ask(Asked a) {
+    synchronized (asked) {
+      int id = nextAsk++;
+      asked.put(id, a);
+      return id;
+    }
+  }
+
+  static boolean cfg(String name, boolean or) { return config.optBoolean(name, or); }
+
+  // ---- the runtime --------------------------------------------------------------------------------
+
+  /** Speed's settings, given to the engine before it starts (its own configuration file). */
+  static String startFile(Context c) {
+    try {
+      JSONObject prefs = config.optJSONObject("prefs");
+      if (prefs == null || prefs.length() == 0) return null;
+      StringBuilder b = new StringBuilder("prefs:\n");
+      Iterator<String> it = prefs.keys();
+      while (it.hasNext()) {
+        String k = it.next();
+        Object v = prefs.get(k);
+        b.append("  ").append(k).append(": ");
+        if (v instanceof String) b.append('"').append(((String) v).replace("\\", "\\\\").replace("\"", "\\\"")).append('"');
+        else b.append(v);
+        b.append('\n');
+      }
+      File f = new File(c.getFilesDir(), "engine.yaml");
+      FileOutputStream o = new FileOutputStream(f);
+      o.write(b.toString().getBytes("UTF-8"));
+      o.close();
+      return f.getAbsolutePath();
+    } catch (Throwable x) { trouble("settings file", x); return null; }
+  }
+
+  static int etp() {
+    int l = config.optInt("tracking", 2);
+    return l == 0 ? ContentBlocking.EtpLevel.NONE : l == 1 ? ContentBlocking.EtpLevel.DEFAULT : ContentBlocking.EtpLevel.STRICT;
+  }
+
+  static int scheme() {
+    int s = config.optInt("scheme", 0);
+    return s == 1 ? GeckoRuntimeSettings.COLOR_SCHEME_LIGHT : s == 2 ? GeckoRuntimeSettings.COLOR_SCHEME_DARK
+                  : GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM;
+  }
+
+  static int httpsMode() {
+    int m = config.optInt("https", 1);
+    return m == 0 ? GeckoRuntimeSettings.ALLOW_ALL : m == 1 ? GeckoRuntimeSettings.HTTPS_ONLY_PRIVATE : GeckoRuntimeSettings.HTTPS_ONLY;
+  }
+
+  static void start(Activity a) {
+    if (runtime != null) return;
+    act = a;
+    GeckoRuntimeSettings.Builder b = new GeckoRuntimeSettings.Builder()
+        .aboutConfigEnabled(true)
+        .extensionsWebAPIEnabled(true)            // (addons.mozilla.org's own Install button works)
+        .extensionsProcessEnabled(true)
+        .javaScriptEnabled(cfg("js", true))
+        .webFontsEnabled(cfg("webfonts", true))
+        .remoteDebuggingEnabled(cfg("debug", false))
+        .consoleOutput(false)
+        .forceUserScalableEnabled(cfg("alwayszoom", true))
+        .globalPrivacyControlEnabled(cfg("gpc", true))
+        .loginAutofillEnabled(cfg("logins", true))
+        .lowMemoryDetection(true)
+        .preferredColorScheme(scheme())
+        .allowInsecureConnections(httpsMode())
+        .fontSizeFactor((float) config.optDouble("fontsize", 1.0))
+        .automaticFontSizeAdjustment(false)
+        .contentBlocking(new ContentBlocking.Settings.Builder()
+            .enhancedTrackingProtectionLevel(etp())
+            .strictSocialTrackingProtection(etp() == ContentBlocking.EtpLevel.STRICT)
+            .cookieBehavior(ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS)
+            .cookiePurging(true)
+            .queryParameterStrippingEnabled(cfg("stripparams", true))
+            .safeBrowsing(cfg("safebrowsing", true) ? ContentBlocking.SafeBrowsing.DEFAULT : ContentBlocking.SafeBrowsing.NONE)
+            .build());
+    JSONArray langs = config.optJSONArray("locales");
+    if (langs != null && langs.length() > 0) {
+      String[] l = new String[langs.length()];
+      for (int i = 0; i < l.length; i++) l[i] = langs.optString(i);
+      b.locales(l);
+    }
+    int doh = config.optInt("doh", 0);
+    if (doh > 0) {
+      b.trustedRecursiveResolverMode(doh == 1 ? GeckoRuntimeSettings.TRR_MODE_FIRST : GeckoRuntimeSettings.TRR_MODE_ONLY)
+       .trustedRecursiveResolverUri(config.optString("dohurl", "https://mozilla.cloudflare-dns.com/dns-query"));
+    }
+    String file = startFile(a);
+    if (file != null) b.configFilePath(file);
+    runtime = GeckoRuntime.create(a.getApplicationContext(), b.build());
+    runtime.setAutocompleteStorageDelegate(QawsLogins.delegate(a.getApplicationContext()));
+    runtime.setWebNotificationDelegate(new WebNotificationDelegate() {
+      @Override public void onShowNotification(final WebNotification n) {
+        int id = ask(new Asked() { public void answer(JSONObject x) {
+          if (x.optBoolean("click")) n.click(); else n.dismiss();
+        }});
+        post("notify", j("id", id, "title", n.title == null ? "" : n.title, "text", n.text == null ? "" : n.text,
+                         "from", n.source == null ? "" : n.source, "tag", n.tag));
+        n.show();
+      }
+    });
+    runtime.setServiceWorkerDelegate(new GeckoRuntime.ServiceWorkerDelegate() {
+      @Override public GeckoResult<GeckoSession> onOpenWindow(String url) {
+        return GeckoResult.fromValue(window(null, url, "window").session);
+      }
+    });
+    runtime.setDelegate(new GeckoRuntime.Delegate() { @Override public void onShutdown() { post("shutdown", j()); } });
+    QawsAddons.start(runtime);
+    runtime.getWebExtensionController().ensureBuiltIn("resource://android/assets/qaws/", EXT).accept(e -> {
+      own = e;
+      e.setMessageDelegate(new WebExtension.MessageDelegate() {
+        @Override public void onConnect(WebExtension.Port p) {
+          back = p;
+          p.setDelegate(new WebExtension.PortDelegate() {
+            @Override public void onPortMessage(Object m, WebExtension.Port q) {
+              if (m instanceof JSONObject) post("back", (JSONObject) m);
+            }
+            @Override public void onDisconnect(WebExtension.Port q) { if (back == q) back = null; }
+          });
+          synchronized (kept) { for (String s : kept.values()) tellBack(s); }
+        }
+      }, "qawsBack");
+      for (Tab t : tabs.values()) attach(t);
+    }, err -> trouble("own extension", err));
+    runtime.warmUp();
+    post("ready", j("version", org.mozilla.geckoview.BuildConfig.MOZILLA_VERSION));
+  }
+
+  static void tellBack(String text) {
+    if (back == null || text == null) return;
+    try { back.postMessage(new JSONObject(text)); } catch (Throwable x) { trouble("rules", x); }
+  }
+
+  // ---- a tab ----------------------------------------------------------------------------------------
+
+  static GeckoSession build(Tab t) {
+    GeckoSessionSettings.Builder b = new GeckoSessionSettings.Builder()
+        .usePrivateMode(t.priv)
+        .useTrackingProtection(t.tracking)
+        .allowJavascript(t.js)
+        .suspendMediaWhenInactive(false)
+        .fullAccessibilityTree(false)
+        .userAgentMode(t.desktop ? GeckoSessionSettings.USER_AGENT_MODE_DESKTOP : GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
+        .viewportMode(t.desktop ? GeckoSessionSettings.VIEWPORT_MODE_DESKTOP : GeckoSessionSettings.VIEWPORT_MODE_MOBILE);
+    if (t.profile.length() > 0) b.contextId(t.profile);
+    if (t.ua.length() > 0) b.userAgentOverride(t.ua);
+    GeckoSession s = new GeckoSession(b.build());
+    t.session = s;
+    delegates(t, s);
+    return s;
+  }
+
+  /** A window the engine asks for -- a page's, an extension's popup --: a tab of the same profile,
+   *  its session given back unopened (the engine opens it, `window.opener` kept). */
+  static Tab window(Tab from, String url, String why) {
+    Tab t = new Tab();
+    t.key = (why.equals("popup") ? "x" : "w") + (nextWindow++);
+    if (from != null) {
+      t.profile = from.profile;
+      t.priv = from.priv;
+      t.desktop = from.desktop;
+    }
+    t.popup = why.equals("popup");
+    build(t);
+    tabs.put(t.key, t);
+    show(t);
+    post(why, j("k", from == null ? "" : from.key, "key", t.key, "url", url == null ? "" : url));
+    return t;
+  }
+
+  /** Its surface made and given to the app's layout. */
+  static void show(Tab t) {
+    if (t.page != null || act == null) return;
+    t.page = new QawsPage(act, t);
+    t.session.getTextInput().setView(t.page);     // (the on-screen keyboard types into this view)
+    t.session.getAccessibility().setView(t.page);
+    t.page.take(t.session.acquireDisplay());
+    RetroGlue.view(act, "qaws:" + t.key, t.page);
+  }
+
+  static void open(String key, JSONObject o) {
+    Tab t = tabs.get(key);
+    if (t == null) {
+      t = new Tab();
+      t.key = key;
+      tabs.put(key, t);
+    }
+    if (t.session != null) return;
+    t.profile = o.optString("profile", t.profile);
+    t.priv = o.optBoolean("private", t.priv);
+    t.desktop = o.optBoolean("desktop", t.desktop);
+    t.js = o.optBoolean("js", t.js);
+    t.tracking = o.optBoolean("shield", t.tracking);
+    t.ua = o.optString("ua", t.ua);
+    t.zoom = (float) o.optDouble("zoom", t.zoom);
+    build(t);
+    t.session.open(runtime);
+    show(t);
+    attach(t);
+    for (WebExtension e : QawsAddons.all) QawsAddons.attach(t, e);
+    String st = o.optString("state", "");
+    boolean back = false;
+    if (t.state != null) {
+      t.session.restoreState(t.state);
+      back = true;
+    } else if (st.length() > 2) {
+      try {
+        GeckoSession.SessionState s = GeckoSession.SessionState.fromString(st);
+        if (s != null && s.size() > 0) {
+          t.state = s;
+          t.session.restoreState(s);
+          back = true;
+        }
+      } catch (Throwable x) { trouble("state", x); }
+    }
+    String url = o.optString("url", "");
+    if (!back && url.length() > 0) load(t, url);
+  }
+
+  static void load(Tab t, String url) {
+    GeckoSession.Loader l = new GeckoSession.Loader().uri(url);
+    t.session.load(l);
+  }
+
+  /** Let go of, its history and its place kept. */
+  static void sleep(Tab t) {
+    if (t.session == null) return;
+    try {
+      t.session.setActive(false);
+      if (t.page != null) {
+        t.session.releaseDisplay(t.page.let());
+        RetroGlue.forget(act, "qaws:" + t.key);
+      }
+      t.session.close();
+    } catch (Throwable x) { trouble("sleep", x); }
+    t.session = null;
+    t.page = null;
+    t.port = null;
+    t.media = null;
+    t.selection = null;
+  }
+
+  /** The page's own script (assets/qaws/content.js): its icon, its color, what it found. */
+  static void attach(final Tab t) {
+    if (own == null || t.session == null) return;
+    t.session.getWebExtensionController().setMessageDelegate(own, new WebExtension.MessageDelegate() {
+      @Override public void onConnect(WebExtension.Port p) {
+        t.port = p;
+        p.setDelegate(new WebExtension.PortDelegate() {
+          @Override public void onPortMessage(Object m, WebExtension.Port q) {
+            if (!(m instanceof JSONObject)) return;
+            JSONObject o = (JSONObject) m;
+            try { o.put("k", t.key); } catch (Throwable x) { }
+            post("page", o);
+          }
+          @Override public void onDisconnect(WebExtension.Port q) { if (t.port == q) t.port = null; }
+        });
+        if (t.zoom != 1f) tell(t, j("t", "zoom", "z", (double) t.zoom));
+        ArrayList<JSONObject> w = new ArrayList<JSONObject>(t.waiting);
+        t.waiting.clear();
+        for (JSONObject o : w) tell(t, o);
+      }
+    }, "qaws");
+  }
+
+  static void tell(Tab t, JSONObject o) {
+    if (t.port == null) { if (t.waiting.size() < 20) t.waiting.add(o); return; }
+    try { t.port.postMessage(o); } catch (Throwable x) { trouble("page script", x); }
+  }
+
+  static String esc(String s) {
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;").replace("'", "&#39;");
+  }
+
+  /** The page shown for one that could not be: the app's words for why, Try again, and -- a
+   *  certificate that cannot be trusted, a site with no https -- going on all the same. */
+  static String errorPage(String url, WebRequestError e) {
+    JSONObject words = config.optJSONObject("errors");
+    if (words == null) words = new JSONObject();
+    String code = "other";
+    switch (e.code) {
+      case WebRequestError.ERROR_OFFLINE: code = "offline"; break;
+      case WebRequestError.ERROR_UNKNOWN_HOST: code = "host"; break;
+      case WebRequestError.ERROR_CONNECTION_REFUSED: code = "refused"; break;
+      case WebRequestError.ERROR_NET_TIMEOUT: code = "timeout"; break;
+      case WebRequestError.ERROR_NET_RESET: case WebRequestError.ERROR_NET_INTERRUPT: code = "reset"; break;
+      case WebRequestError.ERROR_REDIRECT_LOOP: code = "loop"; break;
+      case WebRequestError.ERROR_SECURITY_BAD_CERT: case WebRequestError.ERROR_SECURITY_SSL: code = "cert"; break;
+      case WebRequestError.ERROR_BAD_HSTS_CERT: code = "hsts"; break;
+      case WebRequestError.ERROR_HTTPS_ONLY: code = "https"; break;
+      case WebRequestError.ERROR_SAFEBROWSING_MALWARE_URI: case WebRequestError.ERROR_SAFEBROWSING_PHISHING_URI:
+      case WebRequestError.ERROR_SAFEBROWSING_UNWANTED_URI: case WebRequestError.ERROR_SAFEBROWSING_HARMFUL_URI: code = "unsafe"; break;
+      default: break;
+    }
+    JSONArray w = words.optJSONArray(code);
+    String title = w == null ? "This page did not open" : w.optString(0), text = w == null ? "" : w.optString(1);
+    String again = words.optString("again", "Try again"), on = words.optString("anyway", "Continue anyway");
+    String go = "location.replace(" + JSONObject.quote(url == null ? "" : url).replace("<", "\\u003c") + ")";
+    String more = "";
+    if (code.equals("cert"))
+      more = "<button class=q onclick='document.addCertException(true).then(()=>{" + esc(go) + "})'>" + esc(on) + "</button>";
+    else if (code.equals("https"))
+      more = "<button class=q onclick='document.reloadWithHttpsOnlyException()'>" + esc(on) + "</button>";
+    String html = "<!doctype html><html dir=" + words.optString("dir", "ltr") + "><meta charset=utf-8>" +
+        "<meta name=viewport content='width=device-width,initial-scale=1'><title>" + esc(title) + "</title><style>" +
+        ":root{color-scheme:light dark}body{font:17px/1.5 system-ui,sans-serif;margin:0;min-height:100vh;display:grid;" +
+        "place-items:center;background:Canvas;color:CanvasText}main{max-width:460px;padding:32px}h1{font-size:26px;" +
+        "line-height:1.25;margin:0 0 10px}p{margin:0 0 8px;opacity:.75}small{opacity:.5;word-break:break-all}" +
+        "div{margin-top:26px;display:flex;gap:10px;flex-wrap:wrap}button{font:600 16px system-ui,sans-serif;border:0;" +
+        "border-radius:99px;padding:12px 22px;background:#0a59f7;color:#fff}.q{background:#8883;color:inherit}</style>" +
+        "<main><h1>" + esc(title) + "</h1><p>" + esc(text) + "</p><small>" + esc(url == null ? "" : url) + "</small><div>" +
+        "<button onclick='" + esc(go) + "'>" + esc(again) + "</button>" + more + "</div></main></html>";
+    try {
+      return "data:text/html;charset=utf-8;base64," + Base64.encodeToString(html.getBytes("UTF-8"), Base64.NO_WRAP);
+    } catch (Throwable x) { return "about:blank"; }
+  }
+
+  static void delegates(final Tab t, final GeckoSession s) {
+    s.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
+      @Override public void onLocationChange(GeckoSession g, String url,
+          List<GeckoSession.PermissionDelegate.ContentPermission> perms, Boolean gesture) {
+        t.url = url == null ? "" : url;
+        post("url", j("k", t.key, "url", t.url));
+      }
+      @Override public void onCanGoBack(GeckoSession g, boolean can) { post("back?", j("k", t.key, "can", can)); }
+      @Override public void onCanGoForward(GeckoSession g, boolean can) { post("fwd?", j("k", t.key, "can", can)); }
+      @Override public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession g, LoadRequest r) {
+        String l = r.uri.toLowerCase();
+        if (l.startsWith("http:") || l.startsWith("https:") || l.startsWith("about:") || l.startsWith("data:") ||
+            l.startsWith("blob:") || l.startsWith("moz-extension:") || l.startsWith("resource:") ||
+            l.startsWith("file:") || l.startsWith("content:") || l.startsWith("javascript:") || l.startsWith("view-source:")) {
+          // (a link out of a pinned tab's site: the app may show it in a peek instead)
+          if (r.target != TARGET_WINDOW_NEW && r.hasUserGesture && !r.isRedirect && !r.isDirectNavigation &&
+              t.page != null && t.page.holdOut.length() > 0 && !sameSite(r.uri, t.page.holdOut)) {
+            post("leaves", j("k", t.key, "url", r.uri));
+            return GeckoResult.fromValue(AllowOrDeny.DENY);
+          }
+          return GeckoResult.fromValue(AllowOrDeny.ALLOW);
+        }
+        post("other", j("k", t.key, "url", r.uri, "tapped", r.hasUserGesture));   // (mail, phone, maps, a store)
+        return GeckoResult.fromValue(AllowOrDeny.DENY);
+      }
+      @Override public GeckoResult<GeckoSession> onNewSession(GeckoSession g, String url) {
+        return GeckoResult.fromValue(window(t, url, "window").session);
+      }
+      @Override public GeckoResult<String> onLoadError(GeckoSession g, String url, WebRequestError e) {
+        post("error", j("k", t.key, "url", url == null ? "" : url, "code", e.code));
+        return GeckoResult.fromValue(errorPage(url, e));
+      }
+    });
+    s.setProgressDelegate(new GeckoSession.ProgressDelegate() {
+      @Override public void onPageStart(GeckoSession g, String url) {
+        t.port = null;
+        t.selection = null;
+        post("start", j("k", t.key, "url", url == null ? "" : url));
+      }
+      @Override public void onPageStop(GeckoSession g, boolean ok) { post("stop", j("k", t.key, "ok", ok)); }
+      @Override public void onProgressChange(GeckoSession g, int p) { post("progress", j("k", t.key, "p", p)); }
+      @Override public void onSecurityChange(GeckoSession g, SecurityInformation i) {
+        String by = "";
+        try { if (i.certificate != null) by = i.certificate.getIssuerX500Principal().getName(); } catch (Throwable x) { }
+        post("secure", j("k", t.key, "ok", i.isSecure, "excused", i.isException, "host", i.host == null ? "" : i.host, "by", by));
+      }
+      @Override public void onSessionStateChange(GeckoSession g, GeckoSession.SessionState st) { t.state = st; }
+    });
+    s.setContentDelegate(new GeckoSession.ContentDelegate() {
+      @Override public void onTitleChange(GeckoSession g, String title) {
+        post("title", j("k", t.key, "title", title == null ? "" : title));
+      }
+      @Override public void onFullScreen(GeckoSession g, boolean full) { post("full", j("k", t.key, "on", full)); }
+      @Override public void onFirstComposite(GeckoSession g) { post("paint", j("k", t.key)); }
+      @Override public void onFirstContentfulPaint(GeckoSession g) { post("paint", j("k", t.key)); }
+      @Override public void onCloseRequest(GeckoSession g) { post("close", j("k", t.key)); }
+      @Override public void onPreviewImage(GeckoSession g, String url) { post("preview", j("k", t.key, "url", url)); }
+      @Override public void onPointerIconChange(GeckoSession g, android.view.PointerIcon icon) { QawsPad.icon(t, icon); }
+      @Override public void onContextMenu(GeckoSession g, int x, int y, ContextElement e) {
+        // (Gecko says where in the page's own points: the press itself is known in the screen's)
+        if (android.os.SystemClock.uptimeMillis() - t.atTime < 5000) { x = (int) t.atX; y = (int) t.atY; }
+        post("menu", j("k", t.key, "x", x, "y", y, "link", e.linkUri == null ? "" : e.linkUri,
+            "text", e.linkText == null ? "" : e.linkText, "alt", e.altText == null ? "" : e.altText,
+            "src", e.srcUri == null ? "" : e.srcUri, "type", e.type));
+      }
+      @Override public void onExternalResponse(GeckoSession g, WebResponse r) { QawsFiles.download(act, r, t.key); }
+      @Override public void onCrash(GeckoSession g) { gone(t, "crash"); }
+      @Override public void onKill(GeckoSession g) { gone(t, "kill"); }
+    });
+    s.setSelectionActionDelegate(new GeckoSession.SelectionActionDelegate() {
+      @Override public void onShowActionRequest(GeckoSession g, Selection sel) {
+        t.selection = sel;
+        RectF r = sel.screenRect == null ? new RectF() : sel.screenRect;
+        int[] at = new int[2];
+        if (t.page != null) t.page.getLocationOnScreen(at);
+        JSONArray can = new JSONArray();
+        for (String x : sel.availableActions) can.put(x.substring(x.lastIndexOf('.') + 1));
+        post("select", j("k", t.key, "x", (int) (r.left - at[0]), "y", (int) (r.top - at[1]), "w", (int) r.width(),
+            "h", (int) r.height(), "text", sel.text == null ? "" : sel.text, "can", can, "flags", sel.flags));
+      }
+      @Override public void onHideAction(GeckoSession g, int why) {
+        if (why == HIDE_REASON_NO_SELECTION) t.selection = null;
+        post("unselect", j("k", t.key));
+      }
+      @Override public GeckoResult<AllowOrDeny> onShowClipboardPermissionRequest(GeckoSession g, ClipboardPermission p) {
+        final GeckoResult<AllowOrDeny> r = new GeckoResult<AllowOrDeny>();
+        int id = ask(a -> r.complete(a.optBoolean("ok") ? AllowOrDeny.ALLOW : AllowOrDeny.DENY));
+        post("ask", j("id", id, "k", t.key, "kind", "clipboard", "from", p.uri == null ? "" : p.uri));
+        return r;
+      }
+    });
+    s.setPromptDelegate(QawsPrompts.of(t));
+    s.setPermissionDelegate(QawsPrompts.permissions(t));
+    s.setMediaSessionDelegate(QawsMedia.of(t));
+    s.setPictureInPictureDelegate(QawsMedia.pip(t));
+    s.setTranslationsSessionDelegate(new TranslationsController.SessionTranslation.Delegate() {
+      @Override public void onOfferTranslate(GeckoSession g) { post("offer", j("k", t.key)); }
+      @Override public void onTranslationStateChange(GeckoSession g, TranslationsController.SessionTranslation.TranslationState st) {
+        String from = "", want = "", now = "";
+        if (st != null && st.detectedLanguages != null) {
+          from = String.valueOf(st.detectedLanguages.docLangTag);
+          want = String.valueOf(st.detectedLanguages.userLangTag);
+        }
+        if (st != null && st.requestedTranslationPair != null) now = String.valueOf(st.requestedTranslationPair.toLanguage);
+        post("lang", j("k", t.key, "from", from, "to", want, "now", now, "error", st == null || st.error == null ? "" : st.error));
+      }
+    });
+  }
+
+  static boolean sameSite(String a, String b) {
+    try {
+      String x = Uri.parse(a).getHost(), y = b;
+      if (x == null) return true;
+      return x.equals(y) || x.endsWith("." + y) || y.endsWith("." + x);
+    } catch (Throwable e) { return true; }
+  }
+
+  static void gone(Tab t, String how) {
+    sleep(t);
+    post("gone", j("k", t.key, "how", how));
+  }
+
+  // ---- settings while it runs -----------------------------------------------------------------------
+
+  static void apply() {
+    if (runtime == null) return;
+    GeckoRuntimeSettings s = runtime.getSettings();
+    s.setPreferredColorScheme(scheme());
+    s.setAllowInsecureConnections(httpsMode());
+    s.setJavaScriptEnabled(cfg("js", true));
+    s.setWebFontsEnabled(cfg("webfonts", true));
+    s.setGlobalPrivacyControl(cfg("gpc", true));
+    s.setLoginAutofillEnabled(cfg("logins", true));
+    s.setForceUserScalableEnabled(cfg("alwayszoom", true));
+    s.setFontSizeFactor((float) config.optDouble("fontsize", 1.0));
+    int doh = config.optInt("doh", 0);
+    s.setTrustedRecursiveResolverMode(doh == 0 ? GeckoRuntimeSettings.TRR_MODE_OFF
+        : doh == 1 ? GeckoRuntimeSettings.TRR_MODE_FIRST : GeckoRuntimeSettings.TRR_MODE_ONLY);
+    if (doh > 0) s.setTrustedRecursiveResolverUri(config.optString("dohurl", "https://mozilla.cloudflare-dns.com/dns-query"));
+    ContentBlocking.Settings c = s.getContentBlocking();
+    c.setEnhancedTrackingProtectionLevel(etp());
+    c.setStrictSocialTrackingProtection(etp() == ContentBlocking.EtpLevel.STRICT);
+    c.setQueryParameterStrippingEnabled(cfg("stripparams", true));
+    c.setSafeBrowsing(cfg("safebrowsing", true) ? ContentBlocking.SafeBrowsing.DEFAULT : ContentBlocking.SafeBrowsing.NONE);
+    JSONObject p = config.optJSONObject("prefs");
+    if (p == null) return;
+    ArrayList<GeckoPreferenceController.SetGeckoPreference<?>> l = new ArrayList<GeckoPreferenceController.SetGeckoPreference<?>>();
+    Iterator<String> it = p.keys();
+    int at = GeckoPreferenceController.PREF_BRANCH_USER;
+    while (it.hasNext()) {
+      String k = it.next();
+      Object v = p.opt(k);
+      if (v instanceof Boolean) l.add(GeckoPreferenceController.SetGeckoPreference.setBoolPref(k, (Boolean) v, at));
+      else if (v instanceof Integer) l.add(GeckoPreferenceController.SetGeckoPreference.setIntPref(k, (Integer) v, at));
+      else if (v instanceof String) l.add(GeckoPreferenceController.SetGeckoPreference.setStringPref(k, (String) v, at));
+    }
+    if (l.size() > 0) GeckoPreferenceController.setGeckoPrefs(l).accept(r -> { }, x -> trouble("speed settings", x));
+  }
+
+  // ---- the app's commands ---------------------------------------------------------------------------
+
+  static String num(String[] a, int i) { return a.length > i ? a[i] : ""; }
+
+  /** What the app asks (src/qaws/engine.nim). An answer at once is what is already known; the rest
+   *  comes as events. Everything of the engine's runs on the main thread. */
+  public static String call(final Activity a, final String what, final String[] args) {
+    final String key = num(args, 0), arg = num(args, 1), arg2 = num(args, 2);
+    if (what.equals("state")) {
+      Tab t = tabs.get(key);
+      GeckoSession.SessionState st = t == null ? null : t.state;
+      return st == null ? "" : st.toString();
+    }
+    if (what.equals("logins")) return QawsLogins.list(a);
+    if (what.equals("link")) {
+      // (the web address the app was opened with, once: read from the activity's own intent)
+      android.content.Intent i = a.getIntent();
+      if (i == null || i.getBooleanExtra("qaws.taken", false)) return "";
+      String d = i.getDataString();
+      i.putExtra("qaws.taken", true);
+      if ((i.getFlags() & android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return "";
+      return d != null && (d.startsWith("http://") || d.startsWith("https://")) ? d : "";
+    }
+    if (what.equals("isdefault")) return QawsFiles.isDefault(a) ? "1" : "0";
+    if (what.equals("config") || what.equals("start")) {
+      try { config = new JSONObject(key); } catch (Throwable x) { trouble("config", x); }
+    }
+    ui.post(new Runnable() { public void run() {
+      try { command(a, what, key, arg, arg2, args); } catch (Throwable x) { trouble(what, x); }
+    }});
+    return "1";
+  }
+
+  static void command(final Activity a, String what, final String key, String arg, String arg2, String[] args) throws Exception {
+    if (act != a) act = a;
+    switch (what) {
+      case "start": start(a); return;
+      case "config": apply(); return;
+      case "answer": {
+        Asked q;
+        synchronized (asked) { q = asked.remove(Integer.parseInt(key)); }
+        if (q != null) q.answer(new JSONObject(arg.length() == 0 ? "{}" : arg));
+        return;
+      }
+      case "block": case "inject":
+        synchronized (kept) { kept.put(what, key); }
+        tellBack(key);
+        return;
+      case "clear": runtime.getStorageController().clearData(Long.parseLong(key)).accept(v -> post("cleared", j()), x -> trouble("clear", x)); return;
+      case "clearsite": runtime.getStorageController().clearDataFromBaseDomain(key, StorageController.ClearFlags.ALL).accept(v -> post("cleared", j("site", key)), x -> trouble("clear", x)); return;
+      case "clearprofile": runtime.getStorageController().clearDataForSessionContext(key); return;
+      case "langs": languages(); return;
+      case "fetch": QawsFiles.fetch(a, runtime, key, arg.equals("1")); return;
+      case "dl.cancel": QawsFiles.cancel(Integer.parseInt(key)); return;
+      case "dl.open": QawsFiles.open(a, key, arg); return;
+      case "dl.share": QawsFiles.share(a, key, arg); return;
+      case "dl.delete": QawsFiles.delete(a, key); return;
+      case "default": QawsFiles.askDefault(a); return;
+      case "app": QawsFiles.openApp(a, key); return;
+      case "logins.remove": QawsLogins.remove(a, key); post("logins", j()); return;
+      case "logins.add": QawsLogins.add(a, new JSONObject(key)); post("logins", j()); return;
+      case "pad": QawsPad.place(a, tabs.get(key), args); return;
+      default: break;
+    }
+    if (what.startsWith("ext.")) { QawsAddons.command(what, key, arg, arg2); return; }
+    if (what.equals("open")) { start(a); open(key, new JSONObject(arg)); return; }
+    final Tab t = tabs.get(key);
+    if (t == null) return;
+    if (what.equals("close")) {
+      sleep(t);
+      tabs.remove(key);
+      QawsPad.off(t);
+      return;
+    }
+    if (what.equals("holdout")) { if (t.page != null) t.page.holdOut = arg; return; }
+    final GeckoSession s = t.session;
+    if (s == null) return;
+    switch (what) {
+      case "load": load(t, arg); return;
+      case "back": s.goBack(); return;
+      case "forward": s.goForward(); return;
+      case "reload": s.reload(arg.equals("1") ? GeckoSession.LOAD_FLAGS_BYPASS_CACHE : GeckoSession.LOAD_FLAGS_NONE); return;
+      case "halt": s.stop(); return;
+      case "sleep": sleep(t); post("slept", j("k", key)); return;
+      case "active": {
+        boolean on = arg.equals("1");
+        t.active = on;
+        s.setActive(on);
+        s.setFocused(arg2.equals("1"));
+        s.setPriorityHint(on ? GeckoSession.PRIORITY_HIGH : GeckoSession.PRIORITY_DEFAULT);
+        runtime.getWebExtensionController().setTabActive(s, arg2.equals("1"));
+        return;
+      }
+      case "set": {
+        GeckoSessionSettings g = s.getSettings();
+        if (arg.equals("desktop")) {
+          t.desktop = arg2.equals("1");
+          g.setUserAgentMode(t.desktop ? GeckoSessionSettings.USER_AGENT_MODE_DESKTOP : GeckoSessionSettings.USER_AGENT_MODE_MOBILE);
+          g.setViewportMode(t.desktop ? GeckoSessionSettings.VIEWPORT_MODE_DESKTOP : GeckoSessionSettings.VIEWPORT_MODE_MOBILE);
+          s.reload();
+        } else if (arg.equals("js")) { t.js = arg2.equals("1"); g.setAllowJavascript(t.js); s.reload(); }
+        else if (arg.equals("shield")) { t.tracking = arg2.equals("1"); g.setUseTrackingProtection(t.tracking); s.reload(); }
+        else if (arg.equals("ua")) { t.ua = arg2; g.setUserAgentOverride(arg2.length() == 0 ? null : arg2); s.reload(); }
+        else if (arg.equals("zoom")) { t.zoom = Float.parseFloat(arg2); tell(t, j("t", "zoom", "z", (double) t.zoom)); }
+        return;
+      }
+      case "tell": tell(t, new JSONObject(arg)); return;
+      case "find": {
+        if (arg.length() == 0) { s.getFinder().clear(); t.find = ""; return; }
+        s.getFinder().setDisplayFlags(GeckoSession.FINDER_DISPLAY_HIGHLIGHT_ALL);
+        int f = arg2.equals("0") ? GeckoSession.FINDER_FIND_BACKWARDS : GeckoSession.FINDER_FIND_FORWARD;
+        s.getFinder().find(arg.equals(t.find) ? null : arg, f).accept(r -> {
+          if (r != null) post("found", j("k", key, "at", r.found ? r.current : 0, "of", r.total));
+        }, x -> { });
+        t.find = arg;
+        return;
+      }
+      case "selection": {
+        GeckoSession.SelectionActionDelegate.Selection sel = t.selection;
+        if (sel != null) sel.execute("org.mozilla.geckoview." + arg);
+        return;
+      }
+      case "snap": {
+        if (t.page == null || t.page.display == null || !t.page.drawn) return;
+        final String path = arg;
+        t.page.display.screenshot().aspectPreservingSize(Integer.parseInt(arg2)).capture().accept(b -> QawsFiles.keep(b, path, key), x -> { });
+        return;
+      }
+      case "shot": t.page.display.captureFullPage().accept(b -> QawsFiles.keepShot(a, b, key), x -> trouble("screenshot", x)); return;
+      case "pdf": s.saveAsPdf().accept(in -> QawsFiles.keepPdf(a, in, arg), x -> trouble("pdf", x)); return;
+      case "print": s.saveAsPdf().accept(in -> QawsFiles.print(a, in, arg), x -> trouble("print", x)); return;
+      case "exitfull": s.exitFullScreen(); return;
+      case "translate": s.getSessionTranslation().translate(arg, arg2,
+            new TranslationsController.SessionTranslation.TranslationOptions.Builder().downloadModel(true).build())
+          .accept(v -> post("translated", j("k", key, "ok", true)), x -> post("translated", j("k", key, "ok", false, "why", String.valueOf(x)))); return;
+      case "untranslate": s.getSessionTranslation().restoreOriginalPage().accept(v -> post("translated", j("k", key, "ok", true, "off", true)), x -> { }); return;
+      case "text": s.getSessionPageExtractor().getPageContent().accept(v -> post("text", j("k", key, "text", v == null ? "" : v)), x -> post("text", j("k", key, "text", ""))); return;
+      case "media": QawsMedia.command(t, arg, arg2); return;
+      case "pip": QawsMedia.askPip(t); return;
+      case "unpip": QawsMedia.endPip(t); return;
+      default: trouble("command", new Exception("unknown: " + what));
+    }
+  }
+
+  static void languages() {
+    TranslationsController.RuntimeTranslation.listSupportedLanguages().accept(l -> {
+      JSONArray to = new JSONArray();
+      if (l != null && l.toLanguages != null)
+        for (TranslationsController.Language x : l.toLanguages) to.put(new JSONArray().put(x.code).put(x.localizedDisplayName));
+      post("langs", j("to", to));
+    }, x -> post("langs", j("to", new JSONArray())));
+  }
+}

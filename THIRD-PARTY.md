@@ -1,0 +1,29 @@
+# What Qaws is made with
+
+| What | Where | Licence |
+|---|---|---|
+| **GeckoView** (Mozilla), Firefox's engine | in the APK, fetched from maven.mozilla.org as it is built, unchanged | MPL 2.0. Its source: https://github.com/mozilla-firefox/firefox. The full list of its own parts: `about:license` in the app |
+| **Retro Nim UI** (Sultan Al Isaiee), the interface | the program | MIT |
+| **Lucide** icons, some 120 of them, redrawn as lines (`src/qaws/icondata.nim`) | the program | ISC, © Lucide contributors; parts from Feather, MIT, © Cole Bemis |
+| **AdAway's default blocklist** | `src/qaws/blocklist.txt` | CC BY 3.0, https://adaway.org |
+| **Anudeep's blacklist** | `src/qaws/blocklist.txt` | MIT, © Anudeep ND, https://github.com/anudeepND/blacklist |
+| **StevenBlack/hosts** | only when "Update the Ad List" is pressed: fetched to the tablet | MIT |
+
+The two block lists were put together by **Cra** and **Pi for Mac** (MIT, © Victor Kildahl and
+contributors, https://github.com/ChrisCoder9000/pi-for-mac). Pi was also the reference for how
+Qaws looks and behaves. None of its code is here.
+
+Qaws is not made by, or with, Mozilla or The Browser Company. Firefox and Arc are their names.
+
+## Lucide's licence (ISC)
+
+Permission to use, copy, modify, and/or distribute this software for any purpose with or without
+fee is hereby granted, provided that the above copyright notice and this permission notice appear
+in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS
+SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE
+AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,
+NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE
+OF THIS SOFTWARE.

@@ -1,0 +1,702 @@
+## The page's side of the window: the page in its card, its bar, a split's panes, find on page, what
+## can be done with chosen words, a link's menu, the site's card, the peek, an add-on's popup, a
+## video's small window.
+##
+## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
+
+import std/[json, strutils, tables, math]
+import retroui, retroui/[systemall, picture, device]
+import model, omni, engine, state, look, acts, side
+
+var
+  covered* = false                 ## something of the app's lies over the page now
+  paneBar: int                     ## (the bar between two panes that is dragged: its index + 1)
+  paneAt: float
+  siteAnchor: Rect
+  menuFor: MenuOn
+  menuAt: Rect
+  focusFind = false
+  findShown = false
+  pageRects*: seq[(int, Rect)]     ## the panes on the screen this frame
+  pipMove: tuple[on: bool, dx, dy: int]
+
+proc corners(r: Rect; radius: float; c: Color) =
+  ## The page's corners rounded: the window's color over them (a page is a surface of the system's).
+  let n = int(radius + 0.5)
+  if n < 2: return
+  template corner(cx, cy, x, y: int) =
+    pushClip(rect(x, y, n, n))
+    ring(float(cx), float(cy), radius * 1.5, radius * 0.5, c)
+    popClip()
+  corner(r.x + n, r.y + n, r.x, r.y)
+  corner(r.x + r.w - n, r.y + n, r.x + r.w - n, r.y)
+  corner(r.x + n, r.y + r.h - n, r.x, r.y + r.h - n)
+  corner(r.x + r.w - n, r.y + r.h - n, r.x + r.w - n, r.y + r.h - n)
+
+proc toneOf(l: ptr Live): Color =
+  if l != nil and l.tone.a > 0: l.tone else: pal.card
+
+proc pageBar(r: Rect; id: int; single: bool) =
+  ## The bar over a page, in the page's own color.
+  let l = live(id)
+  let c = toneOf(l)
+  let ink = if luma(c) > 0.4: color(24, 26, 32) else: color(244, 245, 248)
+  let soft = withAlpha(ink, 190)
+  fill(r, c)
+  let b = min(dp(36), r.h)
+  let y = r.y + (r.h - b) div 2
+  let k = $id
+  var left = r.x + dp(6)
+  var right = r.x + r.w - dp(6)
+  template atStart(): Rect = (let q = rtl(rect(left, y, b, b), r); left += b; q)
+  template atEnd(): Rect = (right -= b; rtl(rect(right, y, b, b), r))
+  if single:
+    if iconButton("bside" & k, (if arabic: "panel-right" else: "panel-left"), "Show or Hide the Sidebar", atStart(), ink = soft).clicked:
+      if (narrowNow or not prefs.side) and not sideFloat: sideFloat = true
+      else: act(acSide)
+  if iconButton("bback" & k, if arabic: "arrow-right" else: "arrow-left", "Back", atStart(), ink = soft, enabled = l != nil and l.canBack).clicked: tell(id, "back")
+  if single or r.w > dp(420):
+    if iconButton("bfwd" & k, if arabic: "arrow-left" else: "arrow-right", "Forward", atStart(), ink = soft, enabled = l != nil and l.canForward).clicked: tell(id, "forward")
+    if iconButton("brel" & k, if l != nil and l.loading: "x" else: "rotate-cw", "Reload", atStart(), ink = soft).clicked:
+      if l != nil and l.loading: tell(id, "halt") else: tell(id, "reload", "0")
+  if not single:
+    if iconButton("bx" & k, "x", "Leave the Split", atEnd(), ink = soft, size = 16).clicked:
+      m.leaveSplit(id)
+      if activeId() == id:
+        discard
+      changed()
+  let tune = atEnd()
+  if iconButton("bsite" & k, "sliders-horizontal", "This Site", tune, ink = soft, on = siteCard and activeId() == id).clicked:
+    if activeId() != id: show(id)
+    siteCard = not siteCard
+    siteAnchor = tune
+  if single:
+    # (the add-ons' own buttons, as many as there is room for)
+    var n = 0
+    for e, x in buttons:
+      if not x.on or n >= clamp((r.w - dp(560)) div b, 0, 6): continue
+      inc n
+      let q = atEnd()
+      let hit = iconButton("ext" & e, "", x.title, q, ink = soft)
+      let s = dp(20)
+      let ir = rect(q.x + (b - s) div 2, q.y + (b - s) div 2, s, s)
+      let pic = if x.icon.len > 0: pictureBitmap(x.icon, s, s) else: nil
+      if pic != nil: drawBitmap(ir, pic) else: icon("puzzle", q.x + b div 2, q.y + b div 2, dp(18), soft)
+      if x.badge.len > 0:
+        let st = style(bold = true, size = 0.66)
+        let w = max(dp(14), textWidth(x.badge, st) + dp(6))
+        let br = rect(q.x + b - w + dp(2), q.y + dp(1), w, dp(14))
+        roundRect(br, dpf(7), if x.back.a > 0: x.back else: pal.accent)
+        text(br.x + (w - textWidth(x.badge, st)) div 2, midY(br, st), x.badge, color(255, 255, 255), st)
+      if hit.clicked:
+        siteAnchor = q
+        ask("ext.click", e, "t" & $id)
+    if l != nil and l.article:
+      if iconButton("bread" & k, "book-open", "Reader", atEnd(), ink = soft).clicked: startReader()
+    if l != nil and l.offered and l.lang != l.langTo:
+      if iconButton("blang" & k, "languages", "Translate Page", atEnd(), ink = soft).clicked: act(acTranslate)
+  # its address in the middle
+  let u = rowUrl(id)
+  let h0 = hostOf(u)
+  let words = if u.startsWith("moz-extension:"): tr("Add-on") elif h0.len > 0: h0 else: tr("New Tab")
+  let bad = l != nil and l.security in {seOpen, seBroken} and u.startsWith("http")
+  let room = max(dp(40), right - left - dp(16))
+  let pillW = min(room, textWidth(words) + dp(if bad: 58 else: 36))
+  var px = r.x + (r.w - pillW) div 2
+  let lo = left
+  px = clamp(px, lo + dp(8), max(lo + dp(8), lo + dp(8) + room - pillW))
+  let pr = rect(px, r.y + dp(5), pillW, r.h - dp(10))
+  let h = control(idOfLabel("qaws:baraddr", k), pr, arButton, words, focusable = false)
+  if h.down or (h.hover and canHover()): roundRect(pr, dpf(10), withAlpha(ink, if h.down: 34 else: 18))
+  if bad: icon("lock-open", pr.x + dp(18), pr.y + pr.h div 2, dp(15), ink)
+  say(pr.x + dp(if bad: 34 else: 12), midY(pr), words, ink, w = pr.w - dp(if bad: 42 else: 24), align = 1)
+  if h.clicked:
+    if activeId() != id: show(id)
+    startBar(u, id)
+  if l != nil and l.loading:
+    let p = animated(float(max(8, l.progress)) / 100, 300, k)
+    let w = int(float(r.w) * p)
+    fill(rect(r.x, r.y + r.h - dp(2), w, dp(2)), pal.accent)
+
+proc page(r: Rect; id: int; focused, single, bar: bool; clear: bool) =
+  ## Tab `id` in its card.
+  let l = live(id)
+  let rad = dpf(12)
+  let bh = if bar: dp(44) else: 0
+  if bar: pageBar(rect(r.x, r.y, r.w, bh), id, single)
+  let pr = rect(r.x, r.y + bh, r.w, r.h - bh)
+  if l == nil or l.gone:
+    fill(pr, pal.card)
+    if l != nil and l.gone:
+      pushFrame(rect(pr.x + (pr.w - dp(320)) div 2, pr.y + pr.h div 3, dp(320), 0))
+      emptyState("", tr("This page stopped working"), h = dp(90), detail = tr("Its part of the browser closed. Your other tabs are fine."))
+      if button("Load It Again", accent = true, isDefault = focused, w = dp(320), h = dp(44)): wake(id)
+      discard popFrame()
+  else:
+    pageRects.add (id, pr)
+    drawPage(id, pr, clear)
+    if not l.painted:
+      # (its first picture not there yet: the page's own color, not a flash of black)
+      fill(pr, toneOf(l))
+      if l.loading and ui.now - l.shownAt >= 0:
+        spin(pr.x + pr.w div 2, pr.y + pr.h div 2, dp(28), withAlpha(if luma(toneOf(l)) > 0.4: color(0, 0, 0) else: color(255, 255, 255), 120))
+  corners(r, rad, pal.ground)
+  if focused and not single:
+    # (the pane the keys go to)
+    let w = dpf(2)
+    for (a, b, c, d) in [(r.x + int(rad), r.y, r.w - 2 * int(rad), int(w)), (r.x + int(rad), r.y + r.h - int(w), r.w - 2 * int(rad), int(w)),
+                         (r.x, r.y + int(rad), int(w), r.h - 2 * int(rad)), (r.x + r.w - int(w), r.y + int(rad), int(w), r.h - 2 * int(rad))]:
+      fill(rect(a, b, c, d), pal.accent)
+    arc(float(r.x) + rad, float(r.y) + rad, rad - w / 2, PI, 1.5 * PI, w, pal.accent, round = false)
+    arc(float(r.x + r.w) - rad, float(r.y) + rad, rad - w / 2, 1.5 * PI, 2 * PI, w, pal.accent, round = false)
+    arc(float(r.x) + rad, float(r.y + r.h) - rad, rad - w / 2, 0.5 * PI, PI, w, pal.accent, round = false)
+    arc(float(r.x + r.w) - rad, float(r.y + r.h) - rad, rad - w / 2, 0, 0.5 * PI, w, pal.accent, round = false)
+
+proc nothing(r: Rect) =
+  ## No tab on the screen: a quiet card, its one press the command bar.
+  roundRect(r, dpf(12), withAlpha(pal.card, if pal.dark: 120 else: 150))
+  let id = idOfLabel("qaws", "nothing")
+  let h = control(id, r, arButton, "Search or enter an address", focusable = false)
+  let w = min(dp(420), r.w - dp(40))
+  let pr = rect(r.x + (r.w - w) div 2, r.y + r.h div 2 - dp(26), w, dp(52))
+  roundRect(pr, dpf(16), if h.down: mixColor(pal.card, pal.ink, 0.10) else: pal.card)
+  icon("search", rtl(rect(pr.x + dp(18), pr.y, dp(20), pr.h), pr).x + dp(10), pr.y + pr.h div 2, dp(19), pal.soft)
+  say(pr.x + dp(50), midY(pr), tr("Search or enter an address"), pal.soft, w = w - dp(66))
+  if h.clicked: startBar()
+
+proc drawPages*(r: Rect; bar: bool) =
+  ## The tabs on the screen in `r`: one, or a split's.
+  pageRects.setLen(0)
+  pageDrop = r
+  let ps = panes()
+  if ps.len == 0:
+    nothing(r)
+    return
+  let clear = not covered
+  if ps.len == 1:
+    page(r, ps[0], true, true, bar, clear)
+    return
+  let s = m.splitOf(ps[0])
+  let gap = dp(10)
+  let down = m.splits[s].down
+  let room = (if down: r.h else: r.w) - gap * (ps.len - 1)
+  # (the page keeps its size while the bar between is dragged: it is laid out anew once, let go)
+  var at = 0
+  for i, id in ps:
+    let n = if i == ps.high: room - at else: int(float(room) * m.splits[s].parts[i])
+    let o = at + i * gap
+    let pr = if down: rect(r.x, r.y + o, r.w, n) else: rtl(rect(r.x + o, r.y, n, r.h), r)
+    page(pr, id, activeId() == id, false, true, clear)
+    # (a press on a pane gives it the keys)
+    if ui.pressed and mouseIn(pr) and activeId() != id and canInput() and not covered:
+      m.cur.active = id
+      lastFocus = id
+      changed()
+    at += n
+  at = 0
+  for i in 0 ..< ps.high:
+    at += int(float(room) * m.splits[s].parts[i])
+    let o = at + i * gap
+    let br = if down: rect(r.x, r.y + o - dp(4), r.w, gap + dp(8)) else: rtl(rect(r.x + o - dp(4), r.y, gap + dp(8), r.h), r)
+    withId(1000 + i):
+      let id = idOf("divider")
+      let h = interact(id, br, focusable = false, drags = true)
+      if (h.hover or h.dragging) and canHover(): ui.cursor = (if down: curSizeNS else: curSizeWE)
+      let c = withAlpha(pal.ink, if h.dragging: 150 elif h.hover: 100 else: 46)
+      var mx = br.x + br.w div 2
+      var my = br.y + br.h div 2
+      if h.dragging:
+        paneBar = i + 1
+        let total = m.splits[s].parts[i] + m.splits[s].parts[i + 1]
+        let start = if down: float(r.y + o - at) + float(at) * 1 else: 0.0
+        discard start
+        let d = (if down: h.y - h.startY else: (h.x - h.startX))
+        var p = m.splits[s].parts[i] + float(d) / float(room)
+        p = clamp(p, 0.16, total - 0.16)
+        if abs(p - total / 2) < 0.02: p = total / 2          # (it stops at the middle)
+        paneAt = p
+        let dd = int((p - m.splits[s].parts[i]) * float(room))
+        if down: my += dd else: mx += (dd)
+        # (where it will be)
+        if down: roundRect(rect(r.x, my - dp(2), r.w, dp(4)), dpf(2), pal.accent)
+        else: roundRect(rect(mx - dp(2), r.y, dp(4), r.h), dpf(2), pal.accent)
+      elif paneBar == i + 1 and not ui.mouseDown:
+        let total = m.splits[s].parts[i] + m.splits[s].parts[i + 1]
+        m.splits[s].parts[i] = paneAt
+        m.splits[s].parts[i + 1] = total - paneAt
+        paneBar = 0
+        changed()
+      if h.clicked and ui.clicks == 2:
+        let total = m.splits[s].parts[i] + m.splits[s].parts[i + 1]
+        m.splits[s].parts[i] = total / 2
+        m.splits[s].parts[i + 1] = total / 2
+        changed()
+      if down: roundRect(rect(mx - dp(14), my - dp(1), dp(28), dp(3)), dpf(1.5), c)
+      else: roundRect(rect(mx - dp(1), my - dp(14), dp(3), dp(28)), dpf(1.5), c)
+
+# ---- over the page ------------------------------------------------------------------------------------
+
+proc drawFind*(area: Rect) =
+  ## Find on page, at the page's upper end.
+  if not finding or onTop != pnNone:
+    finding = false
+    findShown = false
+    return
+  if not findShown:
+    findShown = true
+    focusFind = true
+  let a = activeId()
+  let l = live(a)
+  if l == nil:
+    finding = false
+    return
+  let w = min(dp(380), area.w - dp(24))
+  let r = rtl(rect(area.x + area.w - w - dp(12), area.y + dp(12), w, dp(50)), area)
+  beginFloating(r)
+  floating(r, 16)
+  let b = dp(34)
+  var right = r.x + r.w - dp(8)
+  template ender(): Rect = (right -= b; rtl(rect(right, r.y + (r.h - b) div 2, b, b), r))
+  if iconButton("findx", "x", "Close", ender(), ink = pal.soft).clicked or (ui.focus != 0 and keyHit(KeyEsc)):
+    finding = false
+    tell(a, "find", "", "1")
+  let nx = iconButton("findn", "chevron-down", "Next", ender(), enabled = l.findOf > 0)
+  let pv = iconButton("findp", "chevron-up", "Previous", ender(), enabled = l.findOf > 0)
+  let st = style(size = 0.9)
+  let count = if findText.len == 0: "" elif l.findOf > 0: $l.findAt & "/" & $l.findOf else: "0"
+  let cw = max(dp(34), textWidth(count, st) + dp(10))
+  let fw = right - r.x - dp(12) - cw
+  pushFrame(rect(r.x + dp(10), r.y + dp(6), fw, 0))
+  styled(fieldStyle, ControlStyle(face: paint(pal.card, pal.card), selected: paint(pal.card, pal.card), ink: pal.ink, radius: 10)):
+    if edit(findText, w = fw, h = dp(38), hint = tr("Find on page")): tell(a, "find", findText, "1")
+  let fid = ui.lastId
+  if focusFind:
+    ui.focus = fid
+    focusFind = false
+  if ui.focus == fid and keyHit(KeyEnter): tell(a, "find", findText, if ShiftPressed in ui.mods: "0" else: "1")
+  discard popFrame()
+  say(r.x + dp(12) + fw, midY(r, st), count, pal.soft, st, w = cw, align = 1)
+  if nx.clicked: tell(a, "find", findText, "1")
+  if pv.clicked: tell(a, "find", findText, "0")
+  endFloating()
+
+proc inPage(r: Rect; x, w: int): int =
+  ## Where the page's own `x` is in the window (a page is never mirrored, the window is in Arabic).
+  if arabic: r.x + r.w - x - w else: r.x + x
+
+proc drawSelection*() =
+  ## What can be done with the words chosen in a page, over them.
+  if not sel.on or barOpen or asks.len > 0: return
+  var pr = Rect()
+  for (id, r) in pageRects:
+    if id == sel.id: pr = r
+  if pr.w == 0: return
+  var items: seq[(string, string)]
+  template add0(a, words: string) =
+    if a in sel.can: items.add (a, words)
+  add0("CUT", "Cut")
+  add0("COPY", "Copy")
+  add0("PASTE", "Paste")
+  add0("SELECT_ALL", "Select All")
+  if sel.text.strip.len > 0 and not sel.editable:
+    items.add ("search", "Search")
+    items.add ("share", "Share")
+  if items.len == 0: return
+  let st = style(bold = true, size = 0.95)
+  var w = dp(8)
+  for (_, s) in items: w += textWidth(tr(s), st) + dp(26)
+  let h = dp(44)
+  let k = max(1, pxScale)
+  let sr = rect(inPage(pr, sel.r.x div k, sel.r.w div k), pr.y + sel.r.y div k, sel.r.w div k, sel.r.h div k)
+  var y = sr.y - h - dp(12)
+  if y < pr.y + dp(6): y = min(sr.y + sr.h + dp(34), pr.y + pr.h - h - dp(8))
+  let r = rect(clamp(sr.x + sr.w div 2 - w div 2, pr.x + dp(6), max(pr.x + dp(6), pr.x + pr.w - w - dp(6))), max(y, pr.y + dp(6)), w, h)
+  beginFloating(r)
+  floating(r, 14)
+  var x = r.x + dp(4)
+  for (a, s0) in items:
+    let s = tr(s0)
+    let bw = textWidth(s, st) + dp(26)
+    let br = rect(x, r.y + dp(4), bw, h - dp(8))
+    let hit = control(idOfLabel("qaws:sel", a), br, arButton, s0, focusable = false)
+    if hit.down or (hit.hover and canHover()): roundRect(br, dpf(10), onGround(if hit.down: 34 else: 16))
+    text(x + dp(13), midY(br, st), s, pal.ink, st)
+    if hit.clicked:
+      case a
+      of "search":
+        newTab(searchUrl(Engines[prefs.engine], sel.text), under = max(0, sel.id))
+        sel.on = false
+      of "share":
+        discard share(text = sel.text)
+        sel.on = false
+      else:
+        tell(sel.id, "selection", a)
+        if a != "SELECT_ALL": sel.on = false
+    x += bw
+  endFloating()
+
+proc pageMenus*() =
+  ## A link's or a picture's menu, where it was pressed.
+  if pageMenu.id != 0:
+    menuFor = pageMenu
+    pageMenu = MenuOn()
+    for (id, r) in pageRects:
+      if id == menuFor.id:
+        let k = max(1, pxScale)
+        openPopupMenu("qaws:page", inPage(r, menuFor.x div k, 0), r.y + menuFor.y div k)
+    if menuFor.id == peeked.id and peeked.open: openPopupMenu("qaws:page", ui.w div 2, ui.h div 2)
+  popupMenu "qaws:page":
+    let l = menuFor.link
+    let from0 = max(0, menuFor.id)
+    if l.len > 0:
+      if menuItem("Open in New Tab"):
+        newTab(l, front = false, under = from0)
+        tell2("Opened behind this one")
+      if menuItem("Peek"): openPeek(l, from0 = from0)
+      if menuItem("Open Side by Side", enabled = activeId() > 0):
+        let a = activeId()
+        let n = newTab(l, front = false, under = from0)
+        askSplit(a, n)
+      submenu "Open in Space":
+        for i in 0 ..< m.spaces.len:
+          if i != m.at and menuItem(m.spaces[i].name): newTab(l, space = i)
+        if menuItem("Private"):
+          newPrivate()
+          barOpen = false
+          newTab(l)
+      menuSeparator()
+      if menuItem("Copy Link"):
+        putClipboardText(l)
+        tell2("Link copied")
+      if menuFor.text.len > 0 and menuItem("Copy the Link's Words"): putClipboardText(menuFor.text)
+      if menuItem("Share Link"): discard share(url = l)
+      if menuItem("Download Link"): ask("fetch", l, if m.cur.private: "1" else: "0")
+    if menuFor.src.len > 0:
+      if l.len > 0: menuSeparator()
+      let k = clamp(menuFor.kind - 1, 0, 2)
+      if menuItem(["Open Picture in New Tab", "Open Video in New Tab", "Open Sound in New Tab"][k]): newTab(menuFor.src, under = from0)
+      if menuItem(["Save Picture", "Save Video", "Save Sound"][k]): ask("fetch", menuFor.src, if m.cur.private: "1" else: "0")
+      if menuItem(["Copy Picture's Address", "Copy Video's Address", "Copy Sound's Address"][k]): putClipboardText(menuFor.src)
+      if menuFor.kind == 1 and menuItem("Search for This Picture"):
+        newTab("https://lens.google.com/uploadbyurl?url=" & searchUrl(Engine(url: "%s"), menuFor.src), under = from0)
+
+proc rowSwitch(title: string; on: bool; key: string; glyph: string): bool =
+  ## A line of the site's card with a switch; true when it is pressed.
+  let r = place(0, dp(44), fill = true)
+  let h = control(idOfLabel("qaws:site", key), r, arCheckBox, title, checked = on, focusable = false)
+  if h.down or (h.hover and canHover()): roundRect(r, dpf(10), onGround(if h.down: 24 else: 12))
+  icon(glyph, rtl(rect(r.x + dp(8), r.y, dp(20), r.h), r).x + dp(10), r.y + r.h div 2, dp(18), pal.ink)
+  let w = dp(42)
+  let sr = rtl(rect(r.x + r.w - w - dp(8), r.y + (r.h - dp(24)) div 2, w, dp(24)), r)
+  let t = animated(if on: 1.0 else: 0.0, 140, key)
+  roundRect(sr, dpf(12), mixColor(mixColor(pal.card, pal.ink, 0.2), pal.accent, t))
+  let k = t
+  disc(float(sr.x) + dpf(12) + k * dpf(18), float(sr.y) + dpf(12), dpf(9), color(255, 255, 255))
+  say(r.x + dp(40), midY(r), tr(title), pal.ink, w = r.w - w - dp(64))
+  h.clicked
+
+proc rowPress(title, glyph, key: string; more = ""): bool =
+  let r = place(0, dp(44), fill = true)
+  let h = control(idOfLabel("qaws:site", key), r, arButton, title, focusable = false)
+  if h.down or (h.hover and canHover()): roundRect(r, dpf(10), onGround(if h.down: 24 else: 12))
+  icon(glyph, rtl(rect(r.x + dp(8), r.y, dp(20), r.h), r).x + dp(10), r.y + r.h div 2, dp(18), pal.ink)
+  let mw = if more.len > 0: min(r.w div 2, textWidth(more, style(size = 0.9)) + dp(12)) else: 0
+  say(r.x + dp(40), midY(r), tr(title), pal.ink, w = r.w - dp(48) - mw)
+  if mw > 0: say(r.x + r.w - mw - dp(4), midY(r, style(size = 0.9)), more, pal.soft, style(size = 0.9), w = mw - dp(4), align = 2)
+  h.clicked
+
+var transTo = ""
+var langsAsked = 0
+
+proc drawSiteCard*(area: Rect; anchor: Rect) =
+  ## The site's own card: how safe it is, what is kept out, and what this page can be told.
+  if not siteCard: return
+  let a = activeId()
+  let l = live(a)
+  let u = rowUrl(a)
+  if a == 0 or l == nil or onTop != pnNone:
+    siteCard = false
+    return
+  let host = hostOf(u)
+  let w = dp(340)
+  let st = addr state(idOfLabel("qaws", "sitecard"))
+  let h = min(max(dp(200), st.aux), ui.h - ui.safe.top - dp(24))
+  var x = if anchor.w > 0: anchor.x + anchor.w - w else: area.x
+  x = clamp(x, dp(10), ui.w - w - dp(10))
+  var y = if anchor.w > 0: anchor.y + anchor.h + dp(8) else: area.y
+  y = clamp(y, ui.safe.top + dp(8), max(ui.safe.top + dp(8), ui.h - h - dp(12)))
+  let r = rect(x, y, w, h)
+  beginFloating(r)
+  notePlaced(r)
+  floating(r, 20)
+  pushFrame(rect(r.x + dp(12), r.y + dp(6), r.w - dp(24), 0))
+  beginScroll(r.h - dp(12), "qaws:sitecard", framed = false)
+  let y0 = layoutY()
+  # the site
+  block:
+    let q = place(0, dp(56), fill = true)
+    withRow(m, a, row): drawSite(row.url, row.icon, rtl(rect(q.x + dp(6), q.y + dp(14), dp(28), dp(28)), q))
+    let tx = q.x + dp(46)
+    say(tx, q.y + dp(8), if host.len > 0: host else: u, pal.ink, style(bold = true, size = 1.05), w = q.w - dp(52))
+    let (words, c) = case l.security
+                     of seSafe: (tr("Secure connection"), pal.soft)
+                     of seOpen: (tr("Not secure"), badColor())
+                     of seBroken: (tr("Its certificate cannot be trusted"), badColor())
+                     else: ("", pal.soft)
+    say(tx, q.y + dp(8) + lineHeight(style(size = 1.05)), words, c, style(size = 0.9), w = q.w - dp(52))
+  # the page's size
+  block:
+    let q = place(0, dp(48), fill = true)
+    var z = 100
+    withRow(m, a, row): (if row.zoom > 0: z = row.zoom)
+    let bw = dp(48)
+    let zr = rect(q.x + dp(6), q.y + dp(3), q.w - dp(12), dp(42))
+    roundRect(zr, dpf(12), onGround(14))
+    if iconButton("zout", "", "Smaller", rtl(rect(zr.x, zr.y, bw, zr.h), zr)).clicked: zoomBy(-10)
+    let mr = rtl(rect(zr.x, zr.y, bw, zr.h), zr)
+    fill(rect(mr.x + mr.w div 2 - dp(6), mr.y + mr.h div 2, dp(12), max(1, dp(2))), pal.ink)
+    if iconButton("zin", "plus", "Larger", rtl(rect(zr.x + zr.w - bw, zr.y, bw, zr.h), zr)).clicked: zoomBy(10)
+    let zh = control(idOfLabel("qaws:site", "zoom"), rect(zr.x + bw, zr.y, zr.w - 2 * bw, zr.h), arButton, "Zoom to 100%", focusable = false)
+    say(zr.x + bw, midY(zr), $z & "%", pal.ink, w = zr.w - 2 * bw, align = 1)
+    if zh.clicked: zoomBy(0, 100)
+  if host.len > 0:
+    let on = host notin prefs.spared
+    if rowSwitch("Keep Ads and Trackers Out", on and (prefs.ads or prefs.tracking > 0), "ads", if on: "shield-check" else: "shield-off"): spare(host, on)
+    if on and l.kept > 0: label(trn(l.kept, "{n} kept out of this page", "{n} kept out of this page"), color = pal.soft)
+  var desk = false
+  withRow(m, a, row): desk = row.desktop
+  if rowSwitch("Desktop Site", desk, "desk", "monitor"): setDesktop(a, not desk)
+  let si = styleOf(host)
+  let styled0 = si >= 0 and m.styles[si].on and dragStyle(m.styles[si]).len > 0
+  if host.len > 0:
+    if rowSwitch("Dark Page", m.styles[si].on and m.styles[si].dark, "dark", "moon"):
+      m.styles[si].dark = not (m.styles[si].on and m.styles[si].dark)
+      m.styles[si].on = true
+      tellStyles()
+      tell(a, "tell", $(%*{"t": "try", "css": dragStyle(m.styles[si])}))
+      if not m.styles[si].dark: tell(a, "reload", "0")
+      changed()
+    if rowPress("This Site's Own Style", "paintbrush", "style", if styled0: tr("On") else: ""): startStyle()
+  # its language
+  if l.langNow.len > 0:
+    if rowPress("Show the Original", "languages", "untrans", l.lang & " > " & l.langNow): tell(a, "untranslate")
+  else:
+    if langs.len == 0 and hasEngine and (langsAsked == 0 or ui.now - langsAsked > 30_000):
+      langsAsked = ui.now
+      ask("langs")
+    let to = if transTo.len > 0: transTo elif arabic: "ar" else: "en"
+    if rowPress("Translate Page", "languages", "trans", (if l.lang.len > 0: l.lang & " > " else: "") & to):
+      if l.lang.len > 0 and l.lang.split('-')[0] != to:
+        tell(a, "translate", l.lang.split('-')[0], to)
+        tell2("Translating. The first time it downloads the language")
+      else: tell2("This page's language is not known, or it is yours already")
+    if langs.len > 0:
+      var names: seq[string]
+      var at = 0
+      for i, (c, n) in langs:
+        names.add n
+        if c == to: at = i
+      if combo(names, at, w = w - dp(24)): transTo = langs[at][0]
+  if rowPress("Reader", "book-open", "reader"): startReader(); siteCard = false
+  if rowPress("Video in a Small Window", "picture-in-picture-2", "pip"): doPip(); siteCard = false
+  if rowPress("Share", "share-2", "share"): act(acShare); siteCard = false
+  if host.len > 0:
+    if rowPress("Always Open Here", "route", "route", if m.spaceFor(host) >= 0: m.spaces[m.spaceFor(host)].name else: ""):
+      let site = siteOf(host)
+      var had = -1
+      for i, x in m.routes:
+        if x.site == site: had = i
+      if had >= 0 and m.routes[had].space == m.cur.id: m.routes.delete(had)
+      else:
+        if had >= 0: m.routes.delete(had)
+        m.routes.add Route(site: site, space: m.cur.id)
+        tell2(tr("Links to it open in") & " " & m.cur.name)
+      changed()
+    if rowPress("Clear What It Keeps Here", "trash-2", "clear"):
+      ask("clearsite", siteOf(host))
+      siteCard = false
+      tell(a, "reload", "1")
+  if l.issuer.len > 0:
+    let i = l.issuer.find("O=")
+    let who = if i >= 0: l.issuer[i + 2 .. ^1].split(',')[0] else: l.issuer
+    label(tr("Certificate from") & " " & who, color = pal.soft)
+  # (a style begun for nothing is not kept)
+  if si >= 0 and si < m.styles.len and styleFor.len == 0 and dragStyle(m.styles[si]).len == 0 and m.styles[si].js.len == 0: m.styles.delete(si)
+  let used = layoutY() - y0 + dp(18)
+  endScroll()
+  discard popFrame()
+  if st.aux != used:
+    st.aux = used
+    ui.redraw = true
+  endFloating()
+  if canInput() and ui.pressed and not over(r) and not over(anchor): siteCard = false
+
+proc drawPeek*() =
+  ## A page looked at over the others: made a tab, put beside this one, or dismissed.
+  if not peeked.open: return
+  let t = animated(1.0, 200, "qaws:peek" & $peeked.at, start = 0)
+  let id = idOfLabel("qaws", "peek")
+  let was = ui.curDialog
+  ui.curDialog = id
+  ui.dialogTopNow = id
+  pushLayer(LayerDialog)
+  fill(rect(0, 0, ui.w, ui.h), color(0, 0, 0, int(float(if pal.dark: 150 else: 96) * t)))
+  let kb = keyboardRect()
+  let bottom = if kb.h > 0: kb.y else: ui.h - ui.safe.bottom
+  let mx = if peeked.quick: max(dp(24), (ui.w - dp(900)) div 2) else: max(dp(20), ui.w div 14)
+  let my = max(dp(14), ui.h div 26)
+  let side0 = dp(56)
+  let top = ui.safe.top + my
+  let full = if peeked.whole: rect(dp(8), ui.safe.top + dp(8), ui.w - dp(16) - side0, bottom - ui.safe.top - dp(16))
+             else: rect(mx, top, ui.w - 2 * mx - side0, bottom - top - my)
+  let r = rtl(rect(full.x, full.y + int((1 - t) * dpf(26)), full.w, full.h), rect(0, 0, ui.w, ui.h))
+  notePlaced(r)
+  shadow(r, dpf(14))
+  let l = live(peeked.id)
+  let c = toneOf(l)
+  let ink = if luma(c) > 0.4: color(24, 26, 32) else: color(244, 245, 248)
+  let bh = dp(42)
+  roundRect(r, dpf(14), c)
+  let pr = rect(r.x, r.y + bh, r.w, r.h - bh)
+  let h0 = hostOf(peeked.url)
+  say(r.x + dp(50), midY(rect(r.x, r.y, r.w, bh)), if peeked.title.len > 0: peeked.title & "  " & h0 else: h0, ink, w = r.w - dp(100), align = 1)
+  if iconButton("pkback", if arabic: "arrow-right" else: "arrow-left", "Back", rtl(rect(r.x + dp(6), r.y + dp(4), dp(34), dp(34)), r), ink = ink, enabled = l != nil and l.canBack).clicked: tell(peeked.id, "back")
+  if l != nil:
+    # (laid out once it has come up: a page is not laid out at every step of the way)
+    if t >= 1:
+      if not isActive(peeked.id): setActive(peeked.id, true, front = true)
+      pageRects.add (peeked.id, pr)
+      drawPage(peeked.id, pr, asks.len == 0 and not barOpen and ui.popup == 0)
+    if t < 1 or not l.painted:
+      fill(pr, c)
+      spin(pr.x + pr.w div 2, pr.y + pr.h div 2, dp(28), withAlpha(ink, 120))
+    if l.loading:
+      let w = int(float(r.w) * animated(float(max(8, l.progress)) / 100, 300, "peekbar"))
+      fill(rect(r.x, r.y + bh - dp(2), w, dp(2)), pal.accent)
+  # its buttons beside it
+  var y = r.y + dp(4)
+  let bx = r.x + r.w + dp(8)
+  template btn(glyph, tip: string): bool =
+    let q = rect(bx, y, dp(44), dp(44))
+    y += dp(52)
+    roundRect(q, dpf(22), pal.card)
+    iconButton("peek" & glyph, glyph, tip, q, radius = 22).clicked
+  let close = btn("x", "Close")
+  let keep = btn("maximize-2", "Open as a Tab")
+  let beside = if not peeked.quick and peeked.from0 > 0: btn("columns-2", "Open Side by Side") else: false
+  let copy = btn("link", "Copy Link")
+  if peeked.quick and m.spaces.len > 1:
+    let q = rect(bx, y, dp(44), dp(44))
+    roundRect(q, dpf(22), pal.card)
+    if iconButton("peekto", "layers", "Open in Space", q, radius = 22).clicked: openPopupMenu("qaws:peekto", q.x, q.y + q.h)
+  popLayer()
+  ui.curDialog = was
+  popupMenu "qaws:peekto":
+    for i in 0 ..< m.spaces.len:
+      if menuItem(m.spaces[i].name): keepPeek(space = i)
+  if close: closePeek()
+  elif keep: keepPeek()
+  elif beside: keepPeek(split = true)
+  elif copy:
+    putClipboardText(peeked.url)
+    tell2("Link copied")
+  elif canInput() and ui.pressed and t >= 1 and not over(r) and not over(rect(bx - dp(6), r.y, dp(60), r.h)) and ui.popup == 0 and asks.len == 0 and not barOpen:
+    closePeek()
+
+proc drawExtPopup*(area: Rect) =
+  ## An add-on's popup, under its button.
+  if extPopup.id == 0: return
+  let w = min(dp(400), ui.w - dp(20))
+  let h = min(dp(580), ui.h - ui.safe.top - dp(80))
+  let ax = if siteAnchor.w > 0: siteAnchor else: rect(area.x + area.w - dp(60), area.y, dp(40), dp(40))
+  let r = rect(clamp(ax.x + ax.w - w, dp(10), ui.w - w - dp(10)), clamp(ax.y + ax.h + dp(8), ui.safe.top + dp(8), max(ui.safe.top + dp(8), ui.h - h - dp(10))), w, h)
+  beginFloating(r)
+  notePlaced(r)
+  floating(r, 16)
+  let pr = inset(r, dp(1))
+  let l = live(extPopup.id)
+  if l != nil:
+    if not isActive(extPopup.id): setActive(extPopup.id, true, front = true)
+    drawPage(extPopup.id, pr, true)
+    if not l.painted:
+      fill(pr, pal.card)
+      spin(pr.x + pr.w div 2, pr.y + pr.h div 2, dp(26), pal.accent)
+  endFloating()
+  if canInput() and ui.pressed and not over(r) and ui.now - extPopup.at > 400:
+    closeTab(extPopup.id)
+    extPopup = (0, "", 0)
+
+proc drawPip*(area: Rect) =
+  ## A page's video in a small window over everything; the app away, it is the system's.
+  if pip.id == 0: return
+  let l = live(pip.id)
+  if l == nil:
+    pip = (0, 0)
+    return
+  if inPictureInPicture():
+    drawPage(pip.id, rect(0, 0, ui.w, ui.h), false)
+    return
+  if pipR.w == 0: pipR = rect(area.x + area.w - dp(380), area.y + area.h - dp(230), dp(360), dp(203))
+  pipR.x = clamp(pipR.x, dp(8), max(dp(8), ui.w - pipR.w - dp(8)))
+  pipR.y = clamp(pipR.y, ui.safe.top + dp(8), max(ui.safe.top + dp(8), ui.h - pipR.h - dp(8)))
+  let r = pipR
+  beginFloating(r)
+  shadow(r, dpf(14))
+  if not isActive(pip.id): setActive(pip.id, true)
+  drawPage(pip.id, r, false)
+  let id = idOfLabel("qaws", "pip")
+  let h = interact(id, r, focusable = false, drags = true)
+  if h.dragging:
+    if not pipMove.on: pipMove = (true, ui.mx - pipR.x, ui.my - pipR.y)
+    pipR.x = ui.mx - pipMove.dx
+    pipR.y = ui.my - pipMove.dy
+  else: pipMove.on = false
+  let show0 = animated(if h.hover or h.down: 1.0 else: 0.55, 160)
+  let b = dp(38)
+  template btn(x: int; glyph, tip: string): bool =
+    let q = rect(x, r.y + dp(8), b, b)
+    roundRect(q, dpf(19), color(0, 0, 0, int(150 * show0)))
+    iconButton("pip" & glyph, glyph, tip, q, ink = color(255, 255, 255), size = 16, radius = 19).clicked
+  if btn(r.x + dp(8), "x", "Close"): tell(pip.id, "unpip")
+  elif btn(r.x + r.w - b - dp(8), "corner-down-left", "Back to the Page"):
+    let f = pip.from0
+    tell(pip.id, "unpip")
+    if m.has(f): show(f)
+  else:
+    let src = live(pip.from0)
+    if src != nil and src.media.here:
+      let q = rect(r.x + (r.w - dp(52)) div 2, r.y + (r.h - dp(52)) div 2, dp(52), dp(52))
+      roundRect(q, dpf(26), color(0, 0, 0, int(150 * show0)))
+      if iconButton("pipplay", if src.media.playing: "pause" else: "play", "Play or Pause", q, ink = color(255, 255, 255), size = 22, radius = 26).clicked:
+        tell(pip.from0, "media", if src.media.playing: "pause" else: "play")
+  endFloating()
+
+proc drawToast*() =
+  ## What was just said, at the window's foot.
+  if ui.now > toastTill or toastText.len == 0: return
+  wakeIn(max(16, toastTill - ui.now))
+  let st = style(bold = true, size = 0.96)
+  let aw = if toastUndo != nil: textWidth(tr(toastDo), st) + dp(28) else: 0
+  let tw = min(textWidth(toastText), ui.w - dp(80) - aw)
+  let w = tw + dp(36) + aw
+  let t = animated(if toastTill - ui.now > 160: 1.0 else: 0.0, 160, "qaws:toast")
+  let kb = keyboardRect()
+  let bottom = if kb.h > 0: kb.y else: ui.h - ui.safe.bottom
+  let r = rect((ui.w - w) div 2, bottom - dp(66) + int((1 - t) * dpf(20)), w, dp(46))
+  beginFloating(r)
+  let face = if pal.dark: color(240, 241, 245) else: color(28, 30, 38)
+  let ink = if pal.dark: color(22, 24, 30) else: color(246, 247, 250)
+  shadow(r, dpf(23), 0.7)
+  roundRect(r, dpf(23), face)
+  say(r.x + dp(18), midY(r), toastText, ink, w = tw)
+  if toastUndo != nil:
+    let br = rtl(rect(r.x + r.w - aw - dp(6), r.y + dp(6), aw, r.h - dp(12)), r)
+    let h = control(idOfLabel("qaws", "undo"), br, arButton, toastDo, focusable = false)
+    roundRect(br, dpf(17), withAlpha(ink, if h.down: 60 else: 30))
+    say(br.x, midY(br, st), tr(toastDo), ink, st, w = br.w, align = 1)
+    if h.clicked:
+      let f = toastUndo
+      toastTill = 0
+      toastUndo = nil
+      f()
+  endFloating()

@@ -1,0 +1,910 @@
+## The pages of the app's own, in the page's place: the library (what was closed, seen, downloaded,
+## written, the passwords), settings, add-ons, the reader, a note, the first run's welcome -- and the
+## cards where a space and a site get their own look.
+##
+## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
+
+import std/[json, strutils, times, tables, math, os]
+import retroui, retroui/[systemall, picture, jobs, gpubackend, memwatch, speedlog, systemfiles]
+import model, omni, engine, state, look, acts, side, prompts
+
+var
+  libFind = ""
+  downId = 0
+  readerSize = 18
+  readerFont = 0
+  readerTone = 0
+  setTab = 0
+  addonOpen = ""
+  loginsNow: JsonNode
+  loginShown = ""
+  loginsOpen = false
+  unlockAsked = false
+  importOpen, exportOpen = false
+  importPath, exportPath = ""
+  listJob: Job[HttpResponse]
+  wantListUpdate = false
+  addonUrl = ""
+  tuneEdit = ""
+  ownCss, ownJs = ""
+  ownFor = ""
+  ownOpen = false
+  emojiEdit = ""
+
+proc frame0(r: Rect) =
+  roundRect(r, dpf(12), pal.card)
+
+proc title0(r: Rect; s: string; glyph = ""): Rect =
+  ## A panel's title and its way out; what is left under them.
+  let bar = rect(r.x + dp(22), r.y + dp(10), r.w - dp(44), dp(48))
+  let st = style(bold = true, size = 1.5)
+  say(bar.x, midY(bar, st), tr(s), pal.ink, st, w = bar.w - dp(60))
+  if iconButton("panelx", "x", "Close", rtl(rect(bar.x + bar.w - dp(38), bar.y + dp(5), dp(38), dp(38)), bar), ink = pal.soft).clicked: onTop = pnNone
+  rect(r.x + dp(22), r.y + dp(60), r.w - dp(44), r.h - dp(60))
+
+proc ago(at: int64): string =
+  let s = nowSec() - at
+  if s < 60: tr("now")
+  elif s < 3600: $(s div 60) & " " & tr("min")
+  elif s < 86400: $(s div 3600) & " " & tr("h")
+  elif s < 86400 * 7: $(s div 86400) & " " & tr("d")
+  else: fromUnix(at).local.format("yyyy-MM-dd")
+
+proc sizeWords(b: int64): string =
+  if b < 0: "" elif b < 1024: $b & " B" elif b < 1024 * 1024: $(b div 1024) & " KB"
+  elif b < 1024'i64 * 1024 * 1024: formatFloat(float(b) / 1048576, ffDecimal, 1) & " MB"
+  else: formatFloat(float(b) / 1073741824, ffDecimal, 2) & " GB"
+
+type LineHit = tuple[pressed, done, held: bool]
+
+proc line(key, title, detail: string; url = ""; icon0 = ""; glyph = ""; act = ""; actTip = ""; meter = -1.0; right = ""): LineHit =
+  ## A line of a list: its picture, two lines of words, one button.
+  let r = place(0, dp(58), fill = true)
+  let id = idOfLabel("qaws:line", key)
+  let h = control(id, r, arListItem, title, detail, focusable = false)
+  if h.down or (h.hover and canHover()): roundRect(r, dpf(12), onGround(if h.down: 20 else: 10))
+  let ir = rtl(rect(r.x + dp(12), r.y + dp(17), dp(24), dp(24)), r)
+  if glyph.len > 0: icon(glyph, ir.x + dp(12), ir.y + dp(12), dp(20), pal.soft)
+  else: drawSite(url, icon0, inset(ir, dp(1)))
+  var room = r.w - dp(62)
+  var over = false
+  if act.len > 0:
+    let br = rtl(rect(r.x + r.w - dp(46), r.y + dp(10), dp(38), dp(38)), r)
+    over = mouseIn(br)
+    result.done = iconButton("line" & key & act, act, actTip, br, ink = pal.soft, size = 17).clicked
+    room -= dp(40)
+  if right.len > 0:
+    let st = style(size = 0.88)
+    let w = textWidth(right, st)
+    say(r.x + r.w - w - dp(if act.len > 0: 52 else: 14), midY(r, st), right, pal.soft, st)
+    room -= w + dp(10)
+  let x = r.x + dp(50)
+  say(x, r.y + dp(10), title, pal.ink, w = room)
+  say(x, r.y + dp(10) + FontH + dp(2), detail, pal.soft, style(size = 0.88), w = room)
+  if meter >= 0:
+    let w = room
+    roundRect(rect(x, r.y + r.h - dp(7), w, dp(3)), dpf(1.5), onGround(24))
+    roundRect(rtl(rect(x, r.y + r.h - dp(7), int(float(w) * clamp(meter, 0, 1)), dp(3)), rect(x, 0, w, 1)), dpf(1.5), pal.accent)
+  result.pressed = h.clicked and not over
+  result.held = h.held
+
+# ---- the library ------------------------------------------------------------------------------------
+
+proc readLogins() =
+  loginsNow = try: parseJson(ask("logins")) except CatchableError: newJArray()
+
+proc library*(r: Rect) =
+  frame0(r)
+  let area = title0(r, "Library")
+  pushFrame(area)
+  var t = ord(libTab)
+  if segmented(["Archive", "History", "Downloads", "Notes", "Passwords"], t, w = min(area.w, dp(620))):
+    libTab = LibTab(t)
+    libFind = ""
+    loginsOpen = false
+  space(dp(4))
+  row([-1, 0]):
+    discard searchBox(libFind, placeholder = tr("Search"))
+    case libTab
+    of ltArchive:
+      if button("Clear", enabled = m.archive.len > 0):
+        let was = m.archive
+        m.archive.setLen(0)
+        changed()
+        tell2("Archive cleared", proc () = (m.archive = was; changed()))
+    of ltHistory:
+      if button("Clear", enabled = history.len > 0):
+        let was = history
+        history.setLen(0)
+        dirtyHistory = max(1, ui.now)
+        tell2("History cleared", proc () = (history = was; dirtyHistory = max(1, ui.now)))
+    of ltDownloads:
+      if button("Clear", enabled = downs.len > 0):
+        var keep0: seq[Down]
+        for d in downs:
+          if d.state == "going": keep0.add d
+        downs = keep0
+    of ltNotes:
+      if button("New Note", accent = true): startNote()
+    of ltPasswords:
+      if button("Lock", enabled = loginsOpen): loginsOpen = false
+  space(dp(4))
+  let h = remainingH() - dp(6)
+  let q = libFind.strip
+  case libTab
+  of ltArchive:
+    var l: seq[int]
+    for i, a in m.archive:
+      if q.len == 0 or fits(q, a.row.label) > 0 or fits(q, a.row.url) > 0: l.add i
+    if l.len == 0: emptyState("", tr("Nothing here"), h = dp(160), detail = tr("Tabs you close, and those you leave for a while, wait here."))
+    else:
+      var back, gone = -1
+      beginScroll(h, "qaws:lib", framed = false)
+      for c in visibleCells(l.len, cellH = dp(60), key = "qaws:archive"):
+        let a = m.archive[l[c.i]]
+        pushFrame(c.r)
+        let x = line("a" & $a.row.id, a.row.label, shown(a.row.url), url = a.row.url, icon0 = a.row.icon, act = "trash-2", actTip = "Delete", right = ago(a.at))
+        if x.pressed: back = l[c.i]
+        if x.done: gone = l[c.i]
+        discard popFrame()
+      endScroll()
+      if back >= 0: show(m.restore(back))
+      if gone >= 0:
+        m.archive.delete(gone)
+        changed()
+  of ltHistory:
+    var l: seq[int]
+    for i, v in history:
+      if q.len == 0 or fits(q, v.title) > 0 or fits(q, v.url) > 0: l.add i
+    if l.len == 0: emptyState("", tr("Nothing here"), h = dp(160), detail = tr("The pages you open are kept here, on this device alone."))
+    else:
+      var gone = -1
+      beginScroll(h, "qaws:lib", framed = false)
+      for c in visibleCells(l.len, cellH = dp(60), key = "qaws:history"):
+        let v = history[l[c.i]]
+        pushFrame(c.r)
+        let x = line("h" & $l[c.i], if v.title.len > 0: v.title else: shown(v.url), shown(v.url), url = v.url, act = "x", actTip = "Delete", right = ago(v.at))
+        if x.pressed: newTab(v.url)
+        if x.done: gone = l[c.i]
+        discard popFrame()
+      endScroll()
+      if gone >= 0:
+        history.delete(gone)
+        dirtyHistory = max(1, ui.now)
+  of ltDownloads:
+    if downs.len == 0: emptyState("", tr("Nothing here"), h = dp(160), detail = tr("What you download goes to the device's Downloads."))
+    else:
+      var gone = -1
+      beginScroll(h, "qaws:lib", framed = false)
+      for i, d in downs:
+        if q.len > 0 and fits(q, d.name) == 0: continue
+        let going = d.state == "going"
+        let words = case d.state
+                    of "going": sizeWords(d.got) & (if d.size > 0: " / " & sizeWords(d.size) else: "") & (if d.speed > 0: "   " & sizeWords(int64(d.speed)) & "/s" else: "")
+                    of "done": sizeWords(d.size) & "   " & hostOf(d.url)
+                    of "stopped": tr("Stopped")
+                    else: tr("Failed. Press to try again")
+        let x = line("d" & $d.id, d.name, words, glyph = "file-text", act = (if going: "circle-stop" else: "ellipsis"), actTip = (if going: "Stop" else: "More"),
+                     meter = (if going: (if d.size > 0: float(d.got) / float(d.size) else: 0.02) else: -1.0))
+        if x.pressed:
+          if d.state == "done": ask("dl.open", d.uri, d.mime)
+          elif not going: ask("fetch", d.url, "0")
+        if x.done:
+          if going: ask("dl.cancel", $d.id)
+          else:
+            downId = d.id
+            openPopupMenu("qaws:download", ui.mx, ui.my)
+      endScroll()
+      popupMenu "qaws:download":
+        for i, d in downs:
+          if d.id == downId:
+            if d.state == "done":
+              if menuItem("Open"): ask("dl.open", d.uri, d.mime)
+              if menuItem("Share"): ask("dl.share", d.uri, d.mime)
+              if menuItem("Delete the File"):
+                ask("dl.delete", d.uri)
+                gone = i
+            if menuItem("Copy Link", enabled = d.url.len > 0): putClipboardText(d.url)
+            if menuItem("Take off the List"): gone = i
+      if gone >= 0: downs.delete(gone)
+  of ltNotes:
+    if m.notes.len == 0: emptyState("", tr("Nothing here"), h = dp(160), detail = tr("Write something down beside the page you read."))
+    else:
+      var gone = -1
+      beginScroll(h, "qaws:lib", framed = false)
+      for i, n in m.notes:
+        if q.len > 0 and fits(q, n.title) == 0 and fits(q, n.text) == 0: continue
+        let first = n.text.strip.splitLines
+        let x = line("n" & $n.id, if n.title.len > 0: n.title else: tr("Note"), if first.len > 0: first[0] else: "", glyph = "notebook-pen", act = "trash-2", actTip = "Delete", right = ago(n.at))
+        if x.pressed: startNote(i)
+        if x.done: gone = i
+      endScroll()
+      if gone >= 0:
+        let n = m.notes[gone]
+        m.notes.delete(gone)
+        changed()
+        tell2("Note deleted", proc () = (m.notes.insert(n, 0); changed()))
+  of ltPasswords:
+    if not loginsOpen:
+      emptyState("", tr("Your passwords"), h = dp(130), detail = tr("Encrypted on this device with a key that never leaves it."))
+      if canUnlock():
+        if unlockAsked:
+          case unlockAnswer()
+          of laOk: (loginsOpen = true; unlockAsked = false; readLogins())
+          of laFailed: unlockAsked = false
+          else: wakeIn(200)
+        if button("Unlock", accent = true, w = dp(200), h = dp(44)):
+          askUnlock(tr("See your passwords"))
+          unlockAsked = true
+      else:
+        if button("Show Them", accent = true, w = dp(200), h = dp(44)):
+          loginsOpen = true
+          readLogins()
+    else:
+      var gone = ""
+      if loginsNow.len == 0: emptyState("", tr("Nothing here"), h = dp(120), detail = tr("When you sign in to a site, Qaws offers to keep its password."))
+      beginScroll(max(dp(60), remainingH() - dp(6)), "qaws:lib", framed = false)
+      for o in loginsNow:
+        let site = hostOf(o{"origin"}.getStr)
+        if q.len > 0 and fits(q, site) == 0 and fits(q, o{"user"}.getStr) == 0: continue
+        let g = o{"guid"}.getStr
+        let open0 = loginShown == g
+        let x = line("p" & g, site, o{"user"}.getStr & (if open0: "    " & o{"pass"}.getStr else: "    ********"), url = o{"origin"}.getStr, act = "ellipsis", actTip = "More")
+        if x.pressed: loginShown = if open0: "" else: g
+        if x.done:
+          tuneEdit = g
+          openPopupMenu("qaws:login", ui.mx, ui.my)
+      endScroll()
+      popupMenu "qaws:login":
+        for o in loginsNow:
+          if o{"guid"}.getStr == tuneEdit:
+            if menuItem("Copy Password"):
+              putClipboardText(o{"pass"}.getStr)
+              tell2("Password copied")
+            if menuItem("Copy Name"): putClipboardText(o{"user"}.getStr)
+            if menuItem("Open the Site"): newTab(o{"origin"}.getStr)
+            menuSeparator()
+            if menuItem("Delete"): gone = tuneEdit
+      if gone.len > 0:
+        ask("logins.remove", gone)
+        var l = newJArray()
+        for o in loginsNow:
+          if o{"guid"}.getStr != gone: l.add o
+        loginsNow = l
+  discard popFrame()
+
+# ---- the add-ons --------------------------------------------------------------------------------------
+
+const Picked = [("uBlock Origin", "ublock-origin", "Blocks ads and trackers, and nothing you want"),
+  ("Dark Reader", "darkreader", "Every site in the dark"), ("Bitwarden", "bitwarden-password-manager", "Your passwords on every device"),
+  ("SponsorBlock", "sponsorblock", "Skips the sponsors in YouTube videos"), ("Privacy Badger", "privacy-badger17", "Learns what follows you, and stops it"),
+  ("Tampermonkey", "tampermonkey", "Your own scripts in pages")]
+
+proc addonsPanel*(r: Rect) =
+  frame0(r)
+  let area = title0(r, "Add-ons")
+  pushFrame(area)
+  scrollPage("qaws:addons", dp(720), 0, dp(20)):
+    if not hasEngine: label("A stand-in: the add-ons are Firefox's, on Android", color = pal.soft)
+    row([0, 0, -1]):
+      if button("Get Add-ons", accent = true, h = dp(42)): act(acGetAddons)
+      if button("Update All", enabled = addons.len > 0, h = dp(42)):
+        for a in addons: ask("ext.update", a.id)
+    space(dp(6))
+    for a in addons:
+      withId(a.id):
+        beginSurfaceCard("")
+        let q = place(0, dp(52), fill = true)
+        let ir = rtl(rect(q.x, q.y + dp(6), dp(40), dp(40)), q)
+        let b = if a.icon.len > 0 and fileExists(a.icon): pictureBitmap(a.icon, ir.w, ir.h) else: nil
+        if b != nil: drawBitmap(ir, b, dpf(8))
+        else:
+          roundRect(ir, dpf(10), onGround(18))
+          icon("puzzle", ir.x + dp(20), ir.y + dp(20), dp(20), pal.soft)
+        var on = a.on
+        let tx = q.x + dp(54)
+        say(tx, q.y + dp(6), a.name, pal.ink, style(bold = true), w = q.w - dp(130))
+        say(tx, q.y + dp(8) + FontH, a.version & (if a.by.len > 0: "   " & a.by else: ""), pal.soft, style(size = 0.88), w = q.w - dp(130))
+        let sw = rtl(rect(q.x + q.w - dp(46), q.y + dp(14), dp(46), dp(26)), q)
+        let h = control(idOf("on"), sw, arCheckBox, a.name, checked = on, focusable = false)
+        let t = animated(if on: 1.0 else: 0.0, 140)
+        roundRect(sw, dpf(13), mixColor(mixColor(pal.card, pal.ink, 0.2), pal.accent, t))
+        disc(float(sw.x) + dpf(13) + (t) * dpf(20), float(sw.y) + dpf(13), dpf(10), color(255, 255, 255))
+        if h.clicked: ask("ext.on", a.id, if on: "0" else: "1")
+        if a.about.len > 0: paragraph(a.about, color = pal.soft)
+        row([0, 0, 0, -1]):
+          if a.options.len > 0 and button("Its Settings", enabled = a.on): newTab(a.options)
+          if button(if addonOpen == a.id: "Less" else: "What It Can Do"): addonOpen = if addonOpen == a.id: "" else: a.id
+          if button("Remove"):
+            let (id, name) = (a.id, a.name)
+            asks.add Asked(kind: "confirm", j: %*{"title": tr("Remove") & " " & name & "?", "text": tr("Its settings go with it.")}, at: ui.now, text: id, text2: "remove-addon")
+        if addonOpen == a.id:
+          let l = addonPerms(%a.perms, %a.sites)
+          if l.len == 0: label("Nothing special", color = pal.soft)
+          for x in l: label("- " & tr(x))
+          var p = a.private
+          if toggle("Works in private spaces", p): ask("ext.private", a.id, if p: "1" else: "0")
+        endSurfaceCard()
+        space(dp(8))
+    if addons.len == 0: paragraph("Firefox's add-ons work here: those made for Android. Pick one below, or look through Mozilla's own site.", color = pal.soft)
+    heading(tr("Good to Begin With"), level = 3)
+    for (name, slug, about) in Picked:
+      var here = false
+      for a in addons:
+        if a.name.toLowerAscii.startsWith(name.toLowerAscii): here = true
+      if here: continue
+      let x = line("pick" & slug, name, tr(about), glyph = "puzzle", act = "download", actTip = "Put In")
+      if x.pressed: newTab("https://addons.mozilla.org/android/addon/" & slug & "/")
+      if x.done:
+        ask("ext.install", "https://addons.mozilla.org/firefox/downloads/latest/" & slug & "/latest.xpi")
+        tell2(tr("Getting") & " " & name)
+    space(dp(8))
+    label("From a file's address (.xpi, signed by Mozilla)", color = pal.soft)
+    row([-1, 0]):
+      discard edit(addonUrl, hint = "https://", h = dp(42))
+      if button("Put In", enabled = addonUrl.strip.len > 8, h = dp(42)):
+        ask("ext.install", addonUrl.strip, "install-from-file")
+        addonUrl = ""
+  discard popFrame()
+
+# ---- the settings --------------------------------------------------------------------------------------
+
+proc pick(title: string; v: var int; names: openArray[string]; glyph = ""): bool =
+  ## A setting of a few, its choices beside its name.
+  let r = place(0, dp(54), fill = true)
+  var x = r.x + dp(14)
+  if glyph.len > 0:
+    icon(glyph, rtl(rect(x, r.y, dp(20), r.h), r).x + dp(10), r.y + r.h div 2, dp(18), pal.soft)
+    x += dp(34)
+  var w = dp(12)
+  for n in names: w += textWidth(tr(n)) + dp(30)
+  w = min(w, r.w * 62 div 100)
+  let room = r.w - w - (x - r.x) - dp(20)
+  say(x, midY(r), tr(title), pal.ink, w = room)
+  pushFrame(rect(r.x + r.w - w - dp(10), r.y + dp(8), w, 0))
+  withId(title): result = segmented(names, v, w = w)
+  discard popFrame()
+
+proc sw(title: string; v: var bool; glyph = ""; about = ""): bool =
+  tableSwitch(title, v, subtitle = (if about.len > 0: tr(about) else: ""))
+
+template inGroup(h: int; body: untyped) =
+  ## (a field or a slider in a group's box, with the room its rows have)
+  block:
+    let r = place(0, h, fill = true)
+    pushFrame(rect(r.x + dp(14), r.y + dp(5), r.w - dp(28), 0))
+    body
+    discard popFrame()
+
+proc told(changed0: bool) =
+  if changed0:
+    prefsChanged()
+    tellEngine(isDark())
+
+proc diagnostics*(): string =
+  ## What to send when something is wrong: no address, no title, nothing typed.
+  result = "Qaws " & Version & "\nEngine: GeckoView " & (if engineVersion.len > 0: engineVersion else: "not started") &
+    "\nDevice: " & deviceName() & "\nDrawn by: " & gpuDescription() & "\nWindow: " & $ui.w & " x " & $ui.h & ", density " & $pxScale & " x " & formatFloat(ui.k, ffDecimal, 2) &
+    "\nMemory: " & $(deviceMemory() div 1048576) & " MB in the device, pressure " & $memoryPressure() &
+    "\nTabs: " & $lives.len & " open"
+  var asleep, painted = 0
+  for l in lives.values:
+    if l.asleep: inc asleep
+    if l.painted: inc painted
+  result.add ", " & $asleep & " asleep, " & $painted & " drawn\nAdd-ons: "
+  for a in addons: result.add a.name & " " & a.version & (if a.on: "" else: " (off)") & "; "
+  result.add "\nSettings: " & "touch " & $prefs.touch & ", tracking " & $prefs.tracking & ", ads " & $prefs.ads & " (" & $listCount & "), https " & $prefs.https & ", doh " & $prefs.doh
+  result.add "\n\nTroubles:\n" & (if troubles.len == 0: "none\n" else: troubles.join("\n") & "\n")
+  let log = speedLogText()
+  if log.len > 0: result.add "\n" & log
+
+proc updateList() =
+  let u = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
+  tell2("Getting the newest list")
+  listJob = fetch(u, timeoutSec = 60, onDone = proc () =
+    let a = listJob.value
+    if a.status == 200 and a.body.len > 100_000:
+      try:
+        keep(listFile(), a.body)
+        prefs.listAt = nowSec()
+        prefsChanged()
+        readBlock()
+        tell2("The list is new")
+      except CatchableError as e: tell2(tr("Not kept:") & " " & e.msg)
+    else: tell2("The list did not come"))
+
+var defaultAsked = -100_000
+var defaultIs = false
+
+proc isDefaultNow(): bool =
+  ## Whether links open in Qaws (the system asked every two seconds at most).
+  if ui.now - defaultAsked > 2000:
+    defaultAsked = ui.now
+    defaultIs = ask("isdefault") == "1"
+  defaultIs
+
+proc settingsPanel*(r: Rect) =
+  frame0(r)
+  let area = title0(r, "Settings")
+  const tabs0 = ["General", "Speed", "Privacy", "Tabs", "Spaces", "About"]
+  const glyphs = ["settings", "gauge", "shield", "layers", "layout-grid", "info"]
+  let wide = area.w > dp(680)
+  var body0 = area
+  if wide:
+    # (its parts at the side, one press each: nothing to wait for)
+    let w = dp(186)
+    for i, t in tabs0:
+      let q = rtl(rect(area.x, area.y + dp(6) + i * dp(48), w, dp(44)), area)
+      let h = control(idOfLabel("qaws:settab", t), q, arTab, t, focusable = false, chosen = setTab == i)
+      if setTab == i: roundRect(q, dpf(12), withAlpha(pal.accent, if pal.dark: 60 else: 34))
+      elif h.down or (h.hover and canHover()): roundRect(q, dpf(12), onGround(12))
+      let c = if setTab == i: pal.accent else: pal.ink
+      icon(glyphs[i], rtl(rect(q.x + dp(12), q.y, dp(20), q.h), q).x + dp(10), q.y + q.h div 2, dp(18), c)
+      say(q.x + dp(44), midY(q), tr(t), c, w = q.w - dp(54))
+      if h.clicked: setTab = i
+    body0 = rtl(rect(area.x + w + dp(18), area.y, area.w - w - dp(18), area.h), area)
+  pushFrame(body0)
+  if not wide:
+    discard segmented(tabs0, setTab, w = body0.w)
+    space(dp(6))
+  scrollPage("qaws:set" & $setTab, dp(680), 0, dp(24)):
+    case setTab
+    of 0:
+      tableGroup "Look":
+        told pick("Colors", prefs.theme, ["As the Device", "Light", "Dark"], "sun")
+        told pick("Pages", prefs.pageDark, ["As Qaws", "Light", "Dark"], "file-text")
+        if pick("Language", prefs.lang, ["As the Device", "English", "Arabic"], "languages"): prefsChanged()
+        var size0 = prefs.textSize div 10 - 5
+        discard size0
+      tableGroup "":
+        told sw("Sites as on a Computer", prefs.computer, about = "For the tabs you open next. One tab: Desktop Site, on its site's card.")
+      tableGroup "Text in Pages":
+        inGroup(dp(50)):
+          row([-1, 50]):
+            var v = prefs.textSize
+            if slider(v, 60, 180):
+              prefs.textSize = (v + 2) div 5 * 5
+              told(true)
+            label($prefs.textSize & "%")
+      tableGroup("Page Bar", "Automatic: the bar shows when the sidebar is away."):
+        if pick("Bar Over the Page", prefs.bar, ["Automatic", "Always", "Never"], "panel-left"): prefsChanged()
+      tableGroup "Search":
+        inGroup(dp(54)):
+          var names: seq[string]
+          for e in Engines: names.add e.name
+          if combo(names, prefs.engine, w = min(dp(300), body0.w - dp(40))): prefsChanged()
+        told sw("Suggestions as You Type", prefs.hints, about = "Asked of the search engine. Never in a private space.")
+        inGroup(dp(84)):
+          label("Your own search engine (%s where the words go)", color = pal.soft)
+          if edit(prefs.ownSearch, hint = "https://example.com/?q=%s", h = dp(42)): prefsChanged()
+      tableGroup "Default Browser":
+        if tableRow(if isDefaultNow(): tr("Qaws opens your links") else: tr("Make Qaws the Default Browser"), accessory = taChevron).clicked: ask("default")
+        if pick("Links From Other Apps", prefs.links, ["Quick Window", "New Tab"], "external-link"): prefsChanged()
+      tableGroup("Bring In, Take Out", "A bookmarks file of any browser, or Arc's StorableSidebar.json."):
+        if tableRow(tr("Import Bookmarks or Arc's Sidebar..."), accessory = taChevron).clicked: importOpen = true
+        if tableRow(tr("Export Pinned Tabs as Bookmarks..."), accessory = taChevron).clicked:
+          exportPath = "qaws-bookmarks.html"
+          exportOpen = true
+    of 1:
+      tableGroup("Drawing", "Pages and the app are both drawn by the graphics card. Qaws never falls back to the processor by itself."):
+        if tableRow(tr("Drawn By"), detail = gpuDescription()).clicked: discard
+        told sw("Direct Touch", prefs.touch, about = "Fingers go straight to the page. Turn it off if scrolling misbehaves.")
+        told sw("Smooth Scrolling and Motion", prefs.motion)
+      tableGroup("Loading", "Changes work on the next page you open."):
+        told sw("Look Up Links Ahead", prefs.ahead, about = "Connects to linked sites before you press them. Faster, a little more data.")
+        told sw("Keep Ads and Trackers Out", prefs.ads, about = "Pages load less, and sooner.")
+        told sw("Load Pictures", prefs.images)
+        told sw("Load Sites' Own Fonts", prefs.webfonts)
+        told sw("Run JavaScript", prefs.js, about = "Most sites need it.")
+      tableGroup("Memory", "A sleeping tab gives its memory back. Pressed, it is where you left it."):
+        var s = [0, 5, 10, 30, 120].find(prefs.sleep)
+        if s < 0: s = 2
+        if pick("Tabs Out of Sight Sleep After", s, ["Never", "5 min", "10 min", "30 min", "2 h"], "moon"):
+          prefs.sleep = [0, 5, 10, 30, 120][s]
+          prefsChanged()
+        var w = [0, 3, 6, 10, 20].find(prefs.awake)
+        if w < 0: w = 0
+        if pick("Awake at Once, at Most", w, [$awakeMost() & " (auto)", "3", "6", "10", "20"], "battery-charging"):
+          prefs.awake = [0, 3, 6, 10, 20][w]
+          prefsChanged()
+        if tableRow(tr("Free Memory Now"), accessory = taChevron).clicked: act(acSleepAll)
+    of 2:
+      tableGroup "What Is Kept Out":
+        told pick("Trackers", prefs.tracking, ["Off", "Standard", "Strict"], "shield")
+        if sw("Ads", prefs.ads):
+          prefsChanged()
+          tellBlock()
+        if tableRow(tr("Update the Ad List"), detail = $listCount & " " & tr("sites"), accessory = taChevron).clicked: updateList()
+        if prefs.spared.len > 0:
+          for s in prefs.spared:
+            if tableRow(s, detail = tr("let be"), accessory = taNone, key = "spare" & s).clicked:
+              spare(s, false)
+              break
+      tableGroup "Connections":
+        told pick("Secure Connections Only", prefs.https, ["Off", "Private", "Always"], "lock")
+        told pick("Secure DNS", prefs.doh, ["Off", "On", "Only"], "globe")
+        told sw("Warn of Dangerous Sites", prefs.safe)
+      tableGroup "What Sites Learn":
+        told sw("Ask Sites Not to Sell Your Data", prefs.gpc)
+        told sw("Take Tracking Codes Off Links", prefs.strip)
+        told pick("Videos That Play by Themselves", prefs.autoplay, ["All", "Silent", "None"], "play")
+        told sw("Protected Video (DRM)", prefs.drm, about = "Netflix and others need it.")
+      tableGroup "Passwords":
+        told sw("Offer to Keep Passwords", prefs.logins)
+        if tableRow(tr("See Passwords"), accessory = taChevron).clicked: openLib(ltPasswords)
+      tableGroup("Clear", "What sites keep on this device, for every space."):
+        if tableRow(tr("Cookies and Sign-ins"), accessory = taChevron).clicked:
+          asks.add Asked(kind: "confirm", j: %*{"title": tr("Clear every cookie?"), "text": tr("You will be signed out of every site, in every space.")}, at: ui.now, text2: "clear-cookies")
+        if tableRow(tr("Pictures and Pages Kept for Speed"), accessory = taChevron).clicked: ask("clear", "6")
+        if tableRow(tr("What You Allowed Sites"), accessory = taChevron).clicked: ask("clear", "64")
+        if tableRow(tr("History"), accessory = taChevron).clicked: openLib(ltHistory)
+    of 3:
+      tableGroup("Today's Tabs", "Tabs that play, or stand in a split, always stay."):
+        var a = [0, 12, 24, 168, 720].find(prefs.archive)
+        if a < 0: a = 1
+        if pick("Archived After", a, ["Never", "12 h", "1 day", "7 days", "30 days"], "archive"):
+          prefs.archive = [0, 12, 24, 168, 720][a]
+          prefsChanged()
+      tableGroup "Pinned Tabs":
+        if sw("Open Links to Other Sites in a Peek", prefs.peek, about = "The pinned page stays where it is."):
+          prefsChanged()
+          for id in lives.keys:
+            if id > 0 and m.find(id).section != scToday: tell(id, "holdout", if prefs.peek: siteOf(hostOf(rowUrl(id))) else: "")
+      tableGroup("Links Kept in a Space", "Set it on a site's own card: Always Open Here."):
+        if m.routes.len == 0: (discard tableRow(tr("None yet"), enabled = false, key = "noneroutes"))
+        var gone = -1
+        for i, x in m.routes:
+          var name = ""
+          for s in m.spaces:
+            if s.id == x.space: name = s.name
+          if tableRow(x.site, detail = name, key = "route" & $i).clicked: gone = i
+        if gone >= 0:
+          m.routes.delete(gone)
+          changed()
+      tableGroup "Sites With a Style of Their Own":
+        if m.styles.len == 0: (discard tableRow(tr("None yet"), enabled = false, key = "nonestyles"))
+        for i in 0 ..< m.styles.len:
+          var on = m.styles[i].on
+          if tableSwitch(m.styles[i].site, on):
+            m.styles[i].on = on
+            tellStyles()
+            changed()
+    of 4:
+      tableGroup("Spaces", "Press one to change its name, icon, color and sign-ins."):
+        for i in 0 ..< m.spaces.len:
+          if m.spaces[i].private: continue
+          if tableRow(m.spaces[i].name, detail = $(m.spaces[i].pinned.len + m.spaces[i].today.len) & " " & tr("tabs"), accessory = taChevron, key = "space" & $m.spaces[i].id).clicked:
+            goSpace(i)
+            spaceEdit = i
+        if tableRow(tr("New Space"), accessory = taChevron).clicked: act(acNewSpace)
+    else:
+      heading("Qaws " & Version, level = 2)
+      paragraph("A browser for tablets, in the manner of Arc: spaces, a sidebar, splits. Its pages are drawn by Firefox's engine.", color = pal.soft)
+      tableGroup "":
+        if tableRow(tr("Engine"), detail = "GeckoView " & engineVersion).clicked: discard
+        if tableRow(tr("Developed by"), detail = "Sultan Al Isaiee  @foxoman").clicked: newTab("https://www.foxoman.net")
+        if tableRow(tr("Source Code"), accessory = taChevron).clicked: newTab(Home)
+        if tableRow(tr("Licences"), accessory = taChevron).clicked: newTab("about:license")
+        if tableRow(tr("Every Setting of the Engine"), accessory = taChevron).clicked: newTab("about:config")
+      tableGroup("If Something Is Wrong", "Says how the app runs and what went wrong. No address, title or word of yours is in it."):
+        if tableRow(tr("Copy the Diagnostics"), accessory = taChevron).clicked:
+          putClipboardText(diagnostics())
+          tell2("Copied. Paste it where you report it")
+      label("How fast it runs: record, use Qaws, stop, share", color = pal.soft)
+      speedLog()
+      paragraph("Not affiliated with Mozilla or The Browser Company.", color = pal.soft)
+  discard popFrame()
+
+# ---- the reader ----------------------------------------------------------------------------------------
+
+proc readerPanel*(r: Rect) =
+  const tones = [(255, 255, 255, 28, 30, 36), (247, 240, 226, 62, 50, 36), (30, 31, 36, 222, 224, 230)]
+  if readerTone == 0 and pal.dark and readerSize == 18 and reader.busy: readerTone = 2
+  let (br, bg, bb, fr, fg, fb) = tones[readerTone]
+  let back = color(br, bg, bb)
+  let ink = color(fr, fg, fb)
+  roundRect(r, dpf(12), back)
+  let soft = withAlpha(ink, 170)
+  let bar = rect(r.x + dp(10), r.y + dp(6), r.w - dp(20), dp(40))
+  if iconButton("rdx", if arabic: "arrow-right" else: "arrow-left", "Back to the Page", rtl(rect(bar.x, bar.y, dp(38), dp(38)), bar), ink = soft).clicked: onTop = pnNone
+  template at(i: int): Rect = rtl(rect(bar.x + bar.w - dp(38) * i, bar.y, dp(38), dp(38)), bar)
+  if iconButton("rdc", (if readerTone == 0: "sun" elif readerTone == 1: "coffee" else: "moon"), "Paper", at(1), ink = soft).clicked: readerTone = (readerTone + 1) mod 3
+  if iconButton("rdf", "type", "Letters", at(2), ink = soft).clicked: readerFont = (readerFont + 1) mod 2
+  let a1 = at(3)
+  if iconButton("rdp", "plus", "Larger", a1, ink = soft).clicked: readerSize = min(30, readerSize + 2)
+  let a2 = at(4)
+  if iconButton("rdm", "", "Smaller", a2, ink = soft).clicked: readerSize = max(12, readerSize - 2)
+  fill(rect(a2.x + dp(13), a2.y + dp(18), dp(12), max(1, dp(2))), soft)
+  if reader.busy:
+    spin(r.x + r.w div 2, r.y + r.h div 2, dp(30), soft)
+    return
+  let w = min(dp(720), r.w - dp(40))
+  pushFrame(rect(r.x + (r.w - w) div 2, r.y + dp(50), w, r.h - dp(54)))
+  proc hex(c: Color): string = "#" & toHex(int(c.r), 2) & toHex(int(c.g), 2) & toHex(int(c.b), 2)
+  proc esc(s: string): string = s.multiReplace(("&", "&amp;"), ("<", "&lt;"))
+  let html = keptText((readerSize, readerFont, readerTone, reader.url, reader.html.len),
+    "<html dir=" & (if reader.rtl: "rtl" else: "ltr") & "><style>body{background:" & hex(back) & ";color:" & hex(ink) & ";font-size:" & $readerSize &
+    "px;line-height:1.65;font-family:" & (if readerFont == 0: "sans-serif" else: "serif") & ";padding:10px 14px 60px}h1{font-size:1.75em;line-height:1.25;margin:0 0 .3em}" &
+    "img{max-width:100%;border-radius:10px}a{color:" & hex(if readerTone == 2: color(140, 180, 255) else: color(20, 80, 200)) & "}blockquote{border-left:3px solid " & hex(mixColor(back, ink, 0.3)) &
+    ";padding-left:14px;margin-left:0}pre{background:" & hex(mixColor(back, ink, 0.07)) & ";padding:12px;border-radius:10px}.m{opacity:.65;margin:0 0 1.6em}</style><body><h1>" &
+    esc(reader.title) & "</h1><p class=m>" & esc(reader.site) & (if reader.by.len > 0: " - " & esc(reader.by) else: "") & " - " & $max(1, reader.words div 220) & " " & tr("min") &
+    "</p>" & reader.html & "</body></html>")
+  let vr = rect(r.x + (r.w - w) div 2, r.y + dp(50), w, r.h - dp(54))
+  pushClip(inset(vr, 2))                  # (the view without the kit's line round it)
+  let e = htmlView(html, height = r.h - dp(54), key = "qaws:reader")
+  popClip()
+  discard popFrame()
+  if e.link.startsWith("http"): newTab(e.link)
+
+# ---- a note --------------------------------------------------------------------------------------------
+
+proc notePanel*(r: Rect) =
+  frame0(r)
+  if noteAt notin 0 .. m.notes.high:
+    onTop = pnLibrary
+    return
+  let area = title0(r, "Note")
+  let w = min(dp(760), area.w)
+  pushFrame(rect(area.x + (area.w - w) div 2, area.y, w, area.h))
+  template n: untyped = m.notes[noteAt]
+  styled(fieldStyle, ControlStyle(face: paint(pal.card, pal.card), selected: paint(pal.card, pal.card), ink: pal.ink, radius: 10)):
+    if edit(n.title, w = w, h = dp(48), hint = tr("Title"), style = style(bold = true, size = 1.3)):
+      n.at = nowSec()
+      changed()
+    if editArea(n.text, lines = max(6, (remainingH() - dp(64)) div (FontH + dp(5))), w = w):
+      n.at = nowSec()
+      changed()
+  row([0, 0, -1]):
+    if button("Add This Page's Link", enabled = activeId() > 0):
+      n.text.add (if n.text.len > 0: "\n" else: "") & rowTitle(activeId()) & "\n" & rowUrl(activeId()) & "\n"
+      changed()
+    if button("Share"): discard share(text = n.title & "\n\n" & n.text)
+  discard popFrame()
+
+# ---- a space's name, icon and color ---------------------------------------------------------------------
+
+proc cardAt(w, h: int; key: string): Rect =
+  let r = rect((ui.w - w) div 2, max(ui.safe.top + dp(10), (ui.h - h) div 2), w, h)
+  notePlaced(r)
+  floating(r, 24)
+  r
+
+proc spaceCard*() =
+  if spaceEdit notin 0 .. m.spaces.high: 
+    spaceEdit = -1
+    return
+  let i = spaceEdit
+  let id = idOfLabel("qaws", "spacecard")
+  let was = ui.curDialog
+  ui.curDialog = id
+  ui.dialogTopNow = id
+  pushLayer(LayerDialog)
+  fill(rect(0, 0, ui.w, ui.h), color(0, 0, 0, if pal.dark: 90 else: 40))
+  let st = addr state(id)
+  let w = min(dp(430), ui.w - dp(30))
+  let r = cardAt(w, min(max(dp(300), st.aux), ui.h - ui.safe.top - dp(20)), "space")
+  pushFrame(rect(r.x + dp(22), r.y + dp(18), r.w - dp(44), 0))
+  beginScroll(r.h - dp(30), "qaws:spacecard", framed = false)
+  let y0 = layoutY()
+  template s: untyped = m.spaces[i]
+  heading(tr("Space"), level = 3)
+  if edit(s.name, h = dp(44), hint = tr("Name")): changed()
+  space(dp(4))
+  # its icon: one of the app's, or an emoji typed
+  let cols = 10
+  let iw = w - dp(48)
+  let c = iw div cols
+  var k = 0
+  let rows = (SpaceIcons.len + cols - 1) div cols
+  let g = place(0, rows * c, fill = true)
+  for n in SpaceIcons:
+    let q = rect(g.x + (k mod cols) * c, g.y + (k div cols) * c, c, c)
+    let h = control(idOfLabel("qaws:spaceicon", n), q, arRadioButton, n, focusable = false, checked = s.icon == n)
+    if s.icon == n: roundRect(inset(q, dp(3)), dpf(10), pal.accent)
+    elif h.down or (h.hover and canHover()): roundRect(inset(q, dp(3)), dpf(10), onGround(16))
+    icon(n, q.x + c div 2, q.y + c div 2, dp(18), if s.icon == n: pal.onAccent else: pal.ink)
+    if h.clicked:
+      s.icon = n
+      changed()
+    inc k
+  row([-1, dp(90)]):
+    label("Or an emoji", color = pal.soft)
+    emojiEdit = if iconIndex(s.icon) >= 0 or s.icon == "home": "" else: s.icon
+    if edit(emojiEdit, hint = ":)"):
+      if emojiEdit.strip.len > 0: s.icon = emojiEdit.strip
+      changed()
+  space(dp(6))
+  # its color: a strip of hues, and how much of it
+  let hr = place(0, dp(36), fill = true)
+  let hh = interact(idOfLabel("qaws", "hue"), hr, focusable = false, drags = true)
+  let steps = 48
+  for q in 0 ..< steps:
+    let x0 = hr.x + hr.w * q div steps
+    let x1 = hr.x + hr.w * (q + 1) div steps
+    fill(rect(x0, hr.y + dp(6), x1 - x0, hr.h - dp(12)), hsl(float(q * 360 div steps), 0.72, 0.56))
+  let hx = if s.hue < 0: hr.x - dp(40) else: hr.x + hr.w * s.hue div 360
+  if s.hue >= 0:
+    roundRect(rect(hx - dp(6), hr.y, dp(12), hr.h), dpf(6), color(255, 255, 255))
+    roundRect(rect(hx - dp(4), hr.y + dp(2), dp(8), hr.h - dp(4)), dpf(4), pal.accent)
+  if hh.dragging or hh.clicked:
+    s.hue = clamp((ui.mx - hr.x) * 360 div max(1, hr.w), 0, 359)
+    changed()
+  row([-1, 0]):
+    if slider(s.depthOfColor, 0, 100): changed()
+    if button("Gray"):
+      s.hue = -1
+      changed()
+  space(dp(4))
+  var own = s.profile.len > 0
+  if toggle("Its own sign-ins and cookies", own):
+    # (its tabs start afresh in the other jar)
+    s.profile = if own: "space" & $s.id else: ""
+    for x in s.pinned & s.today:
+      closeTab(x.id)
+      forgetState(x.id)
+    changed()
+    if activeId() > 0: wake(activeId())
+  label("Sign in to a site twice, once in each space. Favorites go with the sign-ins.", color = pal.soft)
+  space(dp(8))
+  row([0, -1, dp(120)]):
+    if button("Delete", enabled = m.spaces.len > 1, h = dp(42)):
+      spaceEdit = -1
+      dropSpaceAt(i)
+    space(0)
+    if button("Done", accent = true, isDefault = true, h = dp(42)): spaceEdit = -1
+  let used = layoutY() - y0 + dp(44)
+  endScroll()
+  discard popFrame()
+  if st.aux != used:
+    st.aux = used
+    ui.redraw = true
+  popLayer()
+  ui.curDialog = was
+  if canInput() or ui.curDialog == 0:
+    if keyHit(KeyEsc) or (ui.pressed and not over(r) and ui.popup == 0): spaceEdit = -1
+  if spaceEdit < 0 and m.spaces.len > i and m.spaces[i].name.strip.len == 0: m.spaces[i].name = tr("Space")
+
+# ---- a site's own style ---------------------------------------------------------------------------------
+
+const Fonts = [("Its Own", ""), ("Plain", "system-ui,sans-serif"), ("Book", "serif"), ("Code", "monospace"), ("Round", "ui-rounded,system-ui")]
+
+proc styleCard*(area: Rect) =
+  if styleFor.len == 0: return
+  let i = styleOf(styleFor)
+  template s: untyped = m.styles[i]
+  let w = dp(310)
+  let st = addr state(idOfLabel("qaws", "stylecard"))
+  let h = min(max(dp(240), st.aux), area.h - dp(24))
+  let r = rtl(rect(area.x + area.w - w - dp(14), area.y + area.h - h - dp(14), w, h), area)
+  beginFloating(r)
+  notePlaced(r)
+  floating(r, 20)
+  pushFrame(rect(r.x + dp(18), r.y + dp(12), r.w - dp(36), 0))
+  beginScroll(r.h - dp(20), "qaws:stylecard", framed = false)
+  let y0 = layoutY()
+  row([-1, dp(36)]):
+    label(styleFor, bold = true)
+    if iconButton("stylex", "x", "Done", place(dp(32), dp(32)), ink = pal.soft).clicked: endStyle()
+  if styleFor.len > 0:
+    var dirty = false
+    dirty = toggle("Dark Page", s.dark) or dirty
+    row([-1, 0]):
+      label("Tint", color = pal.soft)
+      if button("No Tint", enabled = s.hue >= 0):
+        s.hue = -1
+        dirty = true
+    let hr = place(0, dp(30), fill = true)
+    let hh = interact(idOfLabel("qaws", "tint"), hr, focusable = false, drags = true)
+    for q in 0 ..< 36:
+      let x0 = hr.x + hr.w * q div 36
+      fill(rect(x0, hr.y + dp(6), hr.x + hr.w * (q + 1) div 36 - x0, hr.h - dp(12)), hsl(float(q * 10), 0.72, 0.56))
+    if s.hue >= 0: roundRect(rect(hr.x + hr.w * s.hue div 360 - dp(5), hr.y, dp(10), hr.h), dpf(5), pal.ink)
+    if hh.dragging or hh.clicked:
+      s.hue = clamp((ui.mx - hr.x) * 360 div max(1, hr.w), 0, 359)
+      dirty = true
+    label("Less color", color = pal.soft)
+    dirty = slider(s.gray, 0, 100) or dirty
+    var f = 0
+    var names: seq[string]
+    for k, (n, v) in Fonts:
+      names.add n
+      if v == s.font: f = k
+    label("Its letters", color = pal.soft)
+    if combo(names, f, w = w - dp(36)):
+      s.font = Fonts[f][1]
+      dirty = true
+    label("Size of its text", color = pal.soft)
+    var z = if s.size == 0: 100 else: s.size
+    if slider(z, 70, 160):
+      s.size = if z in 97 .. 103: 0 else: z
+      dirty = true
+    if button(if zapping: "Done Hiding" else: "Hide Parts of the Page...", accent = zapping, w = w - dp(36)):
+      zapping = not zapping
+      tell(activeId(), "tell", $(%*{"t": "zap", "on": zapping}))
+    if zapping: label("Press what should go", color = pal.accent)
+    if s.hidden.len > 0:
+      row([-1, 0]):
+        label(trn(s.hidden.len, "{n} part hidden", "{n} parts hidden"), color = pal.soft)
+        if button("Undo"):
+          s.hidden.setLen(s.hidden.len - 1)
+          tryStyle()
+          tellStyles()
+          tell(activeId(), "reload", "0")
+    if button("Your Own CSS and Script...", w = w - dp(36)):
+      ownFor = styleFor
+      ownCss = s.css
+      ownJs = s.js
+      ownOpen = true
+    row([-1, -1]):
+      if button("Start Over"):
+        m.styles[i] = Style(site: styleFor, on: true, hue: -1)
+        dirty = true
+      if button("Keep", accent = true): endStyle()
+    if dirty: tryStyle()
+  let used = layoutY() - y0 + dp(30)
+  endScroll()
+  discard popFrame()
+  if st.aux != used:
+    st.aux = used
+    ui.redraw = true
+  endFloating()
+
+proc ownDialogs*() =
+  ## The dialogs that are the kit's own: a site's CSS and script, files in and out.
+  dialog(ownOpen, "Your Own CSS and Script", 560):
+    label("CSS")
+    discard editArea(ownCss, lines = 8, wrap = false)
+    label("JavaScript, run once the page is there")
+    discard editArea(ownJs, lines = 5, wrap = false)
+    label("Only run what you wrote or trust: it can read this site as you see it.", color = pal.soft)
+    row:
+      spring()
+      if button("Cancel"): ownOpen = false
+      if button("Keep", isDefault = true, accent = true):
+        ownOpen = false
+        let i = styleOf(ownFor)
+        m.styles[i].css = ownCss
+        m.styles[i].js = ownJs
+        m.styles[i].on = true
+        tellStyles()
+        changed()
+        tell(activeId(), "reload", "0")
+  if filePicker(importOpen, importPath, fmOpen, ["*.html", "*.htm", "*.json", "*"], "Import"):
+    try:
+      let text = readFile(importPath)
+      let n = if text.strip.startsWith("{"): m.fromArc(text) else: m.fromBookmarks(text, m.at)
+      changed()
+      tell2(if n > 0: trn(n, "{n} tab brought in", "{n} tabs brought in") else: tr("Nothing in that file could be brought in"))
+      if n > 0: onTop = pnNone
+    except CatchableError as e: tell2(tr("Not read:") & " " & e.msg)
+  if filePicker(exportOpen, exportPath, fmSave, ["*.html"], "Export"):
+    try:
+      writeFile(exportPath, m.toBookmarks)
+      tell2("Exported")
+    except CatchableError as e: tell2(tr("Not written:") & " " & e.msg)
+
+# ---- the first run ---------------------------------------------------------------------------------------
+
+proc welcome*(r: Rect) =
+  roundRect(r, dpf(12), pal.card)
+  let w = min(dp(520), r.w - dp(40))
+  let h = dp(470)
+  pushFrame(rect(r.x + (r.w - w) div 2, max(r.y + dp(20), r.y + (r.h - h) div 2), w, 0))
+  let q = place(0, dp(100), fill = true)
+  drawMark(float(q.x + q.w div 2), float(q.y) + dpf(50), dpf(96), pal.accent)
+  let st = style(bold = true, size = 2.2)
+  let t = place(0, lineHeight(st) + dp(6), fill = true)
+  say(t.x, t.y, if arabic: "قوس" else: "Qaws", pal.ink, st, w = t.w, align = 1)
+  let sub = place(0, dp(56), fill = true)
+  say(sub.x, sub.y, tr("Everything on the web, one calm window."), pal.soft, style(size = 1.1), w = sub.w, align = 1)
+  if tableRow(tr("Bring In Your Bookmarks"), subtitle = tr("From any browser, or Arc's own sidebar"), accessory = taChevron).clicked: importOpen = true
+  if tableRow(tr("Put In uBlock Origin"), subtitle = tr("The ad blocker most people want beside the built-in one"), accessory = taChevron).clicked:
+    ask("ext.install", "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi")
+  if tableRow(tr("Make Qaws the Default Browser"), accessory = taChevron).clicked: ask("default")
+  space(dp(14))
+  if button("Start", accent = true, isDefault = true, w = w, h = dp(50)):
+    prefs.met = true
+    prefsChanged()
+    onTop = pnNone
+    startBar()
+  discard popFrame()

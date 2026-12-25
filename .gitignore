@@ -1,0 +1,9 @@
+build/
+nimcache/
+*.apk
+*.aab
+*.idsig
+*-symbols/
+src/qaws/android/classes.dex
+node_modules/
+__pycache__/

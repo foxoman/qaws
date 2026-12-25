@@ -1,0 +1,331 @@
+## What is typed in the command bar: an address or a search, the search engines, how well each thing
+## the browser knows answers it, and what the person took for it before.
+##
+## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
+
+import std/[strutils, uri, tables, json, math, algorithm]
+
+type
+  Engine* = object
+    name*, key*: string      ## `key` and a space first: this engine, this once
+    url*, hints*: string     ## "%s" where the words go; `hints`: its suggestions (OpenSearch's JSON)
+  FoundKind* = enum
+    fkGo, fkSearch, fkTab, fkFav, fkPinned, fkHistory, fkHint, fkAction, fkSpace, fkArchive, fkCalc, fkNote
+  Found* = object
+    kind*: FoundKind
+    title*, detail*, icon*: string
+    id*: int                 ## a tab's, an action's, a space's
+    score*: float
+  Visit* = object
+    url*, title*: string
+    at*: int64
+    count*: int
+
+const Engines* = [
+  Engine(name: "Google", key: "g", url: "https://www.google.com/search?q=%s",
+         hints: "https://suggestqueries.google.com/complete/search?client=firefox&q=%s"),
+  Engine(name: "DuckDuckGo", key: "d", url: "https://duckduckgo.com/?q=%s", hints: "https://duckduckgo.com/ac/?type=list&q=%s"),
+  Engine(name: "Bing", key: "b", url: "https://www.bing.com/search?q=%s", hints: "https://www.bing.com/osjson.aspx?query=%s"),
+  Engine(name: "Brave", key: "br", url: "https://search.brave.com/search?q=%s", hints: "https://search.brave.com/api/suggest?q=%s"),
+  Engine(name: "Startpage", key: "s", url: "https://www.startpage.com/sp/search?query=%s", hints: ""),
+  Engine(name: "Ecosia", key: "e", url: "https://www.ecosia.org/search?q=%s", hints: "https://ac.ecosia.org/autocomplete?type=list&q=%s"),
+  Engine(name: "Wikipedia", key: "w", url: "https://en.wikipedia.org/w/index.php?search=%s",
+         hints: "https://en.wikipedia.org/w/api.php?action=opensearch&search=%s"),
+  Engine(name: "YouTube", key: "y", url: "https://www.youtube.com/results?search_query=%s",
+         hints: "https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=%s"),
+  Engine(name: "GitHub", key: "gh", url: "https://github.com/search?q=%s", hints: ""),
+  Engine(name: "Maps", key: "m", url: "https://www.google.com/maps/search/%s", hints: "")]
+
+proc hostOf*(url: string): string =
+  ## A page's site, "www." left out ("" for what has none).
+  let a = url.find("://")
+  if a < 0: return ""
+  var e = a + 3
+  while e < url.len and url[e] notin {'/', '?', '#'}: inc e
+  result = url[a + 3 ..< e]
+  let u = result.rfind('@')
+  if u >= 0: result = result[u + 1 .. ^1]
+  let p = result.rfind(':')
+  if p >= 0 and p > result.rfind(']') : result = result[0 ..< p]
+  result = result.toLowerAscii
+  if result.startsWith("www.") and result.count('.') > 1: result = result[4 .. ^1]
+
+const TwoPart = ["co.uk", "org.uk", "gov.uk", "ac.uk", "com.au", "net.au", "org.au", "co.nz", "co.jp", "or.jp", "ne.jp", "com.br",
+                 "co.in", "co.kr", "com.cn", "com.tr", "com.sa", "gov.sa", "edu.sa", "com.om", "gov.om", "edu.om", "net.om", "org.om",
+                 "co.om", "com.qa", "com.kw", "com.bh", "com.eg", "co.za", "com.mx", "com.sg", "com.my", "com.pk", "github.io", "co.il"]
+
+proc siteOf*(host: string): string =
+  ## The site a host is one of: "mail.example.com" is "example.com"'s, "a.b.co.uk" "b.co.uk"'s.
+  let p = host.split('.')
+  if p.len <= 2 or host.allCharsInSet({'0'..'9', '.'}) or ':' in host: return host
+  let last = p[^2] & "." & p[^1]
+  if last in TwoPart: p[^3] & "." & last else: last
+
+proc shown*(url: string): string =
+  ## An address as the bar shows it: no "https://", no "www.", no "/" alone at its end.
+  result = url
+  for s in ["https://", "http://"]:
+    if result.startsWith(s): result = result[s.len .. ^1]
+  if result.startsWith("www."): result = result[4 .. ^1]
+  if result.endsWith("/") and result.count('/') == 1: result.setLen(result.len - 1)
+
+proc looksLikeUrl*(s: string): bool =
+  ## What is typed is an address, not words to search for.
+  let t = s.strip
+  if t.len == 0 or ' ' in t or '\n' in t: return false
+  let low = t.toLowerAscii
+  for p in ["http://", "https://", "about:", "view-source:", "file://", "moz-extension://", "data:", "blob:", "ftp://"]:
+    if low.startsWith(p): return low.len > p.len
+  var host = low
+  for i in 0 ..< low.len:
+    if low[i] in {'/', '?', '#'}:
+      host = low[0 ..< i]
+      break
+  if host.startsWith("["): return ']' in host
+  let c = host.rfind(':')
+  if c > 0:
+    if not (c + 1 < host.len and host[c + 1 .. ^1].allCharsInSet({'0'..'9'})): return false
+    host = host[0 ..< c]
+    if host == "localhost" or '.' notin host: return host.allCharsInSet({'a'..'z', '0'..'9', '-'})
+  if host == "localhost": return true
+  let p = host.split('.')
+  if p.len < 2: return false
+  for x in p:
+    if x.len == 0 or x.startsWith("-"): return false
+    for ch in x:
+      if ch.ord < 128 and ch notin {'a'..'z', '0'..'9', '-', '_'}: return false
+  if host.allCharsInSet({'0'..'9', '.'}): return p.len == 4     # (3.14 is a number, 192.168.1.1 an address)
+  p[^1].len >= 2 and not p[^1].allCharsInSet({'0'..'9'})
+
+proc toUrl*(s: string): string =
+  ## An address typed, whole: https unless it says otherwise, http for this network's own.
+  let t = s.strip
+  let low = t.toLowerAscii
+  if "://" in low or low.startsWith("about:") or low.startsWith("view-source:") or low.startsWith("data:") or
+     low.startsWith("blob:"): return t
+  var host = low.split({'/', '?', '#'}, 1)[0]
+  let c = host.rfind(':')
+  if c > 0: host = host[0 ..< c]
+  let near = host == "localhost" or host.startsWith("192.168.") or host.startsWith("10.") or host.startsWith("127.") or
+             host.endsWith(".local") or '.' notin host
+  (if near: "http://" else: "https://") & t
+
+proc searchUrl*(e: Engine; words: string): string = e.url.replace("%s", encodeUrl(words.strip, usePlus = false))
+
+proc engineOf*(s: string; default: int): (int, string) =
+  ## The engine for what is typed and the words for it: "w nim" is Wikipedia's "nim".
+  let sp = s.find(' ')
+  if sp > 0 and sp + 1 < s.len:
+    let k = s[0 ..< sp].toLowerAscii
+    for i, e in Engines:
+      if e.key == k: return (i, s[sp + 1 .. ^1])
+  (clamp(default, 0, Engines.high), s)
+
+proc go*(s: string; engine: int; custom = ""): string =
+  ## Where Enter goes for what is typed ("" for nothing typed).
+  let t = s.strip
+  if t.len == 0: return ""
+  if looksLikeUrl(t): return toUrl(t)
+  let (e, w) = engineOf(t, engine)
+  if custom.len > 0 and "%s" in custom and w == t: return custom.replace("%s", encodeUrl(t, usePlus = false))
+  searchUrl(Engines[e], w)
+
+# ---- how well a thing answers ---------------------------------------------------------------------
+
+proc fits*(q, s: string): float =
+  ## How well `q` is found in `s` (0: not): a word's start before its middle, all its words before
+  ## some, a short text before a long one. Letters are compared without their case.
+  if q.len == 0: return 0.01
+  if s.len == 0: return 0
+  let low = s.toLowerAscii
+  var sum = 0.0
+  var n = 0
+  for w in q.toLowerAscii.splitWhitespace:
+    inc n
+    let i = low.find(w)
+    if i < 0: return 0
+    var best = 1.0
+    var at = i
+    while at >= 0:
+      if at == 0: best = max(best, 4.0)
+      elif low[at - 1] in {' ', '.', '/', '-', '_', ':', '(', '@'}: best = max(best, 3.0)
+      at = low.find(w, at + 1)
+    sum += best + float(w.len) / float(s.len + 4) * 2
+  if n == 0: 0.01 else: sum / float(n)
+
+proc recent*(at, now: int64; count: int): float =
+  ## How likely a page is wanted again: seen often, seen lately.
+  let days = max(0.0, float(now - at) / 86400)
+  (1 + ln(float(max(1, count)))) * pow(0.5, days / 14)
+
+type Picks* = object
+  ## What was taken for what was typed: the same letters offer it first the next time.
+  t*: Table[string, seq[(string, int)]]
+
+proc learn*(p: var Picks; typed, took: string) =
+  let k = typed.strip.toLowerAscii
+  if k.len == 0 or k.len > 24 or took.len == 0: return
+  if p.t.len > 400: p.t.clear()
+  var l = p.t.getOrDefault(k)
+  for x in l.mitems: x[1] = x[1] * 9 div 10
+  for x in l.mitems:
+    if x[0] == took:
+      x[1] += 10
+      p.t[k] = l
+      return
+  l.add (took, 10)
+  if l.len > 6: l.delete(0)
+  p.t[k] = l
+
+proc known*(p: Picks; typed, took: string): float =
+  for (u, n) in p.t.getOrDefault(typed.strip.toLowerAscii):
+    if u == took: return float(n) / 5
+  0
+
+proc toText*(p: Picks): string =
+  var j = newJObject()
+  for k, l in p.t:
+    var a = newJArray()
+    for (u, n) in l: a.add %*[u, n]
+    j[k] = a
+  $j
+
+proc picksOf*(text: string): Picks =
+  try:
+    for k, a in parseJson(text):
+      var l: seq[(string, int)]
+      for x in a: l.add (x[0].getStr, x[1].getInt)
+      result.t[k] = l
+  except CatchableError: discard
+
+proc hintsOf*(text: string; most = 6): seq[string] =
+  ## A search engine's suggestions: ["words", ["one", "two"]].
+  try:
+    let j = parseJson(text)
+    if j.kind == JArray and j.len > 1 and j[1].kind == JArray:
+      for x in j[1]:
+        if x.kind == JString and x.getStr.len > 0: result.add x.getStr
+        if result.len >= most: break
+  except CatchableError: discard
+
+# ---- a sum typed ----------------------------------------------------------------------------------
+
+proc calc*(s: string): string =
+  ## A sum's answer ("" when it is not one): + - * / ^ % and brackets.
+  var t = s.strip
+  if t.endsWith("="): t.setLen(t.len - 1)
+  var ops = 0
+  for c in t:
+    if c notin {'0'..'9', '.', ',', ' ', '+', '-', '*', '/', '^', '(', ')', '%', 'x'}: return ""
+    if c in {'+', '-', '*', '/', '^', '%', 'x'}: inc ops
+  if ops == 0 or t.len > 80: return ""
+  var i = 0
+  var bad = false
+  proc skip() =
+    while i < t.len and t[i] in {' ', ','}: inc i
+  proc sum(): float
+  proc atom(): float =
+    skip()
+    if i >= t.len: bad = true; return 0
+    if t[i] == '(':
+      inc i
+      result = sum()
+      skip()
+      if i < t.len and t[i] == ')': inc i else: bad = true
+    elif t[i] == '-': inc i; return -atom()
+    else:
+      var n = ""
+      while i < t.len and t[i] in {'0'..'9', '.', ','}:
+        if t[i] != ',': n.add t[i]
+        inc i
+      try: result = parseFloat(n)
+      except ValueError: bad = true
+    skip()
+    if i < t.len and t[i] == '%' and (i + 1 >= t.len or t[i + 1] in {' ', ')', '+', '-', '*', '/', 'x'}):
+      inc i
+      result = result / 100
+  proc power(): float =
+    result = atom()
+    skip()
+    if i < t.len and t[i] == '^': inc i; result = pow(result, power())
+  proc product(): float =
+    result = power()
+    while true:
+      skip()
+      if i < t.len and t[i] in {'*', 'x'}: inc i; result *= power()
+      elif i < t.len and t[i] == '/':
+        inc i
+        let d = power()
+        if d == 0: bad = true; return 0
+        result = result / d
+      else: break
+  proc sum(): float =
+    result = product()
+    while true:
+      skip()
+      if i < t.len and t[i] == '+': inc i; result += product()
+      elif i < t.len and t[i] == '-': inc i; result -= product()
+      else: break
+  let v = sum()
+  skip()
+  if bad or i < t.len or v != v or abs(v) > 1e15: return ""
+  result = formatFloat(v, ffDecimal, 8)
+  if '.' in result:
+    result = result.strip(leading = false, chars = {'0'})
+    if result.endsWith("."): result.setLen(result.len - 1)
+
+proc rank*(l: var seq[Found]; most: int) =
+  l.sort(proc (a, b: Found): int = cmp(b.score, a.score))
+  if l.len > most: l.setLen(most)
+
+# ---- the history ----------------------------------------------------------------------------------
+
+proc visit*(h: var seq[Visit]; url, title: string; at: int64; most = 8000) =
+  ## A page seen: first in the history, its count one more.
+  if not (url.startsWith("http://") or url.startsWith("https://")): return
+  for i in 0 ..< min(h.len, 4000):
+    if h[i].url == url:
+      var v = h[i]
+      if at - v.at > 20: inc v.count
+      v.at = at
+      if title.len > 0: v.title = title
+      if i > 0:
+        h.delete(i)
+        h.insert(v, 0)
+      else: h[0] = v
+      return
+  h.insert(Visit(url: url, title: title, at: at, count: 1), 0)
+  if h.len > most: h.setLen(most)
+
+proc clean(s: string): string = s.multiReplace(("\t", " "), ("\n", " "), ("\r", " "))
+
+proc historyText*(h: openArray[Visit]): string =
+  for v in h: result.add $v.at & "\t" & $v.count & "\t" & clean(v.url) & "\t" & clean(v.title) & "\n"
+
+proc historyOf*(text: string): seq[Visit] =
+  for l in text.splitLines:
+    let p = l.split('\t')
+    if p.len >= 4:
+      try: result.add Visit(at: parseBiggestInt(p[0]), count: parseInt(p[1]), url: p[2], title: p[3])
+      except ValueError: discard
+
+proc hostsOf*(text: string): seq[string] =
+  ## The sites of a block list: a hosts file's ("0.0.0.0 ads.test"), an ad blocker's ("||ads.test^"),
+  ## or one a line. A line with a path, an exception or a rule for one page is not a site's.
+  for raw in text.splitLines:
+    var l = raw.strip
+    if l.len == 0 or l[0] in {'#', '!', '['} or l.startsWith("@@"): continue
+    if l.startsWith("||"):
+      let e = l.find('^')
+      if e < 0 or (e + 1 < l.len and l[e + 1] != '$') : continue
+      if e + 1 < l.len and "third-party" notin l: continue
+      l = l[2 ..< e]
+    else:
+      let c = l.find('#')
+      if c > 0: l = l[0 ..< c].strip
+      let p = l.splitWhitespace
+      if p.len == 2 and p[0] in ["0.0.0.0", "127.0.0.1", "::", "::1"]: l = p[1]
+      elif p.len != 1: continue
+    l = l.toLowerAscii
+    if '.' in l and l.allCharsInSet({'a'..'z', '0'..'9', '-', '.', '_'}) and l != "0.0.0.0" and not l.startsWith("."):
+      result.add l

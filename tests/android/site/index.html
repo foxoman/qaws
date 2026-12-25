@@ -1,0 +1,12 @@
+<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Probe page</title>
+<link rel=icon href="icon.png" sizes=64x64><style>body{font:18px system-ui;margin:0;background:#123c69;color:#fff;padding:24px}input,select,button{font:18px system-ui;padding:10px;margin:6px 0}
+.b{height:1600px;background:linear-gradient(#123c69,#ac3b61)}</style></head><body><h1>It is Gecko</h1><p id=ua></p>
+<input id=t placeholder="type here"><br><select id=s><option>One<option>Two<option selected>Three</select><br>
+<button id=al onclick="document.title='alert:'+(alert('Hello from the page')||'done')">Alert</button>
+<button id=co onclick="document.title='confirm:'+confirm('Sure?')">Confirm</button>
+<button id=wi onclick="window.open('two.html')">Window</button> <a id=l href="two.html">A link to two</a>
+<p><a href="file.bin" download>Download</a></p>
+<p id=tap>no tap</p><div class=b></div><script>ua.textContent=navigator.userAgent;let n=0;
+addEventListener('pointerdown',e=>{tap.textContent='down '+(++n)+' at '+Math.round(e.clientX)+','+Math.round(e.clientY)+' '+e.pointerType});
+t.addEventListener('input',()=>document.title='typed:'+t.value);s.addEventListener('change',()=>document.title='chose:'+s.value);
+fetch('http://ads.test/x').catch(()=>{});</script></body></html>
