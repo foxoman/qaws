@@ -1,0 +1,5 @@
+# (the engine begun with the process, before the window: QawsStart.java)
+provider android:name=net.foxoman.qaws.QawsStart android:authorities=net.foxoman.qaws.start android:exported=false
+# (the engine's crash helper: a process of its own, 20 MB, that would write down for Mozilla how the engine fell
+# over. Qaws sends nothing, and has the crash reporter off -- Qaws.java, startFile --: not started)
+service android:name=org.mozilla.gecko.crashhelper.CrashHelper android:enabled=false tools:replace=android:enabled

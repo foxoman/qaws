@@ -2,20 +2,11 @@
 // each site's own style and script in as its page begins (registered with the engine: nothing asked
 // as a page loads).
 // Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
-let hosts = new Set(), spared = new Set(), on = true, put = [];
+let on = true, put = [];
 const counts = new Map();                       // (tab id -> [the page's site, how many since told])
 const port = browser.runtime.connectNative("qawsBack");
 
 const hostOf = u => { try { return new URL(u).hostname; } catch (e) { return ""; } };
-function under(h, set) {
-  while (h) {
-    if (set.has(h)) return true;
-    const i = h.indexOf(".");
-    h = i < 0 ? "" : h.slice(i + 1);
-  }
-  return false;
-}
-
 async function inject(list) {
   for (const p of put) try { p.unregister(); } catch (e) { }
   put = [];
@@ -42,33 +33,36 @@ async function inject(list) {
 
 // What is kept out is told to the engine as rules of its own: it answers each request itself, and none
 // waits for this page (a request a script must judge costs a trip to another process and back). They
-// are kept in the profile: in force from the first page of the next start.
-//   1: no request to a listed site;  2, 3: a site let be, or itself listed and gone to, has all it asks
-let last = "";
-async function rules() {
-  const list = on ? [...hosts] : [], free = [...spared];
-  const mark = list.length + "|" + list[0] + "|" + list[list.length - 1] + "|" + free.join();
-  if (mark === last) return;
-  last = mark;
-  const add = [];
-  if (list.length) {
-    add.push({ id: 1, priority: 1, action: { type: "block" }, condition: { requestDomains: list } });
-    add.push({ id: 2, priority: 2, action: { type: "allowAllRequests" }, condition: { requestDomains: list, resourceTypes: ["main_frame"] } });
-    if (free.length) add.push({ id: 3, priority: 2, action: { type: "allowAllRequests" },
-                                condition: { requestDomains: free, resourceTypes: ["main_frame"] } });
+// are kept in the profile: in force from the first page of the next start -- so the app says only which
+// list it has (`stamp`), and is asked for the twenty thousand sites themselves when that is another one.
+//   1: no request to a listed site;  2, 3: a site let be, or itself listed and gone to, has all it asks;
+//   9: matches nothing: there as long as the engine still has the rules
+let turn = Promise.resolve();
+async function rules(m) {
+  const dnr = browser.declarativeNetRequest, free = m.spared || [], list = m.on ? m.stamp : "off", let3 = free.join();
+  const kept = await browser.storage.local.get(["list", "spared"]);
+  const has = kept.list === list && (await dnr.getDynamicRules({ ruleIds: [9] })).length === (m.on ? 1 : 0);
+  if (has && kept.spared === let3) return;
+  if (!has && m.on && !m.hosts) { port.postMessage({ t: "hosts" }); return; }
+  const add = [], gone = [3];
+  if (!has) {
+    gone.push(1, 2, 9);
+    if (m.on) {
+      add.push({ id: 1, priority: 1, action: { type: "block" }, condition: { requestDomains: m.hosts } });
+      add.push({ id: 2, priority: 2, action: { type: "allowAllRequests" }, condition: { requestDomains: m.hosts, resourceTypes: ["main_frame"] } });
+      add.push({ id: 9, priority: 1, action: { type: "block" }, condition: { requestDomains: ["qaws.invalid"] } });
+    }
   }
-  const kept = (await browser.storage.local.get("mark")).mark;
-  if (kept === mark && (await browser.declarativeNetRequest.getDynamicRules()).length === add.length) return;
-  await browser.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1, 2, 3], addRules: add });
-  await browser.storage.local.set({ mark });
+  if (m.on && free.length) add.push({ id: 3, priority: 2, action: { type: "allowAllRequests" },
+                                      condition: { requestDomains: free, resourceTypes: ["main_frame"] } });
+  await dnr.updateDynamicRules({ removeRuleIds: gone, addRules: add });
+  await browser.storage.local.set({ list, spared: let3 });
 }
 
 port.onMessage.addListener(m => {
   if (m.t === "block") {
     on = m.on;
-    if (m.hosts) hosts = new Set(m.hosts);
-    spared = new Set(m.spared || []);
-    if (hosts.size || !on) rules().catch(e => { last = ""; port.postMessage({ t: "badrules", why: String(e) }); });
+    turn = turn.then(() => rules(m)).catch(e => { port.postMessage({ t: "badrules", why: String(e) }); });
   } else if (m.t === "inject") inject(m.items || []);
 });
 
@@ -81,8 +75,11 @@ function tell() {
   for (const [, c] of counts) if (c[1]) { l.push({ host: c[0], n: c[1] }); c[1] = 0; }
   if (l.length) port.postMessage({ t: "kept", list: l });
 }
+const KeptOut = /^NS_ERROR_(ABORT|TRACKING_URI|EMAILTRACKING_URI|SOCIALTRACKING_URI|FINGERPRINTING_URI|CRYPTOMINING_URI|HARMFULADDON_URI)$/;
 browser.webRequest.onErrorOccurred.addListener(d => {
-  if (!on || d.type === "main_frame" || !under(hostOf(d.url), hosts)) return;
+  //DEBUG port.postMessage({ t: "dbg", url: d.url, error: d.error });
+  // (stopped by a rule, or by the engine's own protection -- not by the page, the network or the person)
+  if (!on || d.type === "main_frame" || !KeptOut.test(d.error)) return;
   const page = hostOf(d.documentUrl || d.originUrl || "");
   let c = counts.get(d.tabId);
   if (!c || c[0] !== page) counts.set(d.tabId, c = [page, 0]);

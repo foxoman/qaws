@@ -1,0 +1,6 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>A page with a foot</title>
+<style>body{font:17px/1.6 system-ui;margin:0;padding:20px 20px 90px;background:#eef6ee}
+#foot{position:fixed;left:0;right:0;bottom:0;background:#1d5f3a;color:#fff;padding:14px;text-align:center}
+#head{position:sticky;top:0;background:#cfe6cf;margin:0 -20px;padding:10px 20px}</style>
+<div id=head>Stays at the top</div><div id=w></div><div id=foot>Fixed to the foot</div>
+<script>w.innerHTML = Array.from({length: 80}, (_, i) => `<p>${i + 1}. A line to read, long enough for two on a phone.`).join("")</script>

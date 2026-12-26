@@ -207,6 +207,13 @@
     else if (m.t === "zap") { if (m.on) zapStart(); else if (zap) zap(); }
     else if (m.t === "try") tryStyle(m.css || "");
     else if (m.t === "top") scrollTo({ top: 0, behavior: "smooth" });
+    else if (m.t === "film") {
+      // (a film with no sound has no player the system knows: the page's own is told)
+      const f = document.fullscreenElement, v = f && (f.matches("video") ? f : f.querySelector("video")) || document.querySelector("video");
+      if (!v) return;
+      if (m.do === "toggle") { if (v.paused) v.play(); else v.pause(); }
+      else if (m.do === "seek") v.currentTime = +m.to;
+    }
     else if (m.t === "ahead") ahead = m.on;
     else if (m.t === "look") { lastIcon = lastTone = ""; lastArticle = null; look(); }
   });

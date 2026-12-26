@@ -27,6 +27,7 @@ final class QawsPad extends View {
   QawsPad(Activity a, Qaws.Tab t) {
     super(a);
     tab = t;
+    setDefaultFocusHighlightEnabled(false);
   }
 
   @Override public boolean onTouchEvent(MotionEvent e) {
@@ -82,7 +83,7 @@ final class QawsPad extends View {
     int[] at = new int[2], win = new int[2];
     t.page.getLocationOnScreen(at);
     a.getWindow().getDecorView().getLocationOnScreen(win);
-    int w = t.page.getWidth(), h = t.page.getHeight();
+    int w = t.page.getWidth(), h = t.page.getHeight() - t.page.cut();
     if (w <= 0 || h <= 0) return;
     boolean same = p.lp.x == at[0] - win[0] && p.lp.y == at[1] - win[1] && p.lp.width == w && p.lp.height == h;
     if (p.added && same) return;

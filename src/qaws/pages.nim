@@ -52,7 +52,7 @@ proc pageBar(r: Rect; id: int; single: bool) =
   var right = r.x + r.w - dp(6)
   template atStart(): Rect = (let q = rtl(rect(left, y, b, b), r); left += b; q)
   template atEnd(): Rect = (right -= b; rtl(rect(right, y, b, b), r))
-  if single and (narrowNow or (not prefs.side and prefs.away == 1)):
+  if single and not railNow and not phoneNow:
     # (the sidebar gone: one press and it is beside the page again -- over it where there is no room)
     if iconButton("bside" & k, (if prefs.right != arabic: "panel-right" else: "panel-left"), "Show the Sidebar", atStart(), ink = soft).clicked: act(acSide)
   if iconButton("bback" & k, if arabic: "arrow-right" else: "arrow-left", "Back", atStart(), ink = soft, enabled = l != nil and l.canBack).clicked: tell(id, "back")
@@ -150,7 +150,8 @@ proc page(r: Rect; id: int; focused, single, bar: bool; clear: bool) =
       fill(pr, toneOf(l))
       if l.loading and ui.now - l.shownAt >= 0:
         spin(pr.x + pr.w div 2, pr.y + pr.h div 2, dp(28), withAlpha(if luma(toneOf(l)) > 0.4: color(0, 0, 0) else: color(255, 255, 255), 120))
-  corners(r, rad)
+  # (a phone's page goes to the screen's edges: rounded where the bar begins, and under the status bar)
+  corners(if pageFoot > 0 and single: rect(r.x, r.y, r.w, r.h - pageFoot) else: r, rad)
   if focused and not single:
     # (the pane the keys go to)
     let w = dpf(2)
@@ -174,7 +175,7 @@ proc nothing(r: Rect) =
   say(pr.x + dp(50), midY(pr), tr("Search or enter an address"), pal.soft, w = w - dp(66))
   if h.clicked: startBar()
   # (no page, no bar over it: the sidebar's way back is here)
-  if narrowNow or (not prefs.side and prefs.away == 1):
+  if not railNow and not phoneNow and (narrowNow or not prefs.side):
     if iconButton("nside", (if prefs.right != arabic: "panel-right" else: "panel-left"), "Show the Sidebar", rect(r.x + dp(6), r.y + dp(4), dp(36), dp(36)), ink = pal.soft).clicked: act(acSide)
 
 proc drawPages*(r: Rect; bar: bool) =
@@ -194,13 +195,18 @@ proc drawPages*(r: Rect; bar: bool) =
     page(r, ps[0], true, true, bar, clear)
     return
   let s = m.splitOf(ps[0])
-  let gap = dp(10)
-  let down = m.splits[s].down
+  # (on a phone held upright one over the other, however they were put)
+  let down = m.splits[s].down or (phoneNow and r.h > r.w)
+  # (a folding phone half open: two panes part where it does)
+  let fold = foldState()
+  let hx = if rightToLeft(): ui.w - fold.hinge.x - fold.hinge.w else: fold.hinge.x
+  let atHinge = fold.separating and ps.len == 2 and not down and fold.hinge.h > fold.hinge.w and hx > r.x + dp(160) and hx < r.x + r.w - dp(160)
+  let gap = if atHinge: max(dp(10), fold.hinge.w + dp(8)) else: dp(10)
   let room = (if down: r.h else: r.w) - gap * (ps.len - 1)
   # (the page keeps its size while the bar between is dragged: it is laid out anew once, let go)
   var at = 0
   for i, id in ps:
-    let n = if i == ps.high: room - at else: int(float(room) * m.splits[s].parts[i])
+    let n = if i == ps.high: room - at elif atHinge: hx + fold.hinge.w div 2 - gap div 2 - r.x else: int(float(room) * m.splits[s].parts[i])
     let o = at + i * gap
     let pr = if down: rect(r.x, r.y + o, r.w, n) else: rtl(rect(r.x + o, r.y, n, r.h), r)
     page(pr, id, activeId() == id, false, true, clear)
@@ -211,6 +217,7 @@ proc drawPages*(r: Rect; bar: bool) =
       changed()
     at += n
   at = 0
+  if atHinge: return                   # (the hinge is the bar between them)
   for i in 0 ..< ps.high:
     at += int(float(room) * m.splits[s].parts[i])
     let o = at + i * gap
@@ -268,7 +275,11 @@ proc drawFind*(area: Rect) =
     finding = false
     return
   let w = min(dp(380), area.w - dp(24))
-  let r = rtl(rect(area.x + area.w - w - dp(12), area.y + dp(12), w, dp(50)), area)
+  var r = rtl(rect(area.x + area.w - w - dp(12), area.y + dp(12), w, dp(50)), area)
+  if phoneNow:
+    # (over the keyboard, or the bar)
+    let kb = keyboardRect()
+    r = rect((ui.w - w) div 2, (if kb.h > 0: kb.y else: area.y + area.h) - dp(60), w, dp(50))
   beginFloating(r)
   floating(r, 16)
   let b = dp(34)
@@ -308,6 +319,7 @@ proc drawSelection*() =
   for (id, r) in pageRects:
     if id == sel.id: pr = r
   if pr.w == 0: return
+  pr.h -= pageFoot
   var items: seq[(string, string)]
   template add0(a, words: string) =
     if a in sel.can: items.add (a, words)
@@ -322,9 +334,18 @@ proc drawSelection*() =
     items.add ("share", "Share")
   if items.len == 0: return
   let st = style(bold = true, size = 0.95)
-  var w = dp(8)
-  for (_, s) in items: w += textWidth(tr(s), st) + dp(26)
-  let h = dp(44)
+  # (in one line, or as many as the page's width asks for)
+  let most = pr.w - dp(20)
+  var w, line = dp(8)
+  var lines = 1
+  for (_, s) in items:
+    let bw = textWidth(tr(s), st) + dp(26)
+    if line + bw > most and line > dp(8):
+      inc lines
+      line = dp(8)
+    line += bw
+    w = max(w, line)
+  let h = lines * dp(38) + dp(6)
   let k = max(1, pxScale)
   let sr = rect(inPage(pr, sel.r.x div k, sel.r.w div k), pr.y + sel.r.y div k, sel.r.w div k, sel.r.h div k)
   var y = sr.y - h - dp(12)
@@ -333,10 +354,12 @@ proc drawSelection*() =
   beginFloating(r)
   floating(r, 14)
   var x = r.x + dp(4)
+  var ly = r.y + dp(3)
   for (a, s0) in items:
     let s = tr(s0)
     let bw = textWidth(s, st) + dp(26)
-    let br = rect(x, r.y + dp(4), bw, h - dp(8))
+    if x + bw > r.x + r.w and x > r.x + dp(4): (x, ly) = (r.x + dp(4), ly + dp(38))
+    let br = rect(x, ly, bw, dp(38))
     let hit = control(idOfLabel("qaws:sel", a), br, arButton, s0, focusable = false)
     if hit.down or (hit.hover and canHover()): roundRect(br, dpf(10), onGround(if hit.down: 34 else: 16))
     text(x + dp(13), midY(br, st), s, pal.ink, st)
@@ -431,6 +454,8 @@ proc rowPress(title, glyph, key: string; more = ""): bool =
   h.clicked
 
 var transTo = ""
+var cardBy = 0                     # (the card drawn down by a finger, on a phone)
+var cardHeld = false
 var langsAsked = 0
 
 proc drawSiteCard*(area: Rect; anchor: Rect) =
@@ -443,19 +468,27 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
     siteCard = false
     return
   let host = hostOf(u)
-  let w = dp(340)
+  # (a phone: a sheet at the window's foot)
+  let low = phoneNow
+  let w = if low: min(ui.w, dp(560)) else: dp(340)
   let st = addr state(idOfLabel("qaws", "sitecard"))
-  let h = min(max(dp(200), st.aux), ui.h - ui.safe.top - dp(24))
+  let h = min(max(dp(200), st.aux + (if low: ui.safe.bottom + dp(12) else: 0)), ui.h - ui.safe.top - dp(24))
   var x = if anchor.w > 0: anchor.x + anchor.w - w else: area.x
   x = clamp(x, dp(10), ui.w - w - dp(10))
   var y = if anchor.w > 0: anchor.y + anchor.h + dp(8) else: area.y
   y = clamp(y, ui.safe.top + dp(8), max(ui.safe.top + dp(8), ui.h - h - dp(12)))
-  let r = rect(x, y, w, h)
-  beginFloating(r)
+  let t = if prefs.motion and low: animated(1.0, 200, "qaws:sitecard", start = 0) else: 1.0
+  let r = if low: rect((ui.w - w) div 2, ui.h - h + cardBy + int(float(h) * (1 - t)), w, h) else: clearOfFold(rect(x, y, w, h))
+  beginFloating(if low: rect(0, 0, ui.w, ui.h) else: r)
+  if low: fill(rect(0, 0, ui.w, ui.h), color(0, 0, 0, int(float(if pal.dark: 120 else: 70) * t)))
   notePlaced(r)
-  floating(r, 20)
-  pushFrame(rect(r.x + dp(12), r.y + dp(6), r.w - dp(24), 0))
-  beginScroll(r.h - dp(12), "qaws:sitecard", framed = false)
+  if low: sheet(r) else: floating(r, 20)
+  if low and grip("site", r, cardBy, cardHeld, high = dp(72)):
+    siteCard = false
+    cardBy = 0
+  let top = if low: dp(18) else: dp(6)
+  pushFrame(rect(r.x + dp(12), r.y + top, r.w - dp(24), 0))
+  beginScroll(r.h - top - (if low: ui.safe.bottom else: dp(6)), "qaws:sitecard", framed = false)
   let y0 = layoutY()
   # the site
   block:
@@ -510,6 +543,32 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
       if hit.clicked:
         siteCard = false
         if k == acNotes: openNotes(noteHere()) else: act(k)
+  # the add-ons' own buttons: a phone's bar has no room for them
+  if phoneNow:
+    var l: seq[string]
+    for e, x in buttons:
+      if x.on: l.add e
+    if l.len > 0:
+      let q = place(0, dp(50), fill = true)
+      let b = min(dp(48), q.w div l.len)
+      for i, e in l:
+        let x = buttons[e]
+        let c = rtl(rect(q.x + dp(4) + i * b, q.y + dp(3), b, dp(44)), q)
+        let hit = iconButton("cardext" & e, "", x.title, c)
+        let s = dp(24)
+        let ir = rect(c.x + (b - s) div 2, c.y + (c.h - s) div 2, s, s)
+        let pic = if x.icon.len > 0: pictureBitmap(x.icon, s, s) else: nil
+        if pic != nil: drawBitmap(ir, pic) else: icon("puzzle", c.x + b div 2, c.y + c.h div 2, dp(20), pal.soft)
+        if x.badge.len > 0:
+          let bs = style(bold = true, size = 0.62)
+          let bw = max(dp(14), textWidth(x.badge, bs) + dp(6))
+          let br = rect(ir.x + s - dp(4), ir.y - dp(6), bw, dp(14))
+          roundRect(br, dpf(7), if x.back.a > 0: x.back else: pal.accent)
+          text(br.x + (bw - textWidth(x.badge, bs)) div 2, midY(br, bs), x.badge, color(255, 255, 255), bs)
+        if hit.clicked:
+          siteCard = false
+          siteAnchor = c
+          ask("ext.click", e, "t" & $a)
   if host.len > 0:
     let on = host notin prefs.spared
     if rowSwitch("Keep Ads and Trackers Out", on and (prefs.ads or prefs.tracking > 0), "ads", if on: "shield-check" else: "shield-off"): spare(host, on)
@@ -579,7 +638,20 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
     st.aux = used
     ui.redraw = true
   endFloating()
-  if canInput() and ui.pressed and not over(r) and not over(anchor): siteCard = false
+  if canInput() and ui.pressed and not over(r) and not over(anchor):
+    siteCard = false
+    cardBy = 0
+
+proc parting(): bool =
+  ## A folding phone half open, held as a book.
+  foldState().separating and foldHalves().b.x > 0
+
+proc foldHalf(right: bool): Rect =
+  ## Its half -- the right one, or the left --, in from its edges.
+  let (a, b) = foldHalves()
+  let h = if right: b else: a
+  result = rect(h.x + dp(12), ui.safe.top + dp(12), h.w - dp(80), h.h - ui.safe.top - ui.safe.bottom - dp(24))
+  if rightToLeft(): result.x = ui.w - result.x - result.w
 
 proc drawPeek*() =
   ## A page looked at over the others: made a tab, put beside this one, or dismissed.
@@ -595,9 +667,13 @@ proc drawPeek*() =
   let bottom = if kb.h > 0: kb.y else: ui.h - ui.safe.bottom
   let mx = if peeked.quick: max(dp(24), (ui.w - dp(900)) div 2) else: max(dp(20), ui.w div 14)
   let my = max(dp(14), ui.h div 26)
-  let side0 = dp(56)
+  # (its buttons beside it; on a phone under it, and it is as wide as the window)
+  let low = phoneNow
+  let side0 = if low: 0 else: dp(56)
   let top = ui.safe.top + my
-  let full = if peeked.whole: rect(dp(8), ui.safe.top + dp(8), ui.w - dp(16) - side0, bottom - ui.safe.top - dp(16))
+  let full = if low: rect(ui.safe.left + dp(6), ui.safe.top + dp(10), ui.w - dp(12) - ui.safe.left - ui.safe.right, bottom - ui.safe.top - dp(10) - (if kb.h > 0: dp(4) else: dp(64)))
+             elif parting(): foldHalf(right = true)
+             elif peeked.whole: rect(dp(8), ui.safe.top + dp(8), ui.w - dp(16) - side0, bottom - ui.safe.top - dp(16))
              else: rect(mx, top, ui.w - 2 * mx - side0, bottom - top - my)
   let r = rtl(rect(full.x, full.y + int((1 - t) * dpf(26)), full.w, full.h), rect(0, 0, ui.w, ui.h))
   notePlaced(r)
@@ -624,12 +700,14 @@ proc drawPeek*() =
     if l.loading:
       let w = int(float(r.w) * animated(float(max(8, l.progress)) / 100, 300, "peekbar"))
       fill(rect(r.x, r.y + bh - dp(2), w, dp(2)), pal.accent)
-  # its buttons beside it
-  var y = r.y + dp(4)
-  let bx = r.x + r.w + dp(8)
+  # its buttons
+  if low: fill(rect(0, r.y + r.h, ui.w, ui.h - r.y - r.h), color(0, 0, 0, int(150 * t)))
+  var y = if low: r.y + r.h + dp(10) else: r.y + dp(4)
+  let many = 3 + ord(not peeked.quick and peeked.from0 > 0) + ord(peeked.quick and m.spaces.len > 1)
+  var bx = if low: (ui.w - many * dp(44) - (many - 1) * dp(16)) div 2 else: r.x + r.w + dp(8)
   template btn(glyph, tip: string): bool =
     let q = rect(bx, y, dp(44), dp(44))
-    y += dp(52)
+    if low: bx += dp(60) else: y += dp(52)
     roundRect(q, dpf(22), pal.card)
     iconButton("peek" & glyph, glyph, tip, q, radius = 22).clicked
   let close = btn("x", "Close")
@@ -651,7 +729,7 @@ proc drawPeek*() =
   elif copy:
     putClipboardText(peeked.url)
     tell2("Link copied")
-  elif canInput() and ui.pressed and t >= 1 and not over(r) and not over(rect(bx - dp(6), r.y, dp(60), r.h)) and ui.popup == 0 and asks.len == 0 and not barOpen:
+  elif canInput() and ui.pressed and t >= 1 and not over(r) and not over(if low: rect(0, r.y + r.h, ui.w, ui.h) else: rect(bx - dp(6), r.y, dp(60), r.h)) and ui.popup == 0 and asks.len == 0 and not barOpen:
     closePeek()
 
 proc drawExtPopup*(area: Rect) =
@@ -660,7 +738,8 @@ proc drawExtPopup*(area: Rect) =
   let w = min(dp(400), ui.w - dp(20))
   let h = min(dp(580), ui.h - ui.safe.top - dp(80))
   let ax = if siteAnchor.w > 0: siteAnchor else: rect(area.x + area.w - dp(60), area.y, dp(40), dp(40))
-  let r = rect(clamp(ax.x + ax.w - w, dp(10), ui.w - w - dp(10)), clamp(ax.y + ax.h + dp(8), ui.safe.top + dp(8), max(ui.safe.top + dp(8), ui.h - h - dp(10))), w, h)
+  let r = if phoneNow: rect((ui.w - w) div 2, max(ui.safe.top + dp(8), area.y + area.h - h - dp(8)), w, min(h, area.h - dp(16)))
+          else: clearOfFold rect(clamp(ax.x + ax.w - w, dp(10), ui.w - w - dp(10)), clamp(ax.y + ax.h + dp(8), ui.safe.top + dp(8), max(ui.safe.top + dp(8), ui.h - h - dp(10))), w, h)
   beginFloating(r)
   notePlaced(r)
   floating(r, 16)
@@ -691,7 +770,7 @@ proc drawPip*(area: Rect) =
   # (its shape the video's own, at the page's lower corner until it is dragged)
   let shape = clamp(float(pip.w) / float(max(1, pip.h)), 0.4, 2.6)
   if pipR.w == 0:
-    let w = if shape >= 1: dp(380) else: dp(220)
+    let w = if phoneNow: min(ui.w, ui.h) * (if shape >= 1: 62 else: 38) div 100 elif shape >= 1: dp(380) else: dp(220)
     let h = int(float(w) / shape)
     pipR = rect(area.x + area.w - w - dp(16), area.y + area.h - h - dp(16), w, h)
   pipR.x = clamp(pipR.x, dp(8), max(dp(8), ui.w - pipR.w - dp(8)))
@@ -709,7 +788,7 @@ proc drawPip*(area: Rect) =
       pipMove = (true, ui.mx - pipR.x, ui.my - pipR.y)
       pipSizes = h.startX > r.x + r.w - dp(44) and h.startY > r.y + r.h - dp(44)
     if pipSizes:
-      pipR.w = clamp(ui.mx - pipR.x, dp(200), max(dp(200), ui.w * 7 div 10))
+      pipR.w = clamp(ui.mx - pipR.x, dp(150), max(dp(200), ui.w * (if phoneNow: 9 else: 7) div 10))
       pipR.h = int(float(pipR.w) / shape)
     else:
       pipR.x = ui.mx - pipMove.dx
@@ -742,12 +821,12 @@ proc drawToast*() =
   wakeIn(max(16, toastTill - ui.now))
   let st = style(bold = true, size = 0.96)
   let aw = if toastUndo != nil: textWidth(tr(toastDo), st) + dp(28) else: 0
-  let tw = min(textWidth(toastText), ui.w - dp(80) - aw)
+  let tw = min(textWidth(toastText), ui.w - dp(if phoneNow: 56 else: 80) - aw)
   let w = tw + dp(36) + aw
   let t = animated(if toastTill - ui.now > 160: 1.0 else: 0.0, 160, "qaws:toast")
   let kb = keyboardRect()
   let bottom = if kb.h > 0: kb.y else: ui.h - ui.safe.bottom
-  let r = rect((ui.w - w) div 2, bottom - dp(66) + int((1 - t) * dpf(20)), w, dp(46))
+  let r = rect((ui.w - w) div 2, bottom - dp(66) - (if kb.h == 0: pageFoot else: 0) + int((1 - t) * dpf(20)), w, dp(46))
   beginFloating(r)
   let face = if pal.dark: color(240, 241, 245) else: color(28, 30, 38)
   let ink = if pal.dark: color(22, 24, 30) else: color(246, 247, 250)

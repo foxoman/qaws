@@ -1,9 +1,9 @@
-## Qaws -- a browser for Android tablets, in the manner of Arc: the tabs down a sidebar, spaces each
+## Qaws -- a browser for Android tablets and phones, in the manner of Arc: the tabs down a sidebar, spaces each
 ## with its own color and sign-ins, favorites, folders, pages side by side, a peek at a link, a bar
 ## that finds everything. Its pages are drawn by Firefox's engine (GeckoView), its window by Retro
 ## Nim UI, both on the graphics card.
 ##
-##   nimble apk        the tablet's APK (docs/BUILDING.md)
+##   nimble apk        the APK (docs/BUILDING.md)
 ##   nimble desktop    the window on a computer, a stand-in for the engine: to work on the interface
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
@@ -11,7 +11,9 @@
 import std/[os, strutils, tables, json]
 import retroui, retroui/[system, device, allow, service, notify, gpubackend]
 from retroui/uirelays/services import nil
-import qaws/[model, omni, engine, state, look, acts, side, bar, prompts, pages, panels, easel, notes, words]
+from retroui/typeset import systemFontsAsync
+from retroui/uirelays/screen import windowRelays, getWindowLayout, ScreenLayout
+import qaws/[model, omni, engine, state, look, acts, side, bar, prompts, pages, panels, phone, easel, notes, words]
 
 var
   ready = false
@@ -25,6 +27,9 @@ var
   floatsTold = false
   away = false                     # the app is not on the screen, and nothing plays
   restBottom = 0                   # the system's bar under the window, the keyboard away
+  shapeWas = (0, 0)                # the window's size the screen was last asked about for
+  turned = ""                      # how the screen was turned for a video
+  barsAway = false                 # the system's bars are off the screen, for a film
 
 proc language() =
   ## The interface in the person's language: Arabic is mirrored.
@@ -35,18 +40,49 @@ proc language() =
   if arabic: setUiLanguage("ar", Arabic) else: setUiLanguage("en")
   if engineVersion.len > 0: tellEngine(isDark())
 
+# (a folding phone's two screens may be of different fineness, and Android lets one set it: the kit reads it
+# from the app's first resources, which some Androids leave as they were -- so it is said here, up to 0.99.51)
+var
+  fineness = 0                     # the screen's scale now, 100: 160 dots an inch
+  kitLayout: proc (): ScreenLayout {.nimcall.}
+
+proc layoutNow(): ScreenLayout {.nimcall.} =
+  result = kitLayout()
+  if fineness > 0: result.uiScale = fineness
+
+proc reshaped(dpi: int) {.nimcall.} =
+  if dpi <= 0: return
+  if kitLayout == nil:
+    kitLayout = windowRelays.getWindowLayout
+    windowRelays.getWindowLayout = layoutNow
+  let was = getWindowLayout().uiScale
+  fineness = max(100, dpi * 100 div 160)
+  shapeWas = (0, 0)
+  if was != fineness: setZoom(0)               # (every size worked out again)
+
+proc screenKind() =
+  ## A phone's screen or a tablet's -- a folding phone has one of each --: sites are told which.
+  if shapeWas == (ui.w, ui.h): return
+  shapeWas = (ui.w, ui.h)
+  let small = when defined(android): ask("small") == "1" else: min(ui.w, ui.h) < dp(600)
+  if small == smallScreen: return
+  smallScreen = small
+  if engineVersion.len > 0: tellEngine(isDark())
+
 proc begin() =
   ## The first frame: what was kept read, the engine started, the last tab opened.
   ready = true
   viewsSoon()                      # (pages come under the app's picture: its window made for that now)
   loadAll()
+  screenKind()
   language()
   if not prefs.met and m.spaces.len == 1 and m.spaces[0].name == "Home": m.spaces[0].name = tr("Home")
   hookEngine()
+  onShape = reshaped
   tellEngine(isDark())
   darkWas = ord(isDark())
   startEngine()
-  readBlock()
+  tellBlock()
   tellStyles()
   sweepStates()
   ask("ext.list")
@@ -96,6 +132,7 @@ pauseHooks.add proc () {.nimcall.} =
   # (the app going away: what changed written here and now -- it may never come back)
   if not ready: return
   for id in panes(): keepState(id)
+  restTabs()
   keepNow(wait = true)
   # (nothing plays: the engine gives back what it can in a moment -- in one that spends memory to be fast, later)
   var plays = false
@@ -108,11 +145,17 @@ pauseHooks.add proc () {.nimcall.} =
 uiLook = lookHarmony
 systemColors = false
 setFontFallback([ffSystem])
+# (a letter's font found in the frame, not on a thread: one made on that thread and let go on this one, as
+# the app ends, stopped it -- the kit up to 0.99.51)
+systemFontsAsync = false
 setGpuMode(gmGpu)
 loadPrefs()                        # (before the window: what draws it)
+if not prefs.apart and driverFell(peekFaults()):
+  prefs.apart = true
+  prefsChanged()
 if prefs.draw == 1: setGpuApis([gaGl])
 setBareWindow()
-systemFiles(true)                  # (files opened and saved through the tablet's own file manager)
+systemFiles(true)                  # (files opened and saved through the device's own file manager)
 
 app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
   if not ready: begin()
@@ -122,6 +165,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
   when defined(qawsLog):
     if ui.paused: echo "QAWS away: frame ", ui.frameNo, " at ", ui.now
   language()
+  screenKind()
   if ord(isDark()) != darkWas:
     darkWas = ord(isDark())
     tellEngine(isDark())
@@ -155,54 +199,95 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
   if full: fill(whole, color(0, 0, 0)) else: drawGround(whole)
 
   # ---- where things stand ----
-  let narrow = ui.w < dp(820)                     # (upright, or half the screen: the sidebar over the page)
+  # (a phone's window; a small tablet's or half a screen, with no room for the sidebar beside the page;
+  # a folding phone half open: a half of the window each side of its hinge)
+  let phone = ui.w < dp(600) or ui.h < dp(480)
+  let narrow = phone or ui.w < dp(820)
+  let fold = foldState()
+  let (halfA, halfB) = foldHalves()
+  let parted = fold.separating and halfB.w > 0 and halfB.h > 0
+  let desk = parted and halfB.y > 0 and halfA.h >= dp(180) and halfB.h >= dp(150)       # (it stands on a table)
+  let book = parted and halfB.x > 0 and min(halfA.w, halfB.w) >= dp(270) and not pipped # (held as a book)
+  phoneNow = phone
   narrowNow = narrow
-  let beside = prefs.side and not narrow
-  let railed = not beside and not narrow and prefs.away == 0     # (put away: its icons stay)
-  let sw = min(dp(prefs.sideW), ui.w * 86 div 100)
-  if not beside and not narrow and prefs.side: sideFloat = false
-  let t0 = if prefs.motion: animated(if beside: 1.0 else: 0.0, 220, "qaws:side") else: (if beside: 1.0 else: 0.0)
-  sideT = t0
+  bookNow = book
+  deskNow = desk
   let kb = keyboardRect()
-  if kb.h == 0: restBottom = ui.safe.bottom
-  # (the keyboard up for a note: the sidebar and the page stay as they are under it, nothing laid out again)
-  let writing = noteSide and onTop == pnNone and kb.h > 0 and not barOpen and ui.focus != 0
-  let safe = rect(ui.safe.left, ui.safe.top, ui.w - ui.safe.left - ui.safe.right, ui.h - ui.safe.top - (if writing: restBottom else: ui.safe.bottom))
-  let foot = if kb.h > 0: kb.y else: safe.y + safe.h
+  # (the keyboard up for the page itself: the page ends where it begins, and a phone's bar is not in the way)
+  let typing = kb.h == 0 and ui.safe.bottom > dp(120)
+  if kb.h == 0 and not typing: restBottom = ui.safe.bottom
+  # (the keyboard up for something of the app's own -- a note beside the page, the command bar, a question --:
+  # the page stays as it is under it, not laid out anew for a moment's typing)
+  let mine = kb.h > 0 and onTop == pnNone and (barOpen or finding or asks.len > 0 or spaceEdit >= 0 or sideFloat or
+                                              ui.curDialog != 0 or (noteSide and ui.focus != 0))
+  var safe = rect(ui.safe.left, ui.safe.top, ui.w - ui.safe.left - ui.safe.right, ui.h - ui.safe.top - (if mine: restBottom else: ui.safe.bottom))
+  let under = rect(safe.x, halfB.y, safe.w, max(0, safe.y + safe.h - halfB.y))          # (the table's half)
+  if desk: safe.h = halfA.h - safe.y
+  let foot = if kb.h > 0: min(kb.y, safe.y + safe.h) else: safe.y + safe.h
+  notesFit((not narrow or book) and not desk)
+  let noted = noteSide and onTop == pnNone and not full
+  # (a book: the page in one half, the sidebar -- or the notes -- in the other)
+  var hinge = fold.hinge
+  if rightToLeft(): hinge.x = ui.w - hinge.x - hinge.w
+  let span = if prefs.right: ui.w - hinge.x - hinge.w else: hinge.x
+  let beside = not phone and not desk and prefs.side and (not narrow or book) and not (book and noted)
+  let railed = not beside and not phone and not desk and prefs.away == 0 and not book    # (put away: its icons stay)
+  railNow = railed
+  let sw = if book: span - safe.x else: min(dp(prefs.sideW), ui.w * 86 div 100)
+  if beside: sideFloat = false
+  let t0 = if phone or desk: 0.0 elif prefs.motion: animated(if beside: 1.0 else: 0.0, 220, "qaws:side") else: (if beside: 1.0 else: 0.0)
+  sideT = t0
   let gap = dp(8)
-  let bar = case prefs.bar
-            of 1: true
-            of 2: false
-            else: not beside
+  let bar = if phone or desk: false
+            else: (case prefs.bar
+                   of 1: true
+                   of 2: false
+                   else: not beside)
   # (the page's place: the sidebar slides over it, and it is laid out once, when that is done)
   template sided(r: Rect): Rect =
     # (the sidebar at the window's other end: everything about it the other way round)
     (block:
       let q = r
       if prefs.right: rect(ui.w - q.x - q.w, q.y, q.w, q.h) else: q)
-  let sideNow = if beside: sw elif railed: dp(RailW) else: 0
+  let sideNow = if beside: sw + (if book: hinge.w else: 0) elif railed: dp(RailW) else: 0
   let left = if beside or railed: 0 else: gap
   # (the notes beside the page, at the other end: the page gives them room -- and keeps its height while
   # the keyboard is up for them, so nothing on it moves as one writes)
-  if narrow and noteSide:
-    noteSide = false
-    onTop = pnNote
-  let noted = noteSide and onTop == pnNone and not full
-  let noteW = if noted: min(dp(prefs.noteW), (safe.w - sideNow) div 2) else: 0
-  let nr = sided(rect(safe.x + safe.w - gap - noteW, safe.y + gap, noteW, foot - safe.y - 2 * gap))
-  let low = if writing: safe.y + safe.h else: foot
-  let area = sided(rect(safe.x + sideNow + left, safe.y + gap, safe.w - sideNow - left - gap - (if noted: noteW + gap else: 0), low - safe.y - 2 * gap))
+  let noteW = if noted and book: sw - gap elif noted: min(dp(prefs.noteW), (safe.w - sideNow) div 2) else: 0
+  let nr = if book: sided(rect(safe.x + gap, safe.y + gap, noteW, foot - safe.y - 2 * gap))
+           else: sided(rect(safe.x + safe.w - gap - noteW, safe.y + gap, noteW, foot - safe.y - 2 * gap))
+  let low = if mine: safe.y + safe.h else: foot
+  # (a phone: the page from edge to edge, the bar over its foot -- down as one reads on)
+  let footed = (phone or desk) and not full and onTop == pnNone and (kb.h == 0 or mine) and not typing
+  let several = panes().len > 1
+  let floats0 = footed and not desk and not several and a > 0 and l != nil
+  let hid = floats0 and prefs.footHides and l.footHid and not l.loading and not sideFloat and not siteCard and not barOpen and not finding and not sel.on
+  let hidT = if prefs.motion: animated(if hid: 1.0 else: 0.0, 170, "qaws:foot") else: (if hid: 1.0 else: 0.0)
+  let fh = footH()
+  let footAt = safe.y + safe.h - fh + int(float(fh) * hidT)
+  pageFoot = if floats0: safe.y + safe.h - footAt else: 0
+  let area = if phone and not desk: rect(safe.x, safe.y, safe.w, (if footed and not floats0: safe.y + safe.h - fh else: low) - safe.y)
+             elif desk: rect(safe.x + gap, safe.y + gap, safe.w - 2 * gap, low - safe.y - 2 * gap)
+             elif book and noted: sided(rect(span + hinge.w + (if hinge.w == 0: gap else: 0), safe.y + gap, safe.x + safe.w - span - hinge.w - gap - (if hinge.w == 0: gap else: 0), low - safe.y - 2 * gap))
+             else: sided(rect(safe.x + sideNow + left, safe.y + gap, safe.w - sideNow - left - gap - (if noted: noteW + gap else: 0), low - safe.y - 2 * gap))
+  # (what is over the page keeps to what is seen of it)
+  let seen = rect(area.x, area.y, area.w, area.h - pageFoot)
   covered = ui.popup != 0 or barOpen or asks.len > 0 or peeked.open or siteCard or extPopup.id != 0 or sideFloat or
-            spaceEdit >= 0 or onTop != pnNone or drag.on or finding or styleFor.len > 0 or sel.on or toastTill > ui.now or
+            spaceEdit >= 0 or onTop != pnNone or drag.on or finding or styleFor.len > 0 or sel.on or toastTill > ui.now or sheetAt.w > 0 or
             (t0 > 0 and t0 < 1) or pip.id != 0 or ui.curDialog != 0
 
   # ---- the page, or what lies in its place ----
   if full:
     pageRects.setLen(0)
     if pip.id == 0 and l != nil:
-      pageRects.add (a, whole)
-      drawPage(a, whole, true)
-  elif onTop == pnNone: drawPages(area, bar)
+      let fr = if desk and not pipped: halfA else: whole
+      pageRects.add (a, fr)
+      setFoot(a, 0, 0)
+      drawPage(a, fr, true)
+      if desk and not pipped: videoDeck(halfB, a)
+  elif onTop == pnNone:
+    drawPages(area, bar)
+    for (id, r) in pageRects: setFoot(id, (if floats0: fh else: 0), (if floats0: fh - pageFoot else: 0))
   else:
     case onTop
     of pnLibrary: library(area)
@@ -217,8 +302,8 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
 
   if onTop != pnReader: readerGone()
   if onTop != pnEasel: easelGone()
-  if noted:
-    notesColumn(nr, large = false)
+  if noted: notesColumn(nr, large = false)
+  if noted and not book:
     # (its edge: drawn wider or narrower)
     let er = sided(rect(safe.x + safe.w - gap - noteW - gap, safe.y + gap, gap, safe.h - 2 * gap))
     let h = interact(idOfLabel("qaws", "noteedge"), er, focusable = false, drags = true)
@@ -229,7 +314,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
       if w != prefs.noteW:
         prefs.noteW = w
         prefsChanged()
-  elif onTop != pnNote: notesGone()
+  if not noted and onTop != pnNote: notesGone()
 
   if not full:
     # ---- the sidebar ----
@@ -238,7 +323,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
       if t0 < 1: drawGround(sr)
       drawSide(sided(rect(safe.x - int(float(sw + safe.x) * (1 - t0)), safe.y, sw, safe.h)))
       # its edge: drawn wider or narrower
-      if t0 >= 1:
+      if t0 >= 1 and not book:
         let er = sided(rect(safe.x + sw - dp(3), safe.y, dp(10), safe.h))
         let h = interact(idOfLabel("qaws", "edge"), er, focusable = false, drags = true)
         if (h.hover or h.dragging) and canHover(): ui.cursor = curSizeWE
@@ -250,18 +335,32 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
             prefsChanged()
     if railed and t0 < 1:
       if t0 <= 0 or not prefs.motion: drawRail(sided(rect(safe.x, safe.y, dp(RailW), safe.h)))
-    if not beside and not railed:
+    if phone or desk:
+      if desk:
+        # (half folded on a table: the page above, all there is to press below)
+        let up = kb.h > 0 and not barOpen
+        if not up:
+          drawFoot(rect(0, under.y, ui.w, fh))
+          let dw = min(under.w, dp(600))
+          drawSide(rect(under.x + (under.w - dw) div 2, under.y + fh, dw, under.h - fh), bare = true)
+        sideFloat = false
+      else:
+        if footed or hidT > 0: drawFoot(rect(0, footAt, ui.w, ui.h - footAt))
+        drawTabsSheet(safe.y)
+    elif not beside:
       # (away: it comes back over the page from the window's edge -- a pointer there, a finger drawn in)
       let ft = if prefs.motion: animated(if sideFloat: 1.0 else: 0.0, 180, "qaws:float") else: (if sideFloat: 1.0 else: 0.0)
       let er = sided(rect(0, 0, dp(14), ui.h))
-      let h = interact(idOfLabel("qaws", "pull"), er, focusable = false, drags = true)
-      if not sideFloat and ((canHover() and ui.mouseMoved and mouseIn(sided(rect(0, 0, dp(4), ui.h))) and not ui.mouseDown) or
+      let h = if railed: Hit() else: interact(idOfLabel("qaws", "pull"), er, focusable = false, drags = true)
+      if not railed and not sideFloat and ((canHover() and ui.mouseMoved and mouseIn(sided(rect(0, 0, dp(4), ui.h))) and not ui.mouseDown) or
                             (h.dragging and abs(h.x - h.startX) > dp(16))): sideFloat = true
+      sheetAt = Rect()
       if ft > 0:
         let fr = sided(rect(safe.x + gap - int(float(sw + dp(20)) * (1 - ft)), safe.y + gap, sw, safe.h - 2 * gap))
         beginFloating(if fingers(): whole else: fr)
         if fingers(): fill(whole, color(0, 0, 0, int(60 * ft)))
         notePlaced(fr)
+        sheetAt = fr
         shadow(fr, dpf(16))
         roundRect(fr, dpf(16), pal.ground)
         drawSide(rect(fr.x, fr.y + dp(4), fr.w, fr.h - dp(8)), float0 = true)
@@ -270,11 +369,11 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
           if canInput() and ui.pressed and not over(fr): sideFloat = false
           elif canHover() and not fingers() and not ui.mouseDown and ui.mouseMoved and
                not over(rect(fr.x - dp(30), fr.y - dp(30), fr.w + dp(60), fr.h + dp(60))): sideFloat = false
-    drawFind(area)
+    drawFind(seen)
     drawSelection()
-    drawSiteCard(area, Rect())
-    styleCard(area)
-    drawExtPopup(area)
+    drawSiteCard(seen, Rect())
+    styleCard(seen)
+    drawExtPopup(seen)
     drawPeek()
   drawPip(area)
   if not pipped:
@@ -283,12 +382,23 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
       sideMenus()
     pageMenus()
     noteMenus()
+    footMenus()
     spaceCard()
     ownDialogs()
     drawBar()
     drawAsks()
     drawToast()
 
+  # (the screen whole for what fills it: the system's bars away, and back)
+  let alone = (l != nil and l.full and pip.id != a and onTop == pnNone and not pipped) or fullWindow
+  if alone != barsAway:
+    barsAway = alone
+    when defined(android): ask("bars", if alone: "0" else: "1") else: fullScreenWindow(alone)
+  # (a phone turned on its side for a video that fills it, and back)
+  let turn = if smallScreen and prefs.turns and not desk and l != nil and l.full and pip.id == 0 and l.wide != 0: (if l.wide > 0: "wide" else: "tall") else: ""
+  if turn != turned:
+    turned = turn
+    ask("turn", turn)
   # ---- the engine kept with what is on the screen ----
   var on: seq[int]
   for (id, r) in pageRects: on.add id

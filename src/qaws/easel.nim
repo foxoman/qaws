@@ -227,7 +227,10 @@ proc easelPanel*(r: Rect) =
     except CatchableError as e: tell2(tr("Not kept:") & " " & e.msg)
   let dark = pal.dark
   roundRect(r, dpf(12), pal.card)
-  let sheet = rect(r.x, r.y + dp(56), r.w, r.h - dp(56))
+  # (a phone: what is drawn with stands under the sheet, in two rows)
+  let tight = r.w < dp(800)
+  let feet = if tight: dp(96) else: 0
+  let sheet = rect(r.x, r.y + dp(56), r.w, r.h - dp(56) - feet)
   let k = float(sheet.w) / 1000
   # what is drawn: kept as it was while nothing of it changes
   pushClip(sheet)
@@ -288,15 +291,19 @@ proc easelPanel*(r: Rect) =
     onTop = pnNone
   x += dp(6)
   const tools = [("pen", "Pen"), ("highlighter", "Marker"), ("eraser", "Rubber"), ("minus", "Line"), ("move-up-right", "Arrow"), ("square", "Box"), ("circle", "Oval"), ("type", "Words")]
+  let low = rect(r.x + dp(8), r.y + r.h - feet, r.w - dp(16), feet)
+  if tight: fill(rect(r.x, low.y, r.w, max(1, dp(1))), withAlpha(pal.ink, 26))
   for i, (g, n) in tools:
-    let q = at0()
+    let q = if tight: rect(low.x + i * low.w div tools.len + (low.w div tools.len - b) div 2, low.y + dp(6), b, b) else: at0()
     if tool == i: roundRect(q, dpf(10), withAlpha(pal.accent, if pal.dark: 80 else: 44))
     if iconButton("ez" & g, g, n, q, ink = if tool == i: pal.accent else: pal.ink).clicked: tool = i
   x += dp(8)
+  let inkW = if tight: (low.w - 3 * dp(34) - dp(6)) div Inks.len else: dp(32)
+  if tight: x = low.x
   for i in 0 .. Inks.high:
-    let q = rect(x, bar.y + dp(8), dp(28), dp(28))
-    x += dp(32)
-    let hit = control(idOfLabel("qaws:ink", $i), q, arRadioButton, "Color", focusable = false, checked = ink0 == i)
+    let q = rect(x + (inkW - dp(32)) div 2, (if tight: low.y + dp(55) else: bar.y + dp(8)), dp(28), dp(28))
+    x += inkW
+    let hit = control(idOfLabel("qaws:ink", $i), rect(q.x, q.y - dp(4), min(inkW, dp(32)), dp(36)), arRadioButton, "Color", focusable = false, checked = ink0 == i)
     if ink0 == i: ring(float(q.x) + dpf(14), float(q.y) + dpf(14), dpf(14), dpf(2.4), pal.accent)
     disc(float(q.x) + dpf(14), float(q.y) + dpf(14), dpf(9.5), tint(i, dark))
     if hit.clicked:
@@ -304,7 +311,7 @@ proc easelPanel*(r: Rect) =
       if tool == 2: tool = 0
   x += dp(4)
   for i in 0 .. 2:
-    let q = rect(x, bar.y + dp(4), dp(34), dp(36))
+    let q = rect(x, (if tight: low.y + dp(51) else: bar.y + dp(4)), dp(34), dp(36))
     x += dp(34)
     let hit = control(idOfLabel("qaws:size", $i), q, arRadioButton, "Thickness", focusable = false, checked = size0 == i)
     if size0 == i: roundRect(q, dpf(10), onGround(24))

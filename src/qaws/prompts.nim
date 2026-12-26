@@ -120,7 +120,9 @@ proc drawAsks*() =
   let kb = keyboardRect()
   let bottom = if kb.h > 0: kb.y else: ui.h
   let h = max(dp(120), st.aux)
-  let r = rect((ui.w - w) div 2, max(ui.safe.top + dp(8), (bottom - h) div 2) + int((1 - t) * dpf(14)), w, h)
+  # (on a phone near the thumb, or the keyboard)
+  let y = if phoneNow: bottom - h - dp(12) - (if kb.h > 0: 0 else: ui.safe.bottom) else: (bottom - h) div 2
+  let r = clearOfFold(rect((ui.w - w) div 2, max(ui.safe.top + dp(8), y) + int((1 - t) * dpf(14)), w, h))
   notePlaced(r)
   floating(r, 24)
   if accessOn: accessBegin(arDialog, "Question", r, id, {asModal})
@@ -361,14 +363,14 @@ proc drawAsks*() =
     let site = j{"site"}.getStr
     let desk = isDesktop(id)
     head("video", site & " " & tr("will not play here"))
-    paragraph(if site.endsWith("netflix.com"): tr("Netflix sends films only to browsers and devices on its own list, and no browser on an Android tablet is on it. Its app is.")
+    paragraph(if site.endsWith("netflix.com"): tr("Netflix sends films only to browsers and devices on its own list, and no browser on an Android tablet or phone is on it. Its app is.")
               else: tr("This service checks the browser before it sends a film, and it turned this one down."), color = pal.soft)
     if j{"code"}.getStr.len > 0: label(tr("Its code:") & " " & j{"code"}.getStr, color = pal.soft)
     space(dp(4))
     if button(tr("Open Its App"), isDefault = true, accent = true, w = w - dp(44), h = dp(44)):
       ask("app", rowUrl(id))
       no = true
-    if button((if desk: tr("Try Once as a Tablet") else: tr("Try Once as a Computer")), w = w - dp(44), h = dp(44)):
+    if button((if desk: (if smallScreen: tr("Try Once as a Phone") else: tr("Try Once as a Tablet")) else: tr("Try Once as a Computer")), w = w - dp(44), h = dp(44)):
       setDesktop(id, not desk)
       no = true
     if button(tr("Not Now"), w = w - dp(44), h = dp(44)): no = true

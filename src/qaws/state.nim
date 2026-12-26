@@ -3,13 +3,13 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
-import std/[json, jsonutils, os, tables, times, sets, strutils]
+import std/[json, jsonutils, os, tables, times, sets, strutils, hashes]
 import retroui, retroui/jobs
 from retroui/uirelays/services import nil
 import model, omni, engine
 
 const
-  Version* = "1.1.1"
+  Version* = "1.2.0"
   AppId* = "net.foxoman.qaws"
   Home* = "https://github.com/foxoman/qaws"
 
@@ -52,6 +52,7 @@ type
     met*: bool = false            ## the first run's welcome was seen
     spared*: seq[string]          ## sites whose ads are let be
     listAt*: int64 = 0            ## when the block list was last fetched
+    listSites*: int = 0           ## how many sites are on it
     draw*: int = 0                ## the window drawn with: 0 the system's best (Vulkan), 1 OpenGL
     power*: int = 1               ## what memory is spent for: 0 as little as can be, 1 balanced, 2 the fastest
     smooth*: bool = true          ## the screen's fastest rate asked for
@@ -70,6 +71,11 @@ type
     saidSide*: bool = false       ## how the sidebar comes back was said once
     follow*: bool = true          ## a video that plays goes to the small window as its tab is left
     background*: bool = true      ## what plays goes on with the app away
+    phoneComputer*: bool = false  ## `computer`, on a phone's screen: a page as a phone gets it
+    footHides*: bool = true       ## a phone's bar goes down as one reads on, and comes back
+    turns*: bool = true           ## a phone turned on its side for a video that fills it
+    apart*: bool = false          ## the graphics card's work in a process of its own: its driver stopped the app once
+    addonsIn*: bool = false       ## there are add-ons: they have a process of their own from the next start
 
   Panel* = enum
     pnNone, pnLibrary, pnSettings, pnAddons, pnReader, pnNote, pnWelcome, pnEasel, pnSpaces
@@ -117,10 +123,22 @@ var
   troubles*: seq[string]
   arabic*: bool
   listCount*: int                        ## sites on the block list
+  smallScreen*: bool                     ## a phone's screen, or a folding phone's shut
 
 proc dataDir*(): string =
   let e = getEnv("QAWS_DATA")
   if e.len > 0: e else: services.dataDir("qaws")
+
+proc computerNow*(): bool = (if smallScreen: prefs.phoneComputer else: prefs.computer)
+  ## Whether sites are told this is a computer, where nothing else was said of them: a tablet yes, a phone no.
+
+proc driverFell*(faults: string): bool =
+  ## Whether what stopped the app the last time was the graphics card's driver.
+  let i = faults.rfind("--- the app stopped")
+  if i < 0: return false
+  let last = faults[i .. ^1].toLowerAscii
+  for d in ["libgles", "libegl", "libgsl", "libmali", "maleoon", "vulkan", "llvm-glnext", "libpvr", "libsrv_um"]:
+    if d in last: return true
 
 proc loadPrefs*() =
   let f = dataDir() / "prefs.json"
@@ -316,6 +334,15 @@ proc speedSettings*(): JsonNode =
     "media.memory_cache_max_size": [8192, 16384, 65536][p],
     # processes: some 80 MB each. The tabs awake share this many (a site one signs in to has its own)
     "dom.ipc.processCount": [2, 4, 8][p],
+    # ... and one kept ready for the next site, but where memory is short
+    "dom.ipc.processPrelaunch.enabled": p > 0,
+    # (a process of its own for the graphics card's work is 50 MB more, one more to start before the first
+    # picture, and one more for each touch to go through. Its use -- a driver that falls over takes that
+    # process alone -- is worth it only where memory is plenty, or once a driver did: `driverFell`)
+    "layers.gpu-process.enabled": roomy or prefs.apart,
+    # scripts' newest things, each process's: they may grow to 64 MB before they are looked through
+    "javascript.options.mem.nursery.max_kb": [16384, 32768, 65536][p],
+    "browser.cache.memory.capacity": [8192, 24576, -1][p], "media.memory_caches_combined_limit_kb": [32768, 131072, 524288][p],
     # an add-on that reads its lists in for the first time is not stopped half way
     "dom.max_ext_content_script_run_time": 0,
     # a sign-in page asks for a passkey as it loads: on Android the system's whole sheet, unasked. Only on a press
@@ -333,7 +360,7 @@ proc listed(l: openArray[string]; host: string): bool =
 
 proc asComputer*(host: string): bool =
   ## Whether a site is told this is a computer (the engine's side decides the same way).
-  if listed(prefs.asTablet, host): false elif listed(prefs.asLaptop, host): true else: prefs.computer
+  if listed(prefs.asTablet, host): false elif listed(prefs.asLaptop, host): true else: computerNow()
 
 proc setAsComputer*(host: string; on: bool) =
   ## ... as the person wants it for this site from now on.
@@ -342,7 +369,7 @@ proc setAsComputer*(host: string; on: bool) =
   for l in [addr prefs.asTablet, addr prefs.asLaptop]:
     for i in countdown(l[].high, 0):
       if l[][i] == s or host == l[][i]: l[].delete(i)
-  if on != prefs.computer:
+  if on != computerNow():
     if on: prefs.asLaptop.add s else: prefs.asTablet.add s
 
 proc tellEngine*(dark: bool) =
@@ -353,7 +380,7 @@ proc tellEngine*(dark: bool) =
     if code > 0: ks.add %*[code, mods, k]
   config = %*{"tracking": prefs.tracking, "https": prefs.https, "gpc": prefs.gpc, "safebrowsing": prefs.safe,
     "stripparams": prefs.strip, "js": prefs.js, "webfonts": prefs.webfonts, "logins": prefs.logins, "drm": prefs.drm,
-    "autoplay": prefs.autoplay, "doh": prefs.doh, "computer": prefs.computer, "tablet": prefs.asTablet, "laptop": prefs.asLaptop, "smooth": prefs.smooth, "helpers": prefs.helpers, "zygote": true, "slow": defined(qawsLog), "alwayszoom": prefs.alwaysZoom, "fontsize": prefs.textSize / 100,
+    "autoplay": prefs.autoplay, "doh": prefs.doh, "computer": computerNow(), "addons": prefs.addonsIn, "tablet": prefs.asTablet, "laptop": prefs.asLaptop, "smooth": prefs.smooth, "helpers": prefs.helpers, "zygote": true, "slow": defined(qawsLog), "alwayszoom": prefs.alwaysZoom, "fontsize": prefs.textSize / 100,
     "scheme": (if prefs.pageDark == 1: 1 elif prefs.pageDark == 2: 2 elif dark: 2 else: 1),
     "keys": ks, "prefs": speedSettings(), "locales": (if arabic: %*["ar", "en-US"] else: %*["en-US", "ar"]),
     "errors": {"dir": (if arabic: "rtl" else: "ltr"), "again": tr("Try again"), "anyway": tr("Continue anyway"),
@@ -407,25 +434,55 @@ proc tellStyles*() =
 const StartHosts* = staticRead("blocklist.txt")
   ## The ad and tracker sites the app comes with (some 22,000).
 
-proc tellBlock*(hosts: seq[string] = @[]) =
-  ## The ads' and trackers' sites told to the engine's own part (`hosts`: from the list fetched).
-  var j = %*{"t": "block", "on": prefs.ads, "spared": prefs.spared}
-  if hosts.len > 0: j["hosts"] = %hosts
-  ask("block", $j)
-
 proc listFile*(): string = dataDir() / "blocklist.txt"
 
-proc readBlock*() =
-  ## The block list read and told, off the frame.
+const
+  StartStamp = static("own" & $hash(StartHosts))
+  StartCount = static:
+    var n = 0
+    for l in StartHosts.splitLines:
+      if l.len > 0 and l[0] != '#': inc n
+    n
+
+proc listStamp(): string =
+  ## Which list there is: the one fetched, else the app's own.
+  let f = listFile()
+  try:
+    if fileExists(f): return "got" & $getFileSize(f) & "-" & $getLastModificationTime(f).toUnix
+  except CatchableError: discard
+  StartStamp
+
+proc tellBlock*() =
+  ## Which sites are kept out told to the engine's own part. It has the list itself from the last time;
+  ## where it does not, it asks (`sendHosts`).
+  listCount = if fileExists(listFile()): prefs.listSites else: StartCount
+  ask("block", $(%*{"t": "block", "on": prefs.ads, "spared": prefs.spared, "stamp": listStamp()}))
+
+proc sendHosts*() =
+  ## The whole list handed over, read and written off the frame, nothing of it kept here.
   let f = listFile()
   let begin = StartHosts
-  var j: Job[seq[string]]
-  j = job(proc (): seq[string] {.gcsafe.} =
-    try: (if fileExists(f): hostsOf(readFile(f)) else: hostsOf(begin))
-    except CatchableError: hostsOf(begin),
+  let head = $(%*{"t": "block", "on": prefs.ads, "spared": prefs.spared, "stamp": listStamp()})
+  var j: Job[(string, int)]
+  j = job(proc (): (string, int) {.gcsafe.} =
+    let l = try: (if fileExists(f): hostsOf(readFile(f)) else: hostsOf(begin))
+            except CatchableError: hostsOf(begin)
+    var s = newStringOfCap(l.len * 22 + head.len)
+    s.add head[0 ..< head.high]
+    s.add ",\"hosts\":["
+    for i, h in l:
+      if i > 0: s.add ','
+      s.add '"'
+      s.add h
+      s.add '"'
+    s.add "]}"
+    (s, l.len),
     onDone = proc () =
-      tellBlock(j.value)
-      listCount = j.value.len)
+      ask("hosts", j.value[0])
+      if listCount != j.value[1]:
+        listCount = j.value[1]
+        if fileExists(f): (prefs.listSites = listCount; prefsChanged())
+      j = nil)
 
 proc visited*(url, title: string) =
   history.visit(url, title, getTime().toUnix)

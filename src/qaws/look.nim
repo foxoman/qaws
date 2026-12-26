@@ -279,6 +279,27 @@ proc floating*(r: Rect; radius = 16.0; face = Color()) =
   shadow(r, rad)
   roundRect(r, rad, if face.a > 0: face else: pal.card)
 
+proc sheet*(r: Rect; radius = 22.0; face = Color()) =
+  ## A card that stands on the window's foot, a phone's: its lower corners are under the edge.
+  let rad = dpf(radius)
+  shadow(r, rad)
+  roundRect(rect(r.x, r.y, r.w, r.h + int(rad) + dp(4)), rad, if face.a > 0: face else: pal.card)
+
+proc grip*(key: string; r: Rect; by: var int; held: var bool; high = 0): bool =
+  ## The line at a sheet's top (`r`: the sheet; `high`: how far down it can be taken by): drawn down, the
+  ## sheet comes with the finger (`by`); let go far enough, it goes -- true --, else it is back in its place.
+  let h = interact(idOfLabel("qaws:grip", key), rect(r.x, r.y, r.w, max(high, dp(24))), focusable = false, drags = true)
+  roundRect(rect(r.x + (r.w - dp(38)) div 2, r.y + dp(8), dp(38), dp(4)), dpf(2), withAlpha(pal.ink, if h.down: 130 else: 64))
+  if h.dragging:
+    held = true
+    by = max(0, h.y - h.startY)
+  elif held:
+    held = false
+    result = by > min(dp(110), r.h div 4)
+  elif by > 0:
+    by = if by < dp(3) or not prefs.motion: 0 else: by * 60 div 100
+    wakeIn(16)
+
 type Press* = tuple[clicked, hot, down, held: bool]
 
 proc drawMark*(cx, cy, size: float; c: Color) =

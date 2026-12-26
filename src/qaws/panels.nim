@@ -39,11 +39,34 @@ proc frame0(r: Rect) =
 
 proc title0(r: Rect; s: string; glyph = ""): Rect =
   ## A panel's title and its way out; what is left under them.
-  let bar = rect(r.x + dp(22), r.y + dp(10), r.w - dp(44), dp(48))
+  let edge = dp(if phoneNow: 14 else: 22)
+  let bar = rect(r.x + edge, r.y + dp(if phoneNow: 4 else: 10), r.w - 2 * edge, dp(48))
   let st = style(bold = true, size = 1.5)
   say(bar.x, midY(bar, st), tr(s), pal.ink, st, w = bar.w - dp(60))
   if iconButton("panelx", "x", "Close", rtl(rect(bar.x + bar.w - dp(38), bar.y + dp(5), dp(38), dp(38)), bar), ink = pal.soft).clicked: onTop = pnNone
-  rect(r.x + dp(22), r.y + dp(60), r.w - dp(44), r.h - dp(60))
+  let top = dp(if phoneNow: 54 else: 60)
+  rect(r.x + edge, r.y + top, r.w - 2 * edge, r.h - top)
+
+proc strip(names, glyphs: openArray[string]; at: var int; key: string): bool =
+  ## A page's parts where there is no room for them side by side: an icon each, its name under it.
+  let r = place(0, dp(58), fill = true)
+  let w = r.w div names.len
+  for i, n in names:
+    let q = rtl(rect(r.x + i * w, r.y, w, r.h), r)
+    let h = control(idOfLabel(key, n), q, arTab, n, focusable = false, chosen = at == i)
+    let on = at == i
+    let c = if on: pal.accent else: pal.soft
+    let pw = min(w - dp(4), dp(52))
+    if on: roundRect(rect(q.x + (w - pw) div 2, q.y + dp(3), pw, dp(30)), dpf(15), withAlpha(pal.accent, if pal.dark: 60 else: 34))
+    elif h.down: roundRect(rect(q.x + (w - pw) div 2, q.y + dp(3), pw, dp(30)), dpf(15), onGround(18))
+    icon(glyphs[i], q.x + w div 2, q.y + dp(18), dp(19), c)
+    let st = style(bold = on, size = if names.len > 6: 0.64 else: 0.72)
+    let words = tr(n)
+    let ww = min(textWidth(words, st), w - dp(2))
+    say(q.x + (w - ww) div 2, q.y + dp(36), words, c, st, w = ww + dp(1))
+    if h.clicked and not on:
+      at = i
+      result = true
 
 proc sizeWords(b: int64): string =
   if b < 0: "" elif b < 1024: $b & " B" elif b < 1024 * 1024: $(b div 1024) & " KB"
@@ -93,7 +116,9 @@ proc library*(r: Rect) =
   let area = title0(r, "Library")
   pushFrame(area)
   var t = ord(libTab)
-  if segmented(["Archive", "History", "Downloads", "Later", "Notes", "Easels", "Passwords"], t, w = min(area.w, dp(860))):
+  const parts0 = ["Archive", "History", "Downloads", "Later", "Notes", "Easels", "Passwords"]
+  if (if area.w < dp(560): strip(parts0, ["archive", "history", "download", "coffee", "notebook-pen", "palette", "key-round"], t, "qaws:libtab")
+      else: segmented(parts0, t, w = min(area.w, dp(860)))):
     if LibTab(t) == ltNotes: openLib(ltNotes)
     else: libTab = LibTab(t)
     libFind = ""
@@ -296,7 +321,7 @@ type PickedAddon = tuple[name, slug, about: string]
 const
   ForSpeed: seq[PickedAddon] = @[
     ("uBlock Origin", "ublock-origin", "Pages load less: ads, trackers and what they pull in. The one that speeds the web up most"),
-    ("Decentraleyes", "decentraleyes", "Common scripts come from the tablet itself, not from the network"),
+    ("Decentraleyes", "decentraleyes", "Common scripts come from the device itself, not from the network"),
     ("ClearURLs", "clearurls", "Links without the codes that follow you, and fewer detours on the way"),
     ("Consent-O-Matic", "consent-o-matic", "Answers cookie notices for you: no to what is not needed"),
     ("Privacy Badger", "privacy-badger17", "Learns what follows you, and stops it")]
@@ -411,7 +436,24 @@ proc pick(title: string; v: var int; names: openArray[string]; glyph = ""): bool
     x += dp(34)
   var w = dp(12)
   for n in names: w += textWidth(tr(n)) + dp(30)
-  w = min(w, r.w * 62 div 100)
+  if w > r.w * 58 div 100:
+    # (no room for them all: the one chosen, the others in a menu)
+    let h = control(idOfLabel("qaws:pick", title), r, arButton, title, names[clamp(v, 0, names.high)], focusable = false)
+    if h.down or (h.hover and canHover()): fill(r, onGround(if h.down: 20 else: 9))
+    let st = style(size = 0.94)
+    let now = tr(names[clamp(v, 0, names.high)])
+    let nw = min(textWidth(now, st), r.w div 2)
+    say(x, midY(r), tr(title), pal.ink, w = r.w - nw - (x - r.x) - dp(48))
+    say(r.x + r.w - nw - dp(36), midY(r, st), now, pal.soft, st, w = nw + dp(2))
+    icon("chevron-down", r.x + r.w - dp(20), r.y + r.h div 2, dp(16), pal.soft)
+    let key = "qaws:pick " & title
+    if h.clicked: openPopupMenu(key, r.x + r.w - dp(24), r.y + r.h - dp(6))
+    popupMenu key:
+      for i, n in names:
+        if menuItem(n, checked = i == v):
+          v = i
+          result = true
+    return
   let room = r.w - w - (x - r.x) - dp(20)
   say(x, midY(r), tr(title), pal.ink, w = room)
   pushFrame(rect(r.x + r.w - w - dp(10), r.y + dp(8), w, 0))
@@ -419,7 +461,19 @@ proc pick(title: string; v: var int; names: openArray[string]; glyph = ""): bool
   discard popFrame()
 
 proc sw(title: string; v: var bool; glyph = ""; about = ""): bool =
-  tableSwitch(title, v, subtitle = (if about.len > 0: tr(about) else: ""))
+  if about.len == 0 or not phoneNow: return tableSwitch(title, v, subtitle = (if about.len > 0: tr(about) else: ""))
+  # (a phone: what it is about in as many lines as it takes)
+  result = tableSwitch(title, v)
+  let st = addr state(idOfLabel("qaws:about", title))
+  let r = place(0, max(dp(20), st.aux), fill = true)
+  pushFrame(rect(r.x + dp(16), r.y - dp(4), r.w - dp(80), 0))
+  let y0 = layoutY()
+  paragraph(tr(about), color = pal.soft)
+  let used = layoutY() - y0 + dp(4)
+  discard popFrame()
+  if st.aux != used:
+    st.aux = used
+    ui.redraw = true
 
 template inGroup(h: int; body: untyped) =
   ## (a field or a slider in a group's box, with the room its rows have)
@@ -468,7 +522,7 @@ proc updateList() =
         keep(listFile(), a.body)
         prefs.listAt = nowSec()
         prefsChanged()
-        readBlock()
+        tellBlock()
         tell2("The list is new")
       except CatchableError as e: tell2(tr("Not kept:") & " " & e.msg)
     else: tell2("The list did not come"))
@@ -505,7 +559,7 @@ proc settingsPanel*(r: Rect) =
     body0 = rtl(rect(area.x + w + dp(18), area.y, area.w - w - dp(18), area.h), area)
   pushFrame(body0)
   if not wide:
-    discard segmented(tabs0, setTab, w = body0.w)
+    if body0.w < dp(560): discard strip(tabs0, glyphs, setTab, "qaws:settab") else: discard segmented(tabs0, setTab, w = body0.w)
     space(dp(6))
   scrollPage("qaws:set" & $setTab, dp(680), 0, dp(24)):
     case setTab
@@ -517,19 +571,19 @@ proc settingsPanel*(r: Rect) =
           prefsChanged()
           if prefs.colorFrom == 2:
             askWallpaper()
-            if wallColors.len == 0: tell2("This tablet does not tell its wallpaper's colors: each space keeps its own")
+            if wallColors.len == 0: tell2("This device does not tell its wallpaper's colors: each space keeps its own")
         if pick("Language", prefs.lang, ["As the Device", "English", "Arabic"], "languages"): prefsChanged()
         var size0 = prefs.textSize div 10 - 5
         discard size0
-      tableGroup("Sidebar", "Its button puts it away and brings it back, and so does Ctrl+S. Hidden, it can be drawn in from the edge too."):
+      if not phoneNow: tableGroup("Sidebar", "Its button puts it away and brings it back, and so does Ctrl+S. Hidden, it can be drawn in from the edge too."):
         if pick("Put Away, It Is", prefs.away, ["Small Icons", "Hidden"], "panel-left"): prefsChanged()
         var side0 = ord(prefs.right)
         if pick("Its Side", side0, (if arabic: ["Right", "Left"] else: ["Left", "Right"]), "columns-2"):
           prefs.right = side0 == 1
           prefsChanged()
-      tableGroup("Buttons at Hand", "Pressed here, a button stands in the sidebar and on the page's bar. All of them are on the site's card."):
-        let cols = 8
-        let r0 = place(0, dp(124), fill = true)
+      tableGroup("Buttons at Hand", (if phoneNow: "Pressed here, a button stands over the tabs. All of them are on the site's card." else: "Pressed here, a button stands in the sidebar and on the page's bar. All of them are on the site's card.")):
+        let cols = if body0.w < dp(520): 4 else: 8
+        let r0 = place(0, (PageTools.len + cols - 1) div cols * dp(58) + dp(8), fill = true)
         let cw = (r0.w - dp(16)) div cols
         for i, (kind, name, glyph) in PageTools:
           let c = rtl(rect(r0.x + dp(8) + (i mod cols) * cw, r0.y + dp(4) + (i div cols) * dp(58), cw, dp(58)), r0)
@@ -546,7 +600,8 @@ proc settingsPanel*(r: Rect) =
             if on: prefs.tools.delete(prefs.tools.find(name)) else: prefs.tools.add name
             prefsChanged()
       tableGroup "":
-        told sw("Sites as on a Computer", prefs.computer, about = "For the tabs you open next. One tab: Desktop Site, on its site's card.")
+        if smallScreen: told sw("Sites as on a Computer", prefs.phoneComputer, about = "Off, they send a phone's pages. One tab: Desktop Site, on its site's card.")
+        else: told sw("Sites as on a Computer", prefs.computer, about = "For the tabs you open next. One tab: Desktop Site, on its site's card.")
       tableGroup "Text in Pages":
         inGroup(dp(50)):
           row([-1, 50]):
@@ -555,7 +610,11 @@ proc settingsPanel*(r: Rect) =
               prefs.textSize = (v + 2) div 5 * 5
               told(true)
             label($prefs.textSize & "%")
-      tableGroup("Page Bar", "Automatic: the bar shows when the sidebar is away."):
+      if phoneNow or smallScreen:
+        tableGroup "On a Phone":
+          if sw("The Bar Goes Down as You Read", prefs.footHides, about = "Drawn back a little, the page brings it up again."): prefsChanged()
+          if sw("Turn the Screen for a Video", prefs.turns, about = "One that fills the screen, wider than it is high."): prefsChanged()
+      if not phoneNow: tableGroup("Page Bar", "Automatic: the bar shows when the sidebar is away."):
         if pick("Bar Over the Page", prefs.bar, ["Automatic", "Always", "Never"], "panel-left"): prefsChanged()
       tableGroup "Search":
         inGroup(dp(54)):
@@ -603,7 +662,7 @@ proc settingsPanel*(r: Rect) =
         if pick("Draw With", prefs.draw, ["Automatic", "OpenGL"], "monitor"):
           prefsChanged()
           tell2("Works the next time Qaws opens")
-        told sw("Fastest Screen Rate", prefs.smooth, about = "Asks the tablet for its smoothest picture while Qaws is open. Off saves some battery.")
+        told sw("Fastest Screen Rate", prefs.smooth, about = "Asks the device for its smoothest picture while Qaws is open. Off saves some battery.")
         told sw("Taps at Once", prefs.taps, about = "No wait for a second tap. Two fingers zoom; two taps do not.")
         told pick("Screen Readers", prefs.helpers, ["Automatic", "Always", "Never"], "volume-2")
         told sw("Direct Touch", prefs.touch, about = "Fingers go straight to the page. Turn it off if scrolling misbehaves.")
@@ -706,7 +765,7 @@ proc settingsPanel*(r: Rect) =
         if tableRow(tr("New Space"), accessory = taChevron).clicked: act(acNewSpace)
     else:
       heading("Qaws " & Version, level = 2)
-      paragraph("A browser for tablets, in the manner of Arc: spaces, a sidebar, splits. Its pages are drawn by Firefox's engine.", color = pal.soft)
+      paragraph("A browser for tablets, phones and folding ones, in the manner of Arc: spaces, a sidebar, splits. Its pages are drawn by Firefox's engine.", color = pal.soft)
       tableGroup "":
         if tableRow(tr("Engine"), detail = "GeckoView " & engineVersion).clicked: discard
         if tableRow(tr("Developed by"), detail = "Sultan Al Isaiee  @foxoman").clicked: newTab("https://www.foxoman.net")
@@ -830,7 +889,7 @@ proc readerPanel*(r: Rect) =
 # ---- a space's name, icon and color ---------------------------------------------------------------------
 
 proc cardAt(w, h: int; key: string): Rect =
-  let r = rect((ui.w - w) div 2, max(ui.safe.top + dp(10), (ui.h - h) div 2), w, h)
+  let r = clearOfFold(rect((ui.w - w) div 2, max(ui.safe.top + dp(10), (ui.h - h) div 2), w, h))
   notePlaced(r)
   floating(r, 24)
   r

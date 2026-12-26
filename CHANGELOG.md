@@ -1,5 +1,51 @@
 # Changelog
 
+## 1.2.0
+
+A phone
+
+- The page fills the screen. One bar at the thumb: tabs, back, the address, a new tab, the page's card.
+  It goes down as you read and comes back, and what a page fixes to its own foot goes with it.
+- Draw the address sideways for the tab beside this one, up for all of them; hold it to copy, share or
+  paste and go. The tabs are a sheet, as high as there are tabs, drawn down again.
+- The command bar stands on the keyboard, the likeliest answer nearest to the field.
+- Settings, the library, notes, drawing, a peek, questions and cards fit a phone, held upright or on its side.
+- Sites send a phone's pages (Settings can ask for a computer's). A film that fills the screen turns it.
+
+A phone that folds
+
+- Shut and opened it goes from one to the other as it is: no page loads again, the note stays open.
+  Where the two screens are not equally fine, Qaws and its pages take the size of the one in use.
+- Half open as a book: the page in one half, the sidebar or the notes in the other. A split parts at the hinge.
+- Standing on the table: the page above, the bar and the tabs below; for a film its buttons, large.
+- Cards and questions keep off the hinge.
+
+A small tablet, or one held upright, has the strip of small icons beside the page.
+
+Less memory
+
+- On the test device from 368 to 288 MB with one page, from 442 to 366 with four tabs, from 415 to 338 away from the
+  screen; where memory is short from 367 to 264, 410 to 311 and 380 to 303.
+- The engine's crash reporter, a process of its own, is gone: Qaws sends no reports. The add-ons' process starts
+  only when there is an add-on. The graphics card's work is in the app's own process (Speed set to Fastest
+  keeps it apart, and so does Qaws by itself if a graphics driver ever stops it).
+- The list of ad sites is no longer read, sent and held at each start: the engine keeps its rules.
+- Away from the screen Qaws holds the last two tabs beside the one shown, the others sleep.
+
+Sooner
+
+- The engine starts with the app's process, before its window: the first page is asked for about a fifth sooner
+  on the test device.
+- The command bar's keyboard no longer makes the page lay itself out again.
+- Fewer processes on the way from a finger to the page.
+
+Mended
+
+- The status bar stayed over a film that fills the screen.
+- A gray veil lay over the page once a key was pressed on a real keyboard.
+- Qaws could stop as it was closed, and say so the next time it opened.
+- "Kept out of this page" counts what the engine's own tracking protection stops too.
+
 ## 1.1.1
 
 Built on Retro Nim UI 0.99.51, which mends six things Qaws had to work round.

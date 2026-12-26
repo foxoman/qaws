@@ -8,6 +8,7 @@ import android.media.MediaDrm;
 import android.os.Build;
 import android.view.Display;
 import android.view.Surface;
+import android.view.View;
 import android.view.WindowManager;
 import java.util.UUID;
 import org.json.JSONArray;
@@ -52,6 +53,42 @@ final class QawsScreen {
   @SuppressWarnings("deprecation")
   static Display display(Activity a) {
     return Build.VERSION.SDK_INT >= 30 ? a.getDisplay() : a.getWindowManager().getDefaultDisplay();
+  }
+
+  /** A phone's screen, or a folding phone's shut: its shorter side under 600 of Android's points. */
+  static boolean small(Activity a) {
+    try {
+      android.util.DisplayMetrics m = new android.util.DisplayMetrics();
+      display(a).getRealMetrics(m);
+      return Math.min(m.widthPixels, m.heightPixels) / m.density < 600;
+    } catch (Throwable x) { return false; }
+  }
+
+  /** The screen turned for a video that fills it -- "wide" or "tall" --, or left as the person holds it. */
+  static void turn(Activity a, String how) {
+    int o = how.equals("wide") ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+          : how.equals("tall") ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+          : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+    if (a.getRequestedOrientation() != o) a.setRequestedOrientation(o);
+  }
+
+  /** The system's bars away -- a film, the full screen --: drawn in from the edge they show for a moment. */
+  @SuppressWarnings("deprecation")
+  static void bars(Activity a, boolean away) {
+    View d = a.getWindow().getDecorView();
+    if (Build.VERSION.SDK_INT >= 30) {
+      android.view.WindowInsetsController c = d.getWindowInsetsController();
+      if (c == null) return;
+      int all = android.view.WindowInsets.Type.systemBars();
+      if (away) {
+        c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        c.hide(all);
+      } else c.show(all);
+      return;
+    }
+    int bits = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+    int f = d.getSystemUiVisibility();
+    d.setSystemUiVisibility(away ? (f | bits) : (f & ~bits));
   }
 
   /** The wallpaper's colors, the main one first: {"from", "colors": [rrggbb...]}. The system gives

@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How fine, how near</title>
+<style>body{font:16px/1.5 sans-serif;margin:0;padding:60px 16px;background:#f7f2e8}pre{white-space:pre-wrap;overflow-wrap:anywhere}#a,#b{position:fixed;left:0;right:0;padding:10px 16px;background:#7a4d1f;color:#fff}#a{top:0}#b{bottom:0}</style></head>
+<body><div id="a"></div><pre id="log"></pre><div style="height:2400px"></div><div id="b">Fixed to the foot</div>
+<script>
+let was = "";
+setInterval(() => {
+  const s = "ratio " + devicePixelRatio.toFixed(2) + ", scale " + visualViewport.scale.toFixed(3) + ", inner " + innerWidth + "x" + innerHeight + ", seen " + Math.round(visualViewport.width) + "x" + Math.round(visualViewport.height);
+  if (s !== was) { was = s; a.textContent = s; log.textContent += s + "\n"; }
+}, 250);
+</script></body></html>

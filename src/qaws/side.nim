@@ -349,7 +349,7 @@ proc favorites(area: Rect): int =
     icon("star", r.x + r.w div 2, r.y + r.h div 2, dp(18), pal.soft)
     addSpot(r, scFavorites, 0, 0)
     return r.h
-  var cols = clamp((area.w + gap) div (dp(48) + gap), 1, 4)
+  var cols = clamp((area.w + gap) div (dp(48) + gap), 1, if area.w > dp(430): 8 else: 4)
   let rows = (l.len + cols - 1) div cols
   while cols > 1 and (l.len + cols - 2) div (cols - 1) <= rows: dec cols
   let w = (area.w - (cols - 1) * gap) div cols
@@ -502,7 +502,7 @@ proc findDrop() =
     var f = false
     withRow(m, drag.id, r): f = r.folder
     f
-  if pageDrop.w > 0 and mouseIn(pageDrop) and not folder:
+  if pageDrop.w > 0 and mouseIn(pageDrop) and not (sheetAt.w > 0 and over(sheetAt)) and not folder:
     if activeId() == 0 or drag.id in panes(): dropSide = 0
     else:
       let fx = float(ui.mx - pageDrop.x) / float(pageDrop.w)
@@ -573,8 +573,23 @@ proc drawDrag*() =
   if not ui.mouseDown: endDrag()
   wakeIn(16)
 
-proc drawSide*(r: Rect; float0 = false) =
-  ## The sidebar in `r`.
+proc sideWants*(w: int): int =
+  ## How high the sidebar would be, `w` wide, with everything in it to be seen.
+  let sp = m.cur
+  var favs, n = 0
+  for f in m.favs:
+    if f.profile == sp.profile: inc favs
+  if favs > 0: result += (favs + 3) div 4 * dp(56) + dp(6)
+  for i in 0 ..< sp.pinned.len:
+    if not hidden(sp.pinned, i) and not sp.folded: inc n
+  if sp.pinned.len == 0: result += dp(4)
+  n += sp.today.len + 1
+  result += dp(42) + (if prefs.tools.len > 0: dp(38) else: 0) + dp(34 + 26 + 4) + max(n, 1) * (rowH() + dp(2)) + dp(74) + dp(46)
+  let p = playing()
+  if p != 0 and not (p in panes() and onTop == pnNone): result += dp(64)
+
+proc drawSide*(r: Rect; float0 = false; bare = false) =
+  ## The sidebar in `r`. `bare`: without the page's buttons and its address, which stand over it already.
   let pad = dp(10)
   let x = r.x + pad
   let w = r.w - 2 * pad
@@ -584,19 +599,25 @@ proc drawSide*(r: Rect; float0 = false) =
   # its own row: put away, and the page's back, forward, reload
   let b = dp(36)
   let top = rect(x, y, w, b)
-  if iconButton("side", (if prefs.right != arabic: "panel-right" else: "panel-left"), (if float0 and not narrowNow: "Keep the Sidebar" else: "Put the Sidebar Away"), mir(rect(x, y, b, b), top), ink = pal.soft).clicked: act(acSide)
-  if iconButton("sidenotes", "notebook-pen", "Notes", mir(rect(x + b + dp(2), y, b, b), top), ink = if noteHere() > 0: pal.accent else: pal.soft, on = noteSide or onTop == pnNote).clicked: act(acNotes)
-  let can = l != nil and onTop == pnNone
-  if iconButton("reload", if can and l.loading: "x" else: "rotate-cw", if can and l.loading: "Stop" else: "Reload",
-                mir(rect(x + w - b, y, b, b), top), ink = pal.soft, enabled = a > 0).clicked:
-    if l != nil and l.loading: tell(a, "halt") else: act(acReload)
-  let fw = iconButton("fwd", if arabic: "arrow-left" else: "arrow-right", "Forward", mir(rect(x + w - 2 * b, y, b, b), top), ink = pal.soft, enabled = can and l.canForward)
-  if fw.clicked: act(acForward)
-  let bk = iconButton("back", if arabic: "arrow-right" else: "arrow-left", "Back", mir(rect(x + w - 3 * b, y, b, b), top), ink = pal.soft, enabled = (can and l.canBack) or onTop != pnNone)
-  if bk.clicked: act(acBack)
-  y += b + dp(6)
-  addressPill(rect(x, y, w, dp(42)))
-  y += dp(42) + dp(10)
+  if not bare:
+    if phoneNow:
+      if iconButton("side", if float0: "chevron-down" else: "layout-grid", if float0: "Close" else: "Every Space at Once", mir(rect(x, y, b, b), top), ink = pal.soft).clicked:
+        if float0: sideFloat = false else: act(acSpaces)
+    elif iconButton("side", (if prefs.right != arabic: "panel-right" else: "panel-left"), (if float0 and not narrowNow: "Keep the Sidebar" else: "Put the Sidebar Away"), mir(rect(x, y, b, b), top), ink = pal.soft).clicked: act(acSide)
+    if iconButton("sidenotes", "notebook-pen", "Notes", mir(rect(x + b + dp(2), y, b, b), top), ink = if noteHere() > 0: pal.accent else: pal.soft, on = noteSide or onTop == pnNote).clicked: act(acNotes)
+    let can = l != nil and onTop == pnNone
+    if iconButton("reload", if can and l.loading: "x" else: "rotate-cw", if can and l.loading: "Stop" else: "Reload",
+                  mir(rect(x + w - b, y, b, b), top), ink = pal.soft, enabled = a > 0).clicked:
+      if l != nil and l.loading: tell(a, "halt") else: act(acReload)
+    let fw = iconButton("fwd", if arabic: "arrow-left" else: "arrow-right", "Forward", mir(rect(x + w - 2 * b, y, b, b), top), ink = pal.soft, enabled = can and l.canForward)
+    if fw.clicked: act(acForward)
+    let bk = iconButton("back", if arabic: "arrow-right" else: "arrow-left", "Back", mir(rect(x + w - 3 * b, y, b, b), top), ink = pal.soft, enabled = (can and l.canBack) or onTop != pnNone)
+    if bk.clicked: act(acBack)
+    y += b + dp(6)
+  # (a phone has it on its bar)
+  if not phoneNow and not bare:
+    addressPill(rect(x, y, w, dp(42)))
+    y += dp(42) + dp(10)
   # the page's buttons the person keeps at hand
   if prefs.tools.len > 0:
     let tr0 = rect(x, y - dp(4), w, dp(36))
@@ -739,6 +760,9 @@ proc swipePart*(): (float, int) =
   let dir = 1
   (clamp(float(abs(swipeDx)) / float(max(1, dp(prefs.sideW))), 0, 1), m.at + (if swipeDx * dir < 0: 1 else: -1))
 
+proc keysFor(k: string): string = (if phoneNow: "" else: k)
+  ## (a phone's menu says no shortcuts: there is no keyboard to press them on)
+
 proc sideMenus*() =
   ## The menus of rows, spaces and "New".
   popupMenu "qaws:row":
@@ -835,8 +859,8 @@ proc sideMenus*() =
     if menuItem("Every Space at Once"): act(acSpaces)
     if menuItem("New Space"): act(acNewSpace)
   popupMenu "qaws:make":
-    if menuItem("New Tab", "Ctrl+T"): act(acNewTab)
-    if menuItem("New Private Tab", "Ctrl+Shift+N"): act(acPrivate)
+    if menuItem("New Tab", keysFor("Ctrl+T")): act(acNewTab)
+    if menuItem("New Private Tab", keysFor("Ctrl+Shift+N")): act(acPrivate)
     menuSeparator()
     if menuItem("New Space"): act(acNewSpace)
     if menuItem("New Folder"): startRename(m.addFolder(m.at, tr("New Folder")))
@@ -845,4 +869,4 @@ proc sideMenus*() =
     if menuItem("New Easel"): act(acEasel)
     menuSeparator()
     if menuItem("Add-ons"): act(acAddons)
-    if menuItem("Settings", "Ctrl+,"): act(acSettings)
+    if menuItem("Settings", keysFor("Ctrl+,")): act(acSettings)

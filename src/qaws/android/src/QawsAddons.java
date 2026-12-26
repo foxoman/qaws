@@ -101,7 +101,7 @@ final class QawsAddons {
   }
 
   static String iconFile(String id) {
-    return new File(Qaws.act.getCacheDir(), "addon-" + Integer.toHexString(id.hashCode()) + ".png").getAbsolutePath();
+    return new File(Qaws.app.getCacheDir(), "addon-" + Integer.toHexString(id.hashCode()) + ".png").getAbsolutePath();
   }
 
   static void picture(Image i, final String path, final String id) {
@@ -143,7 +143,7 @@ final class QawsAddons {
         "back", x.badgeBackgroundColor == null ? 0 : x.badgeBackgroundColor, "ink", x.badgeTextColor == null ? 0 : x.badgeTextColor,
         "on", x.enabled == null || x.enabled));
     if (x.icon != null) {
-      String path = new File(Qaws.act.getCacheDir(), "button-" + Integer.toHexString(e.id.hashCode()) + ".png").getAbsolutePath();
+      String path = new File(Qaws.app.getCacheDir(), "button-" + Integer.toHexString(e.id.hashCode()) + ".png").getAbsolutePath();
       final String id = e.id;
       x.icon.getBitmap(96).accept(b -> { QawsFiles.png(b, path); Qaws.post("buttonicon", Qaws.j("id", id, "path", path)); }, z -> { });
     }

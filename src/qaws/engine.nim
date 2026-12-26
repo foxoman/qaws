@@ -47,6 +47,9 @@ type
     padOn: bool
     padAt: Rect
     active: bool
+    wide*: int               ## its video that fills the screen is wider than high (1), higher (-1), or is none
+    footHid*: bool           ## the phone's bar went down as this page was read on
+    foot: (int, int)         ## (its height and how much of it is down, as the engine was told)
   Say* = proc (event: string; j: JsonNode)
 
 var
@@ -282,6 +285,8 @@ proc sleepTab*(id: int) =
   l.blankAt = 0
   l.loading = false
   l.active = false
+  l.foot = (0, 0)
+  l.footHid = false
   l.media = Media()
 
 proc stateOf*(id: int): string =
@@ -328,6 +333,16 @@ proc drawPage*(id: int; r: Rect; clear: bool) =
       cmd("pad", l.key, (if on: "1" else: "0"), $x, $r.y, $r.w, $r.h)
   else:
     drawFake(l.key, r)
+
+proc setFoot*(id, high, down: int) =
+  ## The phone's bar over tab `id`'s foot: how high it is, how much of it is down now (0, 0: none there).
+  ## The page keeps its size; what it fixes to its own foot stands on the bar and goes with it.
+  let l = live(id)
+  if l == nil or not l.started or l.asleep: return
+  if l.foot == (high, down): return
+  l.foot = (high, down)
+  let k = max(1, pxScale)
+  cmd("foot", l.key, $(high * k), $(down * k))
 
 proc padsOff*() =
   ## (a page no longer on the screen: its touch panel away with it)
@@ -381,6 +396,7 @@ proc handle(event: string; j: JsonNode) =
       l.offered = false
       l.langNow = ""
       l.findOf = 0
+      l.footHid = false
   of "progress":
     if l != nil: l.progress = clamp(j{"p"}.getInt, 5, 100)
   of "stop":
@@ -399,6 +415,8 @@ proc handle(event: string; j: JsonNode) =
       l.issuer = j{"by"}.getStr
   of "full":
     if l != nil: l.full = j{"on"}.getBool
+  of "video":
+    if l != nil: l.wide = if not j{"full"}.getBool or j{"w"}.getInt <= 0: 0 elif j{"w"}.getInt >= j{"h"}.getInt: 1 else: -1
   of "gone":
     if l != nil:
       l.gone = true

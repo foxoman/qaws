@@ -3,7 +3,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
-import std/[json, tables, strutils, times, sets, hashes, math, os, uri]
+import std/[json, tables, strutils, times, sets, hashes, math, os, uri, algorithm]
 import retroui, retroui/[jobs, system, device, allow, mediasession, memwatch, notify]
 import model, omni, engine, state, look
 
@@ -69,6 +69,14 @@ var
   textFor*: int
   sideFloat*: bool                 ## the sidebar over the page, while it is away
   narrowNow*: bool                 ## no room for the sidebar beside the page
+  phoneNow*: bool                  ## a phone's window: one page as wide as it, a bar at the thumb
+  bookNow*: bool                   ## a folding phone held as a book: a half for the page, a half beside it
+  deskNow*: bool                   ## ... half open on a table: the page above, what is pressed below
+  railNow*: bool                   ## the sidebar's icons stand beside the page
+  sheetAt*: Rect                   ## where the sidebar lies over the page now
+  pageFoot*: int                   ## how much of the page's foot the phone's bar covers now
+  onShape*: proc (dpi: int) {.nimcall.}   ## the screen is another one, or set larger or smaller
+  noteCame: bool                   ## (the notes were beside the page, until there was no room)
   siteCard*: bool                  ## the site's own card (its lock, its settings)
 
 proc odd(): int =
@@ -172,13 +180,13 @@ proc settle*() =
 proc newTab*(url: string; space = -1; front = true; under = 0): int {.discardable.} =
   let s = if space >= 0: space else: m.at
   result = m.addTab(url, space = s, front = front, under = under)
-  withRow(m, result, r): r.desktop = prefs.computer
+  withRow(m, result, r): r.desktop = computerNow()
   if under > 0: openers[result] = under
   if front: show(result)
   else:
     # (behind: opened all the same, so it is there when it is wanted)
     let sp = m.spaces[s]
-    openTab(result, url, profile = sp.profile, private = sp.private, desktop = prefs.computer, shield = hostOf(url) notin prefs.spared)
+    openTab(result, url, profile = sp.profile, private = sp.private, desktop = computerNow(), shield = hostOf(url) notin prefs.spared)
     setActive(result, false)
   changed()
 
@@ -325,7 +333,7 @@ proc openPeek*(url: string; from0 = 0; quick = false) =
   closePeek()
   let id = odd()
   let s = m.cur
-  openTab(id, url, profile = s.profile, private = s.private, desktop = prefs.computer, shield = hostOf(url) notin prefs.spared)
+  openTab(id, url, profile = s.profile, private = s.private, desktop = computerNow(), shield = hostOf(url) notin prefs.spared)
   peeked = Peek(open: true, id: id, url: url, from0: from0, quick: quick, at: ui.now)
   ui.redraw = true
 
@@ -345,7 +353,7 @@ proc keepPeek*(space = -1; split = false) =
     lives[id] = l
     keyIds[l.key] = id
   else: closeTab(p.id)
-  withRow(m, id, r): (r.icon = p.icon; r.desktop = prefs.computer)
+  withRow(m, id, r): (r.icon = p.icon; r.desktop = computerNow())
   peeked = Peek()
   if split and p.from0 > 0: askSplit(p.from0, id)
   else: show(id)
@@ -636,12 +644,26 @@ proc openNotes*(id = 0) =
   if noteId > 0 and noteId != id and beforeKeep != nil: beforeKeep()
   noteId = id
   sideFloat = false
-  if narrowNow or activeId() == 0 or onTop == pnNote:
+  if (narrowNow and not bookNow) or activeId() == 0 or onTop == pnNote:
     onTop = pnNote
     noteSide = false
   else:
     onTop = pnNone
     noteSide = true
+
+proc notesFit*(room: bool) =
+  ## The window made smaller -- a folding phone shut --, the notes beside the page take its place; made
+  ## larger again, they go back beside it. The note stays the one it was, and what is written in it.
+  if not room and noteSide:
+    noteSide = false
+    noteCame = true
+    onTop = pnNote
+  elif room and noteCame:
+    noteCame = false
+    if onTop == pnNote and activeId() > 0:
+      onTop = pnNone
+      noteSide = true
+  elif onTop != pnNote: noteCame = false
 
 proc startNote*(i = -1) =
   ## The model's note `i`, or a new one, open to be written in.
@@ -693,6 +715,21 @@ proc freeMemory*(but: HashSet[int]): int {.discardable.} =
     keepState(id)
     sleepTab(id)
     inc result
+
+proc restTabs*() =
+  ## The app going away: of the tabs out of sight only the last ones looked at stay awake -- none where
+  ## memory is short, two else, all of them set to Fastest. With less to hold, Android is slower to end the
+  ## whole app, and one comes back to it as it was.
+  if prefs.power == 2: return
+  let stay = if prefs.power == 0 or deviceMemory() in 1'i64 .. 5_000_000_000'i64: 0 else: 2
+  let shown = panes()
+  var awake: seq[(int, int)]
+  for id, l in lives:
+    if id > 0 and l.started and not l.asleep and id notin shown and not l.media.playing: awake.add (-l.shownAt, id)
+  awake.sort()
+  for i in stay ..< awake.len:
+    keepState(awake[i][1])
+    sleepTab(awake[i][1])
 
 # ---- the actions, by name ---------------------------------------------------------------------------
 
@@ -776,6 +813,7 @@ proc act*(k: ActKind) =
     elif l != nil and l.canBack: tell(a, "back")
   of acForward: tell(a, "forward")
   of acSide:
+    siteCard = false
     if narrowNow: sideFloat = not sideFloat
     else:
       # (beside the page, or away: one press each way)
@@ -798,7 +836,7 @@ proc act*(k: ActKind) =
   of acDesktop:
     if a > 0:
       setDesktop(a, not isDesktop(a))
-      tell2(if isDesktop(a): "This site sees a computer" else: "This site sees a tablet")
+      tell2(if isDesktop(a): "This site sees a computer" elif smallScreen: "This site sees a phone" else: "This site sees a tablet")
   of acTranslate:
     siteCard = true
     if langs.len == 0: ask("langs")
@@ -845,8 +883,7 @@ proc act*(k: ActKind) =
     tellEngine(isDark())
     prefsChanged()
   of acFull:
-    fullWindow = not fullWindow
-    fullScreenWindow(fullWindow)
+    fullWindow = not fullWindow                  # (the frame puts the system's bars away for it)
   of acZoomIn: zoomBy(10)
   of acZoomOut: zoomBy(-10)
   of acZoomReset: zoomBy(0, 100)
@@ -1021,12 +1058,19 @@ proc said(event: string; j: JsonNode) =
           m.styles[i].hidden.add s
           tryStyle()
     else: discard
+  of "shape":
+    if onShape != nil: onShape(j{"dpi"}.getInt)
+  of "foot":
+    let l = live(id)
+    if l != nil and l.footHid == j{"on"}.getBool:
+      l.footHid = not l.footHid
+      ui.redraw = true
   of "window":
     # (a page's new window: its own session, a tab beside the one that asked)
     let key = j{"key"}.getStr
     let u = j{"url"}.getStr
     let sp = if id > 0: m.find(id).space else: m.at
-    var desk = prefs.computer
+    var desk = computerNow()
     withRow(m, id, r): desk = r.desktop
     if id == peeked.id and peeked.open:
       # (out of a peek: a tab)
@@ -1081,8 +1125,6 @@ proc said(event: string; j: JsonNode) =
         asks.delete(i)
         break
   of "key": discard doKey(j{"name"}.getStr)
-  of "full":
-    if pip.id != id or id == 0: fullScreenWindow(j{"on"}.getBool or fullWindow)
   of "start":
     if pip.id == id and id != 0:                       # (a new page: its video went with the old)
       layOver(id, false)
@@ -1147,6 +1189,11 @@ proc said(event: string; j: JsonNode) =
         if a.id == k and a.on: here = true
       if not here: gone.add k
     for k in gone: buttons.del k
+    # (add-ons run in a process of their own, which is there only for them: settled as the engine starts)
+    if prefs.addonsIn != (addons.len > 0):
+      prefs.addonsIn = addons.len > 0
+      prefsChanged()
+      tellEngine(isDark())
   of "addon":
     case j{"did"}.getStr
     of "in": 
@@ -1199,7 +1246,8 @@ proc said(event: string; j: JsonNode) =
     if n > 0: discard notify(j{"title"}.getStr, j{"text"}.getStr & "\n" & hostOf(j{"from"}.getStr), tag = "web:" & $n)
   of "cleared": tell2("Cleared")
   of "back":
-    if j{"t"}.getStr == "badstyle": troubles.add "style " & j{"site"}.getStr & ": " & j{"why"}.getStr
+    if j{"t"}.getStr == "hosts": sendHosts()
+    elif j{"t"}.getStr == "badstyle": troubles.add "style " & j{"site"}.getStr & ": " & j{"why"}.getStr
   of "trouble":
     troubles.add j{"where"}.getStr & ": " & j{"what"}.getStr
     if troubles.len > 60: troubles.delete(0)

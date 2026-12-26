@@ -23,7 +23,7 @@ final class QawsMedia {
       @Override public void onMetadata(GeckoSession g, MediaSession m, MediaSession.Metadata d) {
         Qaws.post("media", Qaws.j("k", t.key, "title", s(d.title), "artist", s(d.artist), "album", s(d.album)));
         if (d.artwork != null) {
-          final String path = new File(Qaws.act.getCacheDir(), "art-" + t.key + "-" + System.currentTimeMillis() + ".png").getAbsolutePath();
+          final String path = new File(Qaws.app.getCacheDir(), "art-" + t.key + "-" + System.currentTimeMillis() + ".png").getAbsolutePath();
           d.artwork.getBitmap(320).accept(b -> { QawsFiles.png(b, path); Qaws.post("media", Qaws.j("k", t.key, "art", path)); }, x -> { });
         }
       }
@@ -45,7 +45,7 @@ final class QawsMedia {
 
   static void command(Qaws.Tab t, String what, String arg) {
     MediaSession m = t.media;
-    if (m == null) return;
+    if (m == null) { Qaws.tell(t, Qaws.j("t", "film", "do", what, "to", arg)); return; }
     if (what.equals("play")) m.play();
     else if (what.equals("pause")) m.pause();
     else if (what.equals("stop")) m.stop();

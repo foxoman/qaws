@@ -46,6 +46,7 @@ public final class Qaws {
   static final Handler ui = new Handler(Looper.getMainLooper());
   static final HashMap<String, Tab> tabs = new HashMap<String, Tab>();
   static Activity act;
+  static Context app;                              // (the app's, there before its window is)
   static GeckoRuntime runtime;
   static WebExtension own;
   static WebExtension.Port back;                  // (its background page)
@@ -107,7 +108,8 @@ public final class Qaws {
     try {
       JSONObject prefs = config.optJSONObject("prefs");
       if (prefs == null || prefs.length() == 0) return null;
-      StringBuilder b = new StringBuilder("prefs:\n");
+      // (its crash reporter off: Qaws sends Mozilla nothing, and it would be a process of its own -- manifest.txt)
+      StringBuilder b = new StringBuilder("env:\n  MOZ_CRASHREPORTER_DISABLE: \"1\"\nprefs:\n");
       Iterator<String> it = prefs.keys();
       while (it.hasNext()) {
         String k = it.next();
@@ -141,17 +143,93 @@ public final class Qaws {
     return m == 0 ? GeckoRuntimeSettings.ALLOW_ALL : m == 1 ? GeckoRuntimeSettings.HTTPS_ONLY_PRIVATE : GeckoRuntimeSettings.HTTPS_ONLY;
   }
 
+  static boolean met;                              // (the app's window has come for the engine)
+  static String begunWith = "";                    // (the settings it was made with, as text)
+
+  /** What the engine was told last, kept: the next start has it before the app's own part is there. */
+  static File keptConfig(Context c) { return new File(c.getFilesDir(), "engine.json"); }
+
+  static String read(File f) {
+    try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+      byte[] b = new byte[(int) f.length()];
+      int n = 0, k;
+      while (n < b.length && (k = in.read(b, n, b.length - n)) > 0) n += k;
+      return new String(b, 0, n, "UTF-8");
+    } catch (Throwable x) { return ""; }
+  }
+
+  static void keep(final Context c, final String text) {
+    if (text.equals(begunWith) || text.length() == 0) return;
+    begunWith = text;
+    new Thread(new Runnable() { public void run() {
+      try {
+        File f = keptConfig(c), t = new File(f.getPath() + ".new");
+        FileOutputStream o = new FileOutputStream(t);
+        o.write(text.getBytes("UTF-8"));
+        o.close();
+        t.renameTo(f);
+      } catch (Throwable x) { trouble("settings kept", x); }
+    }}).start();
+  }
+
+  /** The engine begun as the app's process is (QawsStart), with what it was told the last time: its own
+   *  threads load it while the app's window is made -- not after it. */
+  static void early(Context c) {
+    File mark = new File(c.getFilesDir(), "early");
+    // (the last time it did not come to its end: this once in the old order)
+    if (mark.exists()) { mark.delete(); return; }
+    String text = read(keptConfig(c));
+    if (text.length() == 0) return;
+    try {
+      config = new JSONObject(text);
+      mark.createNewFile();
+      begunWith = text;
+      make(c);
+    } catch (Throwable x) { trouble("early start", x); }
+  }
+
+  /** The app's window is there: the engine made, if it is not yet; then all that needs the window. */
   static void start(Activity a) {
-    if (runtime != null) return;
+    if (met) return;
+    met = true;
     act = a;
     // (the keyboard is asked for by a box, never by the system: a page has the keys, and Android on a large
     // screen opened the keyboard for it each time one came back to Qaws)
     a.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         | android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED);
+    String now = config.toString();
+    boolean had = runtime != null;
+    if (!had) make(a.getApplicationContext());
+    else if (!now.equals(begunWith)) apply();
+    keep(a.getApplicationContext(), now);
+    ui.postDelayed(new Runnable() { public void run() { new File(act.getFilesDir(), "early").delete(); } }, had ? 4000 : 0);
+    QawsScreen.smooth(a, cfg("smooth", true));
+    // (a phone shut or unfolded, a screen set larger: its size and how fine it is, told when Android has them)
+    app.registerComponentCallbacks(new android.content.ComponentCallbacks() {
+      final int first = act.getResources().getConfiguration().densityDpi;
+      int dpi = first;
+      @Override public void onConfigurationChanged(android.content.res.Configuration c) {
+        // (as it is handed over: the window's own resources may still be the old ones)
+        if (c.densityDpi == dpi || c.densityDpi <= 0) return;
+        dpi = c.densityDpi;
+        post("shape", j("dpi", dpi));
+        // (the pages with it, where they are: the engine asks how fine the screen is once for a page)
+        GeckoPreferenceController.setGeckoPref("layout.css.devPixelsPerPx", dpi == first ? "-1.0" : String.valueOf(dpi / 160f),
+            GeckoPreferenceController.PREF_BRANCH_DEFAULT).accept(v -> { }, x -> trouble("screen", x));
+      }
+      @Override public void onLowMemory() { }
+    });
+    post("ready", j("version", org.mozilla.geckoview.BuildConfig.MOZILLA_VERSION));
+  }
+
+  static void make(Context a) {
+    app = a;
+    QawsHelp.set(a);
     GeckoRuntimeSettings.Builder b = new GeckoRuntimeSettings.Builder()
         .aboutConfigEnabled(true)
         .extensionsWebAPIEnabled(true)            // (addons.mozilla.org's own Install button works)
-        .extensionsProcessEnabled(true)
+        // (a process for the add-ons, some 45 MB, once there is one: Qaws's own small part needs none)
+        .extensionsProcessEnabled(cfg("addons", true))
         .javaScriptEnabled(cfg("js", true))
         .webFontsEnabled(cfg("webfonts", true))
         .remoteDebuggingEnabled(cfg("debug", false))
@@ -192,8 +270,8 @@ public final class Qaws {
     GeckoRuntimeSettings settings = b.build();
     settings.setWebContentIsolationStrategy(cfg("isolate", false) ? GeckoRuntimeSettings.STRATEGY_ISOLATE_EVERYTHING
                                                                   : GeckoRuntimeSettings.STRATEGY_ISOLATE_HIGH_VALUE);
-    runtime = GeckoRuntime.create(a.getApplicationContext(), settings);
-    runtime.setAutocompleteStorageDelegate(QawsLogins.delegate(a.getApplicationContext()));
+    runtime = GeckoRuntime.create(a, settings);
+    runtime.setAutocompleteStorageDelegate(QawsLogins.delegate(a));
     runtime.setWebNotificationDelegate(new WebNotificationDelegate() {
       @Override public void onShowNotification(final WebNotification n) {
         int id = ask(new Asked() { public void answer(JSONObject x) {
@@ -228,8 +306,6 @@ public final class Qaws {
       for (Tab t : tabs.values()) attach(t);
     }, err -> trouble("own extension", err));
     runtime.warmUp();
-    QawsScreen.smooth(a, cfg("smooth", true));
-    post("ready", j("version", org.mozilla.geckoview.BuildConfig.MOZILLA_VERSION));
   }
 
   static void tellBack(String text) {
@@ -457,6 +533,9 @@ public final class Qaws {
   }
 
   static void delegates(final Tab t, final GeckoSession s) {
+    s.setScrollDelegate(new GeckoSession.ScrollDelegate() {
+      @Override public void onScrollChanged(GeckoSession g, int x, int y) { if (t.page != null) t.page.scrolled(y); }
+    });
     s.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
       @Override public void onLocationChange(GeckoSession g, String url,
           List<GeckoSession.PermissionDelegate.ContentPermission> perms, Boolean gesture) {
@@ -614,7 +693,7 @@ public final class Qaws {
     }
     // (kept in the engine's own profile: told again only when one of them, or the engine, has changed)
     final String mark = p.toString() + org.mozilla.geckoview.BuildConfig.MOZ_APP_BUILDID;
-    final android.content.SharedPreferences kept = act.getSharedPreferences("qaws", 0);
+    final android.content.SharedPreferences kept = app.getSharedPreferences("qaws", 0);
     if (mark.equals(kept.getString("prefs", ""))) return;
     if (l.size() > 0) GeckoPreferenceController.setGeckoPrefs(l).accept(r -> kept.edit().putString("prefs", mark).apply(), x -> trouble("speed settings", x));
   }
@@ -641,6 +720,11 @@ public final class Qaws {
       return "1";
     }
     if (what.equals("wallpaper")) return QawsScreen.wallpaper(a);
+    if (what.equals("small")) {
+      // (asked as the window's size changes -- a phone unfolded has another screen, with rates of its own)
+      ui.post(new Runnable() { public void run() { if (met) QawsScreen.smooth(a, cfg("smooth", true)); }});
+      return QawsScreen.small(a) ? "1" : "";
+    }
     if (what.equals("device")) return QawsScreen.facts(a);
     if (what.equals("isdefault")) return QawsFiles.isDefault(a) ? "1" : "0";
     if (what.equals("config") || what.equals("start")) {
@@ -665,7 +749,9 @@ public final class Qaws {
     if (act != a) act = a;
     switch (what) {
       case "start": start(a); return;
-      case "config": apply(); QawsScreen.smooth(a, cfg("smooth", true)); return;
+      case "config": apply(); keep(a.getApplicationContext(), config.toString()); QawsScreen.smooth(a, cfg("smooth", true)); return;
+      case "turn": QawsScreen.turn(a, key); return;
+      case "bars": QawsScreen.bars(a, key.equals("0")); return;
       case "source": {
         // (the page's own text, as it came)
         final Tab q = tabs.get(key);
@@ -690,6 +776,13 @@ public final class Qaws {
         synchronized (kept) { kept.put(what, key); }
         tellBack(key);
         return;
+      case "hosts": tellBack(key); return;                 // (the whole list: asked for, handed on, not kept)
+      case "foot": {
+        // (the phone's bar over the page's foot: how high it is, how much of it is down now)
+        Tab f = tabs.get(key);
+        if (f != null && f.page != null) f.page.foot(Integer.parseInt(arg), Integer.parseInt(arg2));
+        return;
+      }
       case "clear": runtime.getStorageController().clearData(Long.parseLong(key)).accept(v -> post("cleared", j()), x -> trouble("clear", x)); return;
       case "clearsite": runtime.getStorageController().clearDataFromBaseDomain(key, StorageController.ClearFlags.ALL).accept(v -> post("cleared", j("site", key)), x -> trouble("clear", x)); return;
       case "clearprofile": runtime.getStorageController().clearDataForSessionContext(key); return;

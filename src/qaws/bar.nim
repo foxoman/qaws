@@ -161,8 +161,10 @@ proc drawBar*() =
   pushLayer(LayerDialog)
   let t = animated(1.0, 140, "qaws:bar:" & $barFor, start = 0)
   fill(rect(0, 0, ui.w, ui.h), color(0, 0, 0, int(float(if pal.dark: 110 else: 56) * t)))
-  let fh = dp(58)
-  let rh = dp(if fingers(): 50 else: 44)
+  # (on a phone it stands on the keyboard, the likeliest nearest to it: the thumb is there already)
+  let low = phoneNow
+  let fh = dp(if low: 60 else: 58)
+  let rh = dp(if low: 48 elif fingers(): 50 else: 44)
   let q = barText
   let ask = if typed or barFor == 0: q else: ""       # (an address to change: what is open, till it is changed)
   if ask != foundFor or foundOf != m.spaces.len:
@@ -172,27 +174,31 @@ proc drawBar*() =
     gather(ask)
     pick = keep
   let kb = keyboardRect()
-  let w = min(dp(700), ui.w - dp(32))
+  let w = if low: min(dp(600), ui.w) else: min(dp(700), ui.w - dp(32))
   let bottom = if kb.h > 0: kb.y else: ui.h
   let topY = clamp(ui.h div 7, ui.safe.top + dp(12), dp(150))
   let topY2 = if kb.h > 0: min(topY, ui.safe.top + dp(20)) else: topY
-  let n = clamp((bottom - topY2 - fh - dp(20)) div rh, 0, found.len)
-  let h = fh + (if n > 0: n * rh + dp(14) else: 0)
-  let r = rect((ui.w - w) div 2, topY2 + int((1 - t) * dpf(-10)), w, h)
+  let foot = if kb.h > 0: 0 else: ui.safe.bottom
+  let n = if low: clamp((bottom - ui.safe.top - fh - foot - dp(40)) div rh, 0, found.len)
+          else: clamp((bottom - topY2 - fh - dp(20)) div rh, 0, found.len)
+  let h = fh + (if n > 0: n * rh + dp(14) else: 0) + (if low: foot else: 0)
+  let r = if low: rect((ui.w - w) div 2, bottom - h + int((1 - t) * dpf(24)), w, h)
+          else: clearOfFold(rect((ui.w - w) div 2, topY2 + int((1 - t) * dpf(-10)), w, h))
   notePlaced(r)
-  floating(r, 20)
+  if low: sheet(r, 20) else: floating(r, 20)
+  let fy = if low: r.y + r.h - foot - fh else: r.y
   if accessOn: accessBegin(arDialog, "Command bar", r, id, {asModal})
   # the field
-  let icoR = rtl(rect(r.x + dp(20), r.y, dp(20), fh), r)
+  let icoR = rtl(rect(r.x + dp(20), fy, dp(20), fh), r)
   if n > 0 and found[pick].kind in {fkGo, fkHistory, fkTab, fkPinned, fkFav, fkArchive} and typed:
     let f = found[pick]
-    drawSite(if f.kind in {fkGo, fkHistory}: f.detail else: rowUrl(f.id), f.icon, rect(icoR.x, r.y + (fh - dp(20)) div 2, dp(20), dp(20)))
-  else: icon(if barFor > 0: "globe" else: "search", icoR.x + dp(10), r.y + fh div 2, dp(20), pal.soft)
+    drawSite(if f.kind in {fkGo, fkHistory}: f.detail else: rowUrl(f.id), f.icon, rect(icoR.x, fy + (fh - dp(20)) div 2, dp(20), dp(20)))
+  else: icon(if barFor > 0: "globe" else: "search", icoR.x + dp(10), fy + fh div 2, dp(20), pal.soft)
   let fx = r.x + dp(48)
-  pushFrame(rect(fx, r.y + dp(8), r.w - dp(60), 0))
+  pushFrame(rect(fx, fy + dp(8), r.w - dp(60), 0))
   let bare = ControlStyle(face: paint(pal.card, pal.card), selected: paint(pal.card, pal.card), ink: pal.ink, radius: 10)
   styled(fieldStyle, bare):
-    if edit(barText, w = r.w - dp(60), h = fh - dp(16), hint = tr("Search, or enter an address"), style = style(size = 1.2)):
+    if edit(barText, w = r.w - dp(60), h = fh - dp(16), hint = tr("Search, or enter an address"), style = style(size = if low: 1.08 else: 1.2)):
       typed = true
       pick = 0
       askHints(barText.strip)
@@ -209,16 +215,16 @@ proc drawBar*() =
   if canInput():
     ui.takesEnter = true
     if keyHit(KeyEsc) or backPressed(): barOpen = false
-    elif keyHit(KeyDown) or (ui.key == KeyTab and keyHit(KeyTab)): pick = if n > 0: (pick + 1) mod n else: 0
-    elif keyHit(KeyUp): pick = if n > 0: (pick + n - 1) mod n else: 0
+    elif keyHit(if low: KeyUp else: KeyDown) or (ui.key == KeyTab and keyHit(KeyTab)): pick = if n > 0: (pick + 1) mod n else: 0
+    elif keyHit(if low: KeyDown else: KeyUp): pick = if n > 0: (pick + n - 1) mod n else: 0
     elif keyHit(KeyEnter):
       if n > 0 and (typed or barText.strip.len == 0 or barFor == 0): take(found[pick], CtrlPressed in ui.mods)
       elif barText.strip.len > 0: take(Found(kind: fkGo, detail: go(barText, prefs.engine, prefs.ownSearch)), false)
       else: barOpen = false
     elif ui.pressed and not mouseIn(r) and takeAnyPress(): barOpen = false
   # what is found
-  if n > 0: fill(rect(r.x + dp(14), r.y + fh, r.w - dp(28), max(1, dp(1))), withAlpha(pal.ink, 22))
-  var y = r.y + fh + dp(7)
+  if n > 0: fill(rect(r.x + dp(14), (if low: fy else: r.y + fh), r.w - dp(28), max(1, dp(1))), withAlpha(pal.ink, 22))
+  var y = if low: fy - dp(7) - rh else: r.y + fh + dp(7)
   for k in 0 ..< n:
     if not barOpen: break
     let f = found[k]
@@ -246,7 +252,7 @@ proc drawBar*() =
     let kind = case f.kind
                of fkTab, fkPinned, fkFav: tr("Switch to Tab")
                of fkSearch: tr("Search") & " " & f.detail
-               of fkAction: f.detail
+               of fkAction: (if phoneNow: "" else: f.detail)
                of fkSpace: tr("Space")
                of fkArchive: tr("Archive")
                of fkHistory: ""
@@ -270,7 +276,7 @@ proc drawBar*() =
     if accessOn: accessNode(arListItem, title, kind, id = accessSubId(id, k), r = rr, states = (if on: {asSelected} else: {}))
     if hit.clicked: take(f, false)
     elif hit.held: take(f, true)
-    y += rh
+    y += (if low: -rh else: rh)
   if accessOn: accessEnd()
   popLayer()
   ui.curDialog = was

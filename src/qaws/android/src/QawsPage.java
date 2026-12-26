@@ -30,6 +30,8 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, View
     getHolder().addCallback(this);
     setFocusable(true);
     setFocusableInTouchMode(true);
+    // (Android's own veil over what has the keys, once a key was pressed: the whole page looked gray)
+    setDefaultFocusHighlightEnabled(false);
   }
 
   private boolean over;
@@ -56,9 +58,45 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, View
     return d;
   }
 
+  // ---- the phone's bar over the page's foot ----
+  // The page is laid out once, as high as the window: the bar lies over its foot and goes down as one reads
+  // on. The engine knows of it -- what a page fixes to its own foot stands on the bar, and goes with it.
+  int bar, down;                                   // (its height, how much of it is down: the screen's pixels)
+  private int lastY, sum;                          // (where the page is scrolled to, how far it went one way)
+  private boolean away;
+
+  void foot(int b, int d) {
+    int cut = cut();
+    boolean other = b != bar;
+    bar = b;
+    down = d;
+    if (other || d == 0) { away = false; sum = 0; }
+    else if (d >= b) away = true;
+    if (display != null) {
+      if (other) display.setDynamicToolbarMaxHeight(b);
+      display.setVerticalClipping(-d);
+    }
+    if (cut != cut()) QawsPad.follow(tab);
+  }
+
+  /** (how much of the page's foot takes no finger: the bar's, until it is all down) */
+  int cut() { return bar > 0 && down < bar ? bar : 0; }
+
+  void scrolled(int y) {
+    int d = y - lastY;
+    lastY = y;
+    if (bar <= 0 || d == 0) return;
+    float k = bar / 56f;                             // (the bar is 56 of Android's points high, about)
+    if ((d > 0) != (sum > 0)) sum = 0;
+    sum += d;
+    if (!away && sum > 40 * k && y > bar) { away = true; sum = 0; Qaws.post("foot", Qaws.j("k", tab.key, "on", false)); }
+    else if (away && (sum < -24 * k || y <= 2)) { away = false; sum = 0; Qaws.post("foot", Qaws.j("k", tab.key, "on", true)); }
+  }
+
   private void give(SurfaceHolder s) {
     if (display == null || w <= 0 || h <= 0) return;
     display.surfaceChanged(new GeckoDisplay.SurfaceInfo.Builder(s.getSurface()).size(w, h).build());
+    if (bar > 0) { display.setDynamicToolbarMaxHeight(bar); display.setVerticalClipping(-down); }
     int[] at = new int[2];
     getLocationOnScreen(at);
     display.screenOriginChanged(at[0], at[1]);
