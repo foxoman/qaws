@@ -9,7 +9,7 @@ from retroui/uirelays/services import nil
 import model, omni, engine
 
 const
-  Version* = "1.0.0"
+  Version* = "1.1.0"
   AppId* = "net.foxoman.qaws"
   Home* = "https://github.com/foxoman/qaws"
 
@@ -53,13 +53,26 @@ type
     spared*: seq[string]          ## sites whose ads are let be
     listAt*: int64 = 0            ## when the block list was last fetched
     draw*: int = 0                ## the window drawn with: 0 the system's best (Vulkan), 1 OpenGL
+    power*: int = 1               ## what memory is spent for: 0 as little as can be, 1 balanced, 2 the fastest
+    smooth*: bool = true          ## the screen's fastest rate asked for
+    taps*: bool = true            ## a tap acts at once: no wait for a second one that would zoom
+    notices*: bool = false        ## cookie notices hidden
+    asTablet*: seq[string] = @["netflix.com"]   ## sites told this is a tablet, whatever `computer` says
+    asLaptop*: seq[string]        ## ... a computer
+    colorFrom*: int = 0           ## the window's color: 0 each space's own, 1 the page's, 2 the wallpaper's, 3 none
+    away*: int = 0                ## the sidebar put away: 0 small icons, 1 gone
+    right*: bool = false          ## the sidebar at the window's end
+    noteW*: int = 380             ## the notes' width beside a page (design pixels)
+    quick*: seq[string]           ## the person's own words in the command bar: "word\taddress"
+    helper*: int = 0              ## who is asked about a page (`Helpers`)
+    saidSide*: bool = false       ## how the sidebar comes back was said once
     follow*: bool = true          ## a video that plays goes to the small window as its tab is left
     background*: bool = true      ## what plays goes on with the app away
 
   Panel* = enum
-    pnNone, pnLibrary, pnSettings, pnAddons, pnReader, pnNote, pnWelcome
+    pnNone, pnLibrary, pnSettings, pnAddons, pnReader, pnNote, pnWelcome, pnEasel, pnSpaces
   LibTab* = enum
-    ltArchive, ltHistory, ltDownloads, ltNotes, ltPasswords
+    ltArchive, ltHistory, ltDownloads, ltLater, ltNotes, ltEasels, ltPasswords
   Down* = object
     id*: int
     name*, url*, mime*, uri*, state*: string
@@ -152,8 +165,11 @@ proc writeLater(path, text: string) =
       true
     except CatchableError: false, key = "keep:" & path)
 
+var beforeKeep*: proc () = nil      ## (what is held elsewhere put into the model first: a note being written)
+
 proc keepNow*(wait = false) =
   ## What changed written (`wait`: here, now -- the app is going away).
+  if beforeKeep != nil: beforeKeep()
   template put(name, text: string) =
     if wait:
       try: keep(dataDir() / name, text)
@@ -252,28 +268,52 @@ const PageKeys* = ["Ctrl+T", "Ctrl+L", "Ctrl+K", "Ctrl+W", "Ctrl+Shift+T", "Ctrl
   "Ctrl+Shift+\\", "Ctrl+Tab", "Ctrl+Shift+Tab", "Ctrl+F", "F3", "F5", "Ctrl+R", "Ctrl+Shift+R", "Ctrl+J", "Ctrl+H", "Ctrl+,",
   "Ctrl+=", "Ctrl+-", "Ctrl+0", "Ctrl+Shift+C", "Ctrl+Shift+D", "Ctrl+P", "Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5",
   "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9", "Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Alt+7", "Alt+8", "Alt+9",
-  "Alt+Left", "Alt+Right", "Ctrl+Alt+Left", "Ctrl+Alt+Right", "Ctrl+Alt+R", "F11", "Ctrl+Shift+E", "Back"]
+  "Alt+Left", "Alt+Right", "Ctrl+Alt+Left", "Ctrl+Alt+Right", "Ctrl+Alt+R", "F11", "Ctrl+Shift+E", "Ctrl+Shift+S", "Ctrl+Alt+N",
+  "Ctrl+Shift+A", "Ctrl+Shift+L", "Ctrl+Shift+K", "Back"]
   ## The app's own shortcuts, kept from the pages.
 
 proc speedSettings*(): JsonNode =
-  ## The engine's own settings for speed (about:config's names), as the person has them.
+  ## The engine's own settings for speed (about:config's names), as the person has them. Each is one
+  ## this engine still reads (GeckoView 162's own list), with its default where it matters.
+  # (`p`: little, balanced, fastest -- a tablet short of memory has one less than it asks for)
+  let p = clamp(prefs.power - (if deviceMemory() in 1'i64 .. 5_000_000_000'i64: 1 else: 0), 0, 2)
+  let roomy = p == 2
   result = %*{
-    # drawing: the graphics card's, the first picture of a page as soon as there is one
-    "gfx.webrender.all": true, "gfx.webrender.software": false, "layers.acceleration.force-enabled": true,
-    "nglayout.initialpaint.delay": 0, "nglayout.initialpaint.delay_in_oopif": 0,
-    "content.notify.interval": 100000,
-    # the network: more at once, sites looked up ahead
-    "network.http.max-persistent-connections-per-server": 10,
-    "network.http.speculative-parallel-limit": (if prefs.ahead: 10 else: 0),
-    "network.dns.disablePrefetch": not prefs.ahead, "network.dns.disablePrefetchFromHTTPS": not prefs.ahead,
-    "network.prefetch-next": prefs.ahead, "network.predictor.enabled": prefs.ahead,
+    # a finger: what it does is seen at once. (A page that listens to touches may hold the scroll back:
+    # 600 ms by default, till it answers; a tap waits 300 ms for a second one where two would zoom)
+    "apz.content_response_timeout": 200, "apz.allow_double_tap_zooming": not prefs.taps, "ui.touch_activation.delay_ms": 30,
+    "apz.touch_start_tolerance": "0.05",
+    # drawing: the graphics card's, its programs kept made between two starts
+    "gfx.webrender.all": true, "gfx.webrender.software": false, "gfx.webrender.program-binary-disk": true,
+    "gfx.canvas.accelerated": true, "gfx.canvas.accelerated.cache-size": [128, 256, 512][p], "gfx.content.skia-font-cache-size": [5, 12, 20][p],
+    # pictures: read in larger bites; unpacked, they may fill a quarter of the tablet's memory (3 GB of 12)
+    # and stay a minute after they were seen: a bound that fits, and gone sooner
+    "image.mem.decode_bytes_at_a_time": 32768, "image.mem.surfacecache.max_size_kb": [196608, 524288, 1048576][p],
+    "image.mem.surfacecache.min_expiration_ms": [15000, 30000, 60000][p], "image.mem.shared.unmap.min_expiration_ms": [15000, 30000, 60000][p],
+    # scripts: compiled once and kept from a page's second visit (not its fourth); their rubbish taken
+    # away by two threads, not one: shorter stops
+    "dom.script_loader.bytecode_cache.strategy": 1, "javascript.options.mem.gc_parallel_marking": p > 0,
+    "javascript.options.compact_on_user_inactive_delay": [5000, 15000, 300000][p],
+    # the network: more at once, nothing paced, addresses and keys kept longer -- over a restart too
+    "network.http.max-connections": 900, "network.http.max-persistent-connections-per-server": 10,
+    "network.http.max-urgent-start-excessive-connections-per-host": 5, "network.http.request.max-start-delay": 5,
+    "network.http.pacing.requests.enabled": false,
+    "network.dnsCacheExpiration": 3600, "network.ssl_tokens_cache_capacity": 10240, "network.ssl_tokens_cache_persistence": true,
+    "network.http.speculative-parallel-limit": (if prefs.ahead: 20 else: 0),
+    "network.dns.disablePrefetch": not prefs.ahead, "network.dns.disablePrefetchFromHTTPS": not prefs.ahead, "network.prefetch-next": prefs.ahead,
     "network.http.http3.enable": true, "network.http.http3.enable_0rtt": true, "security.tls.enable_0rtt_data": true,
     # (Android's own resolver is also asked for each site's HTTPS record, and waited for up to 20 seconds:
     # many routers and private DNS servers never answer that, and every new site hangs. Not asked)
-    "network.dns.native_https_query": false, "network.dns.native_https_timeout_android": 2000, "dom.security.https_first": true, "network.ssl_tokens_cache_capacity": 10240,
-    # what was seen kept close: Back is at once
-    "browser.sessionhistory.max_total_viewers": 4,
-    "browser.cache.disk.smart_size.enabled": false, "browser.cache.disk.capacity": 512000,
+    "network.dns.native_https_query": false, "network.dns.native_https_timeout_android": 2000, "dom.security.https_first": true,
+    # (its own checks of the network: Android has them)
+    "network.captive-portal-service.enabled": false, "network.connectivity-service.enabled": false,
+    # what was seen kept: half a gigabyte of pages on the disk; the last pages whole in memory, so Back is
+    # at once (-1: as many as the engine sees fit for the memory there is)
+    "browser.sessionhistory.max_total_viewers": [1, 4, -1][p],
+    "browser.cache.disk.smart_size.enabled": false, "browser.cache.disk.capacity": 512000, "browser.cache.disk.metadata_memory_limit": (if roomy: 4096 else: 1024),
+    "media.memory_cache_max_size": [8192, 16384, 65536][p],
+    # processes: some 80 MB each. The tabs awake share this many (a site one signs in to has its own)
+    "dom.ipc.processCount": [2, 4, 8][p],
     # an add-on that reads its lists in for the first time is not stopped half way
     "dom.max_ext_content_script_run_time": 0,
     # a sign-in page asks for a passkey as it loads: on Android the system's whole sheet, unasked. Only on a press
@@ -285,6 +325,24 @@ proc speedSettings*(): JsonNode =
     # nothing sent about how it is used
     "toolkit.telemetry.enabled": false, "datareporting.healthreport.uploadEnabled": false}
 
+proc listed(l: openArray[string]; host: string): bool =
+  for s in l:
+    if host == s or host.endsWith("." & s): return true
+
+proc asComputer*(host: string): bool =
+  ## Whether a site is told this is a computer (the engine's side decides the same way).
+  if listed(prefs.asTablet, host): false elif listed(prefs.asLaptop, host): true else: prefs.computer
+
+proc setAsComputer*(host: string; on: bool) =
+  ## ... as the person wants it for this site from now on.
+  let s = siteOf(host)
+  if s.len == 0: return
+  for l in [addr prefs.asTablet, addr prefs.asLaptop]:
+    for i in countdown(l[].high, 0):
+      if l[][i] == s or host == l[][i]: l[].delete(i)
+  if on != prefs.computer:
+    if on: prefs.asLaptop.add s else: prefs.asTablet.add s
+
 proc tellEngine*(dark: bool) =
   ## The engine's settings from the person's (told as it starts, and when they change).
   var ks = newJArray()
@@ -293,7 +351,7 @@ proc tellEngine*(dark: bool) =
     if code > 0: ks.add %*[code, mods, k]
   config = %*{"tracking": prefs.tracking, "https": prefs.https, "gpc": prefs.gpc, "safebrowsing": prefs.safe,
     "stripparams": prefs.strip, "js": prefs.js, "webfonts": prefs.webfonts, "logins": prefs.logins, "drm": prefs.drm,
-    "autoplay": prefs.autoplay, "doh": prefs.doh, "computer": prefs.computer, "slow": defined(qawsLog), "alwayszoom": prefs.alwaysZoom, "fontsize": prefs.textSize / 100,
+    "autoplay": prefs.autoplay, "doh": prefs.doh, "computer": prefs.computer, "tablet": prefs.asTablet, "laptop": prefs.asLaptop, "smooth": prefs.smooth, "zygote": true, "slow": defined(qawsLog), "alwayszoom": prefs.alwaysZoom, "fontsize": prefs.textSize / 100,
     "scheme": (if prefs.pageDark == 1: 1 elif prefs.pageDark == 2: 2 elif dark: 2 else: 1),
     "keys": ks, "prefs": speedSettings(), "locales": (if arabic: %*["ar", "en-US"] else: %*["en-US", "ar"]),
     "errors": {"dir": (if arabic: "rtl" else: "ltr"), "again": tr("Try again"), "anyway": tr("Continue anyway"),
@@ -328,12 +386,20 @@ proc dragStyle*(s: Style): string =
   for h in s.hidden: result.add h & "{display:none!important}"
   result.add s.css
 
+const CookieNotices = "#onetrust-consent-sdk,#onetrust-banner-sdk,#CybotCookiebotDialog,#CybotCookiebotDialogBodyUnderlay,#didomi-host," &
+  ".qc-cmp2-container,#truste-consent-track,.truste_overlay,.truste_box_overlay,#usercentrics-root,#usercentrics-cmp-ui," &
+  "[id^=\"sp_message_container\"],.osano-cm-window,.cky-consent-container,.cky-overlay,#cmplz-cookiebanner-container,#iubenda-cs-banner," &
+  ".klaro .cookie-notice,.cc-window.cc-banner,.fc-consent-root,#cookie-law-info-bar,#cookiescript_injected,#tarteaucitronRoot," &
+  "#cookie-notice,#gdpr-cookie-message,.evidon-banner,#consent_blackbar,#axeptio_overlay,.termly-styles-root{display:none!important}"
+  ## The notices of the services most sites use for them (hidden: neither accepted nor refused).
+
 proc tellStyles*() =
   ## Every site's own style told to the engine: in each page from its first moment.
   var items = newJArray()
+  if prefs.notices: items.add %*{"site": "*", "css": CookieNotices}
   for s in m.styles:
-    if s.on and (dragStyle(s).len > 0 or s.js.strip.len > 0):
-      items.add %*{"site": s.site, "css": dragStyle(s), "js": s.js}
+    if s.on and (dragStyle(s).len > 0 or s.js.strip.len > 0 or s.flat):
+      items.add %*{"site": s.site, "css": dragStyle(s), "js": s.js, "flat": s.flat}
   ask("inject", $(%*{"t": "inject", "items": items}))
 
 const StartHosts* = staticRead("blocklist.txt")

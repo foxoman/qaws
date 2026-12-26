@@ -127,4 +127,48 @@ block bringing:
   doAssert x.spaces[1].name == "Studio" and x.spaces[1].pinned.mapIt((it.label, it.depth)) == @[("Launch", 0), ("Mine", 1)]
   doAssert x.spaces[1].today[0].label == "News" and x.spaces[1].today[0].home == "" and x.favs[0].row.label == "Mail"
 
+block liveFolders:
+  let rss = """<rss><channel><title>News</title><link>https://a.test/</link>
+    <item><title><![CDATA[One &amp; two]]></title><link>https://a.test/1</link><description>x</description></item>
+    <item><title>Three &#8217;s</title><guid isPermaLink="true">https://a.test/3</guid></item>
+    <item><title></title><link>https://a.test/none</link></item></channel></rss>"""
+  let l = feedOf(rss)
+  doAssert l == @[("One & two", "https://a.test/1"), ("Three \u2019s", "https://a.test/3")], $l
+  let atom = """<feed xmlns="http://www.w3.org/2005/Atom"><entry><title type="html">A &lt;b&gt;bold&lt;/b&gt; one</title>
+    <link rel="self" href="https://b.test/self"/><link rel="alternate" type="text/html" href="https://b.test/p?a=1&amp;b=2"/></entry></feed>"""
+  doAssert feedOf(atom) == @[("A bold one", "https://b.test/p?a=1&b=2")], $feedOf(atom)
+  doAssert feedOf("<html>nothing") == @[]
+  doAssert feedIn("<head><link rel=alternate type=\"application/rss+xml\" href=\"/feed.xml\"></head>", "https://c.test/blog/x") == "https://c.test/feed.xml"
+  doAssert feedIn("<head></head>", "https://c.test/") == ""
+  var m = start()
+  let f = m.addFolder(0, "News")
+  m.withRow(f, r): r.feed = "https://a.test/feed"
+  doAssert m.fill(f, l).len == 0
+  doAssert m.spaces[0].pinned.len == 3 and m.spaces[0].pinned[1].depth == 1
+  let kept = m.spaces[0].pinned[2].id
+  let gone = m.fill(f, [("New", "https://a.test/9"), ("Three", "https://a.test/3")])
+  doAssert gone.len == 1 and m.spaces[0].pinned.len == 3 and m.spaces[0].pinned[2].id == kept
+  let m2 = fromText(m.toText)
+  doAssert m2.spaces[0].pinned[0].feed == "https://a.test/feed" and m2.spaces[0].pinned[1].title == "New"
+
+block tidying:
+  var m = start()
+  for u in ["https://a.test/1", "https://b.test/1", "https://a.test/2", "https://a.test/1", "https://www.b.test/2"]: discard m.addTab(u, front = false)
+  let t = m.tidy(0)
+  doAssert t.same.len == 1
+  var h: seq[string]
+  for r in m.spaces[0].today: h.add r.url[8 .. ^1].replace("www.", "")[0 .. 0]
+  doAssert h in [@["a", "a", "a", "b", "b"], @["b", "b", "a", "a", "a"]], $h
+
+block colors:
+  var m = start()
+  m.spaces[0].more = @[20, 300]
+  m.spaces[0].source = 2
+  m.spaces[0].tone = 1
+  m.easels.add Easel(id: m.newId, title: "Plan", at: 5)
+  m.later.add Later(id: m.newId, url: "https://a.test/", title: "A", words: 9)
+  let n = fromText(m.toText)
+  doAssert n.spaces[0].more == @[20, 300] and n.spaces[0].source == 2 and n.spaces[0].tone == 1
+  doAssert n.easels[0].title == "Plan" and n.later[0].words == 9 and n.nextId >= m.nextId
+
 echo "test_model: ok"

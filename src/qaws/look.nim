@@ -4,9 +4,9 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
-import std/[math, tables, os, strutils, hashes]
+import std/[math, tables, os, strutils, hashes, json, times]
 import retroui, retroui/[motion, jobs, imaging]
-import model, state, omni, icons
+import model, state, omni, icons, engine
 export icons
 
 proc hsl*(h, s, l: float): Color =
@@ -29,10 +29,24 @@ proc contrast*(a, b: Color): float =
   let (x, y) = (luma(a), luma(b))
   (max(x, y) + 0.05) / (min(x, y) + 0.05)
 
+proc hslOf*(c: Color): (float, float, float) =
+  ## A color's hue (0 to 360), how much of it, how light it is (0 to 1 each).
+  let (r, g, b) = (float(c.r) / 255, float(c.g) / 255, float(c.b) / 255)
+  let (hi, lo) = (max(r, max(g, b)), min(r, min(g, b)))
+  let l = (hi + lo) / 2
+  let d = hi - lo
+  if d < 0.004: return (0.0, 0.0, l)
+  let s = d / (1 - abs(2 * l - 1))
+  var h = if hi == r: (g - b) / d elif hi == g: (b - r) / d + 2 else: (r - g) / d + 4
+  h = h * 60
+  if h < 0: h += 360
+  (h, clamp(s, 0, 1), l)
+
 type Palette* = object
   ## A space's colors.
   dark*: bool
   ground*, card*, ink*, soft*, accent*, onAccent*, active*, activeInk*: Color
+  next*, last*: Color              ## (more than one color: the ground runs from `ground` to these; no alpha: it does not)
 
 proc paletteOf*(hue, much: int; dark, private: bool): Palette =
   ## The colors of a space of this hue, `much` (0 to 100) of it. Its accent reads on its ground and
@@ -63,6 +77,32 @@ proc paletteOf*(hue, much: int; dark, private: bool): Palette =
     result.accent = hsl(h, sa, l)
   result.onAccent = if contrast(result.accent, color(255, 255, 255)) >= 4.0: color(255, 255, 255) else: color(16, 17, 22)
 
+proc paletteOn*(ground: Color; accent: Color; much: int): Palette =
+  ## The colors round a ground taken from elsewhere -- a page, the wallpaper --: `much` (0 to 100) of it,
+  ## the rest a quiet gray as light as it is. Its words read on it, its accent too.
+  let (h, s, l) = hslOf(ground)
+  let k = float(much) / 100
+  let dark = luma(ground) < 0.30
+  result.dark = dark
+  # (between bright and dark no ink reads well, and a loud color all round a page tires: it is quieted)
+  let sat = min(s, if dark: 0.55 else: 0.70) * k
+  let light = if dark: clamp(l, 0.055, 0.24) else: clamp(l, 0.80, 0.965)
+  result.ground = hsl(h, sat, light)
+  result.ink = if dark: color(240, 241, 245) else: hsl(h, min(0.3, sat), 0.12)
+  result.card = if dark: hsl(h, sat * 0.4, min(0.20, light + 0.045)) else: color(255, 255, 255)
+  result.active = if dark: hsl(h, sat * 0.6, light + 0.13) elif light > 0.93: hsl(h, sat, light - 0.085) else: color(255, 255, 255)
+  result.activeInk = result.ink
+  result.soft = mixColor(result.ground, result.ink, 0.66)
+  let (ah, asat, _) = hslOf(accent)
+  var al = if dark: 0.64 else: 0.44
+  let sa = if asat < 0.12: 0.0 else: clamp(asat, 0.45, 0.85)
+  let ah0 = if asat < 0.12: h else: ah
+  result.accent = hsl(ah0, sa, al)
+  while contrast(result.accent, result.ground) < 4.5 and al > 0.06 and al < 0.94:
+    al += (if dark: 0.02 else: -0.02)
+    result.accent = hsl(ah0, sa, al)
+  result.onAccent = if contrast(result.accent, color(255, 255, 255)) >= 4.0: color(255, 255, 255) else: color(16, 17, 22)
+
 proc isDark*(): bool =
   if prefs.theme == 1: false elif prefs.theme == 2: true else: systemDarkMode()
 
@@ -73,9 +113,58 @@ var
   palAt = -10_000
   palKey = Hash(0)
 
+var
+  wallColors*: seq[Color]          ## the wallpaper's colors, the main one first (none: the tablet does not tell)
+  wallAsked* = false
+  pageTone*: Color                 ## the color at the top of the page on the screen (no alpha: none is)
+
+proc hexColor*(s: string): Color =
+  if s.len != 6: return Color()
+  try: color(parseHexInt(s[0 .. 1]), parseHexInt(s[2 .. 3]), parseHexInt(s[4 .. 5])) except ValueError: Color()
+
+proc askWallpaper*() =
+  ## The wallpaper's colors asked for (again when it changes).
+  wallAsked = true
+  wallColors.setLen(0)
+  when defined(android):
+    try:
+      for x in parseJson(ask("wallpaper")){"colors"}.getElems:
+        let c = hexColor(x.getStr)
+        if c.a > 0: wallColors.add c
+    except CatchableError: discard
+  else: wallColors = @[color(196, 122, 78), color(38, 84, 110), color(232, 206, 170)]
+
+proc sourceOf*(s: Space): int =
+  ## Where a space's color comes from now: 1 itself, 2 the page, 3 the wallpaper, 4 nowhere.
+  if s.private: 1 elif s.source > 0: s.source else: clamp(prefs.colorFrom, 0, 3) + 1
+
+proc darkOf(s: Space): bool =
+  if s.tone == 1: false elif s.tone == 2: true else: isDark()
+
 proc spacePalette*(i: int): Palette =
   let s = m.spaces[i]
-  paletteOf(s.hue, s.depthOfColor, isDark(), s.private)
+  let dark = darkOf(s)
+  result = paletteOf(s.hue, s.depthOfColor, dark, s.private)
+  case sourceOf(s)
+  of 2:
+    if pageTone.a > 0 and i == m.at:
+      let (_, sat, _) = hslOf(pageTone)
+      return paletteOn(pageTone, if sat > 0.18: pageTone else: result.accent, 60 + s.depthOfColor * 40 div 100)
+  of 3:
+    if not wallAsked: askWallpaper()
+    if wallColors.len > 0:
+      # (the wallpaper's hue, as light or dark as the app is: a photograph's own lightness is anything)
+      let (h, sat, _) = hslOf(wallColors[0])
+      var a = wallColors[0]
+      for c in wallColors:
+        if hslOf(c)[1] > hslOf(a)[1] + 0.15: a = c
+      let g = if dark: hsl(h, sat, 0.13) else: hsl(h, max(sat, 0.25), 0.88)
+      return paletteOn(g, a, 30 + s.depthOfColor * 70 div 100)
+  of 4: result = paletteOf(-1, 0, dark, s.private)
+  else:
+    if s.more.len > 0 and s.hue >= 0 and not s.private:
+      result.next = paletteOf(s.more[0], s.depthOfColor, dark, false).ground
+      if s.more.len > 1: result.last = paletteOf(s.more[1], s.depthOfColor, dark, false).ground
 
 proc blend(a, b: Palette; t: float): Palette =
   if t >= 1: return b
@@ -88,6 +177,11 @@ proc blend(a, b: Palette; t: float): Palette =
   result.onAccent = mixColor(a.onAccent, b.onAccent, t)
   result.active = mixColor(a.active, b.active, t)
   result.activeInk = mixColor(a.activeInk, b.activeInk, t)
+  # (one color on its way to several: they come out of it)
+  template several(x: untyped) =
+    if a.x.a > 0 or b.x.a > 0: result.x = mixColor(if a.x.a > 0: a.x else: a.ground, if b.x.a > 0: b.x else: b.ground, t)
+  several(next)
+  several(last)
 
 proc themeOf*(p: Palette): Theme =
   ## The kit's own controls in these colors.
@@ -115,7 +209,7 @@ proc paint*(drag = 0.0; toward = -1) =
   ## The colors of this frame: the space's, eased from the last one's; while a finger draws the next
   ## space in, `drag` (0 to 1) of the way to its.
   let want = spacePalette(m.at)
-  let k = hash(want.ground) !& hash(want.accent) !& hash(want.dark) !& hash(want.card)
+  let k = hash(want.ground) !& hash(want.accent) !& hash(want.dark) !& hash(want.card) !& hash(want.next) !& hash(want.last) !& hash(want.active)
   if k != palKey:
     palFrom = if palKey == Hash(0): want else: pal
     palTo = want
@@ -127,6 +221,27 @@ proc paint*(drag = 0.0; toward = -1) =
   pal = blend(palFrom, palTo, t * (2 - t))
   if toward in 0 .. m.spaces.high and drag > 0: pal = blend(pal, spacePalette(toward), drag)
   ui.theme = themeOf(pal)
+
+proc groundAt*(y: int): Color =
+  ## The window's color at the height `y`: one, or on the way from one to the next.
+  if pal.next.a == 0: return pal.ground
+  let t = clamp(float(y) / float(max(1, ui.h)), 0, 1)
+  if pal.last.a == 0: mixColor(pal.ground, pal.next, t)
+  elif t < 0.5: mixColor(pal.ground, pal.next, t * 2)
+  else: mixColor(pal.next, pal.last, t * 2 - 1)
+
+proc drawGround*(r: Rect) =
+  ## The window's ground in `r`, wherever it lies: its colors run down the whole window.
+  if pal.next.a == 0:
+    fill(r, pal.ground)
+    return
+  let mid = ui.h div 2
+  template part(y0, y1: int) =
+    if y1 > y0: gradientFill(rect(r.x, y0, r.w, y1 - y0), groundAt(y0), groundAt(y1))
+  if pal.last.a == 0 or r.y >= mid or r.y + r.h <= mid: part(r.y, r.y + r.h)
+  else:
+    part(r.y, mid)
+    part(mid, r.y + r.h)
 
 proc onGround*(a: int): Color {.inline.} = withAlpha(pal.ink, a)
   ## A veil of the ink over the window: a row under the pointer, a tile.
@@ -271,6 +386,18 @@ proc drawSite*(url, icon: string; r: Rect; dim = false) =
   let st = style(bold = true, size = float(r.h) * 0.62 / float(FontH) * 1.25)
   text(r.x + (r.w - textWidth(l, st)) div 2, r.y + (r.h - lineHeight(st)) div 2, l, color(255, 255, 255), st)
 
+proc drawGlyph*(glyph: string; cx, cy, size: int; c: Color) =
+  ## One of the app's icons by its name, or an emoji.
+  if iconIndex(glyph) >= 0: icon(glyph, cx, cy, size, c)
+  else:
+    let st = style(size = float(size) / float(FontH) * 0.92)
+    text(cx - textWidth(glyph, st) div 2, cy - lineHeight(st) div 2, glyph, c, st)
+
+proc drawRowIcon*(row: Row; r: Rect; dim = false) =
+  ## A tab's icon: the person's own for it, else its site's.
+  if row.glyph.len > 0: drawGlyph(row.glyph, r.x + r.w div 2, r.y + r.h div 2, r.w, withAlpha(pal.ink, if dim: 130 else: 255))
+  else: drawSite(if row.url.len > 0: row.url else: row.home, row.icon, r, dim)
+
 const SpaceIcons* = ["house", "briefcase", "heart", "star", "code", "book-open", "graduation-cap", "music", "film", "gamepad-2",
   "plane", "car", "shopping-bag", "utensils", "coffee", "dumbbell", "leaf", "flame", "moon", "sun", "newspaper", "camera",
   "palette", "rocket", "cat", "calendar", "mail", "globe", "layers", "circle"]
@@ -282,3 +409,12 @@ proc drawSpaceIcon*(s: Space; cx, cy, size: int; c: Color) =
   else:
     let st = style(size = float(size) / float(FontH) * 0.92)
     text(cx - textWidth(n, st) div 2, cy - lineHeight(st) div 2, n, c, st)
+
+proc ago*(at: int64): string =
+  ## How long ago, in a word.
+  let s = nowSec() - at
+  if s < 60: tr("now")
+  elif s < 3600: $(s div 60) & " " & tr("min")
+  elif s < 86400: $(s div 3600) & " " & tr("h")
+  elif s < 86400 * 7: $(s div 86400) & " " & tr("d")
+  else: fromUnix(at).local.format("yyyy-MM-dd")

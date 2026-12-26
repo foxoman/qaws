@@ -116,7 +116,7 @@ proc drawTab(r: Rect; row: Row; sec: Section; shownRow, narrow: bool) =
     let pad = dp(if narrow: 8 else: 11)
     let ir = mir(rect(r.x + pad, r.y + (r.h - icon) div 2, icon, icon), r)
     if l != nil and l.loading and awake and shownRow: spin(ir.x + icon div 2, ir.y + icon div 2, dp(17), pal.accent)
-    else: drawSite(if row.url.len > 0: row.url else: row.home, row.icon, ir, dim = sec != scToday and not awake)
+    else: drawRowIcon(row, ir, dim = sec != scToday and not awake)
     # (at its end: closing it, what it plays)
     var room = r.w - pad - icon - dp(10) - dp(8)
     let btn = dp(28)
@@ -167,7 +167,9 @@ proc drawFolder(r: Rect; row: Row; i: int; space: int) =
     elif h.down or hot > 0.01: roundRect(r, dpf(12), onGround(if h.down: 26 else: int(15 * hot)))
     let icon = dp(18)
     let ir = mir(rect(r.x + dp(11), r.y + (r.h - icon) div 2, icon, icon), r)
-    look.icon(if row.open or into: "folder-open" else: "folder", ir.x + icon div 2, ir.y + icon div 2, icon, pal.ink)
+    if row.glyph.len > 0: drawGlyph(row.glyph, ir.x + icon div 2, ir.y + icon div 2, icon, pal.ink)
+    elif row.feed.len > 0: look.icon("rss", ir.x + icon div 2, ir.y + icon div 2, icon, pal.accent)
+    else: look.icon(if row.open or into: "folder-open" else: "folder", ir.x + icon div 2, ir.y + icon div 2, icon, pal.ink)
     let room = r.w - dp(11) - icon - dp(18)
     if renameId == row.id:
       pushFrame(rect((ir.x + icon + dp(6)), r.y + dp(3), room, r.h - dp(6)))
@@ -367,7 +369,7 @@ proc favorites(area: Rect): int =
       let awake = l0 != nil and l0.started and not l0.asleep
       let s = dp(22)
       if on and l0 != nil and l0.loading: spin(r.x + r.w div 2, r.y + r.h div 2, dp(20), pal.accent)
-      else: drawSite(if row.url.len > 0: row.url else: row.home, row.icon, rect(r.x + (r.w - s) div 2, r.y + (r.h - s) div 2, s, s))
+      else: drawRowIcon(row, rect(r.x + (r.w - s) div 2, r.y + (r.h - s) div 2, s, s))
       if awake and not on: disc(float(r.x + r.w div 2), float(r.y + r.h - dp(6)), dpf(1.8), withAlpha(pal.ink, 120))
       if press(row.id, r, hit, false):
         show(row.id)
@@ -456,17 +458,21 @@ proc dock(r: Rect) =
     if onTop == pnLibrary: onTop = pnNone else: openLib(if n > 0: ltDownloads else: libTab)
   if n > 0:
     arc(float(lr.x + b div 2), float(lr.y + b div 2), dpf(15), -PI / 2, -PI / 2 + 2 * PI * max(0.04, going / float(n)), dpf(2), pal.accent)
+  let gr = mir(rect(r.x + b, r.y + (r.h - b) div 2, b, b), r)
+  if iconButton("gear", "settings", "Settings", gr, ink = pal.soft, on = onTop == pnSettings).clicked:
+    onTop = if onTop == pnSettings: pnNone else: pnSettings
+    sideFloat = false
   let pr = mir(rect(r.x + r.w - b, r.y + (r.h - b) div 2, b, b), r)
   if iconButton("make", "plus", "New", pr, ink = pal.soft).clicked: openPopupMenu("qaws:make", pr.x, pr.y)
   # the spaces, as many as fit; the rest in the menu
   dockSpots.setLen(0)
-  let room = r.w - 2 * b - dp(8)
+  let room = r.w - 3 * b - dp(8)
   let cell = clamp(room div max(1, m.spaces.len), dp(22), dp(34))
   let fit = max(1, room div cell)
   var first = 0
   if m.spaces.len > fit: first = clamp(m.at - fit div 2, 0, m.spaces.len - fit)
   let shownN = min(fit, m.spaces.len)
-  let x0 = r.x + (r.w - shownN * cell) div 2
+  let x0 = r.x + 2 * b + dp(4) + (room - shownN * cell) div 2
   for k in 0 ..< shownN:
     let i = first + k
     let cr = mir(rect(x0 + k * cell, r.y + (r.h - b) div 2, cell, b), r)
@@ -561,7 +567,7 @@ proc drawDrag*() =
     floating(r, 12, pal.active)
     let ir = mir(rect(r.x + dp(11), r.y + (r.h - dp(18)) div 2, dp(18), dp(18)), r)
     if row.folder: icon("folder", ir.x + dp(9), ir.y + dp(9), dp(18), pal.ink)
-    else: drawSite(if row.url.len > 0: row.url else: row.home, row.icon, ir)
+    else: drawRowIcon(row, ir)
     say(ir.x + dp(28), midY(r), row.label, pal.activeInk, w = w - dp(50))
   popLayer()
   if not ui.mouseDown: endDrag()
@@ -578,7 +584,8 @@ proc drawSide*(r: Rect; float0 = false) =
   # its own row: put away, and the page's back, forward, reload
   let b = dp(36)
   let top = rect(x, y, w, b)
-  if iconButton("side", (if arabic: "panel-right" else: "panel-left"), "Show or Hide the Sidebar", mir(rect(x, y, b, b), top), ink = pal.soft).clicked: act(acSide)
+  if iconButton("side", (if prefs.right != arabic: "panel-right" else: "panel-left"), (if float0 and not narrowNow: "Keep the Sidebar" else: "Put the Sidebar Away"), mir(rect(x, y, b, b), top), ink = pal.soft).clicked: act(acSide)
+  if iconButton("sidenotes", "notebook-pen", "Notes", mir(rect(x + b + dp(2), y, b, b), top), ink = if noteHere() > 0: pal.accent else: pal.soft, on = noteSide or onTop == pnNote).clicked: act(acNotes)
   let can = l != nil and onTop == pnNone
   if iconButton("reload", if can and l.loading: "x" else: "rotate-cw", if can and l.loading: "Stop" else: "Reload",
                 mir(rect(x + w - b, y, b, b), top), ink = pal.soft, enabled = a > 0).clicked:
@@ -629,6 +636,85 @@ proc drawSide*(r: Rect; float0 = false) =
   if not ui.mouseDown: swipeDx = 0
   swiping = false
 
+const RailW* = 56                   ## the sidebar put away: its icons alone, this wide (design pixels)
+
+proc drawRail*(r: Rect) =
+  ## The sidebar put away, not gone: its button where it was, the tabs as their icons, the spaces.
+  let b = dp(40)
+  let x = r.x + (r.w - b) div 2
+  var y = r.y + dp(6)
+  let a = activeId()
+  template cell(): Rect = (let q = rect(x, y, b, b); y += b + dp(2); q)
+  if iconButton("side", if prefs.right != arabic: "panel-right" else: "panel-left", "Show the Sidebar", cell(), ink = pal.soft).clicked: act(acSide)
+  if iconButton("railnew", "plus", "New Tab", cell(), ink = pal.soft).clicked: startBar()
+  let dockH = 4 * (b + dp(2)) + dp(4)
+  let foot = r.y + r.h - dockH
+  # its tabs: favorites, kept, today's -- a line between
+  let area = rect(r.x, y + dp(4), r.w, foot - y - dp(8))
+  let gapWas = ui.m.gap
+  ui.m.gap = 0
+  pushFrame(area)
+  beginScroll(area.h, "qaws:rail", framed = false)
+  template tab(row0: Row; sec: Section) =
+    block:
+      let row = row0
+      let q0 = place(0, b + dp(2), fill = true)
+      let q = rect(x, q0.y, b, b)
+      withId(row.id):
+        let id = idOf("rail")
+        let h = interact(id, q, focusable = false)
+        accessNode(arListItem, row.label, id = id, r = q, states = (if row.id == a: {asSelected} else: {}))
+        if h.hover and canHover(): ui.tip = row.label
+        let on = row.id in panes() and onTop == pnNone
+        if on: roundRect(q, dpf(12), pal.active)
+        elif h.down or (h.hover and canHover()): roundRect(q, dpf(12), onGround(if h.down: 26 else: 15))
+        let l = live(row.id)
+        let awake = l != nil and l.started and not l.asleep
+        let s = dp(20)
+        if on and l != nil and l.loading: spin(q.x + b div 2, q.y + b div 2, dp(19), pal.accent)
+        else: drawRowIcon(row, rect(q.x + (b - s) div 2, q.y + (b - s) div 2, s, s), dim = sec != scToday and not awake)
+        if l != nil and l.media.playing: disc(float(q.x + b) - dpf(8), float(q.y) + dpf(8), dpf(4), pal.accent)
+        if h.held:
+          menuId = row.id
+          openPopupMenu("qaws:row", ui.mx, ui.my)
+        elif h.clicked: show(row.id)
+  template line() =
+    block:
+      let q = place(0, dp(10), fill = true)
+      fill(rect(q.x + dp(16), q.y + dp(5), q.w - dp(32), max(1, dp(1))), withAlpha(pal.ink, 40))
+  var some = false
+  for f in m.favs:
+    if f.profile == m.cur.profile:
+      tab(f.row, scFavorites)
+      some = true
+  if some: line()
+  some = false
+  for i in 0 ..< m.cur.pinned.len:
+    if not m.cur.pinned[i].folder and not hidden(m.cur.pinned, i):
+      tab(m.cur.pinned[i], scPinned)
+      some = true
+  if some: line()
+  for row in m.cur.today: tab(row, scToday)
+  endScroll()
+  discard popFrame()
+  ui.m.gap = gapWas
+  # its foot: the space, the library, the settings
+  y = foot + dp(4)
+  let sr = cell()
+  let sh = control(idOfLabel("qaws", "railspace"), sr, arButton, m.cur.name, focusable = false)
+  if sh.hover and canHover(): ui.tip = m.cur.name
+  if sh.down or (sh.hover and canHover()): roundRect(sr, dpf(10), onGround(if sh.down: 26 else: 15))
+  drawSpaceIcon(m.cur, sr.x + b div 2, sr.y + b div 2, dp(19), pal.ink)
+  if sh.held:
+    menuSpace = m.at
+    openPopupMenu("qaws:space", sr.x, sr.y)
+  elif sh.clicked: openPopupMenu("qaws:goto", sr.x + b, sr.y)
+  if iconButton("railnotes", "notebook-pen", "Notes", cell(), ink = if noteHere() > 0: pal.accent else: pal.soft, on = noteSide or onTop == pnNote).clicked: act(acNotes)
+  if iconButton("raillib", "archive", "Library", cell(), ink = pal.soft, on = onTop == pnLibrary).clicked:
+    if onTop == pnLibrary: onTop = pnNone else: openLib(libTab)
+  if iconButton("railgear", "settings", "Settings", cell(), ink = pal.soft, on = onTop == pnSettings).clicked:
+    onTop = if onTop == pnSettings: pnNone else: pnSettings
+
 proc swipePart*(): (float, int) =
   ## (how far a finger has drawn the next space in, and which)
   if swipeDx == 0: return (0.0, -1)
@@ -644,6 +730,14 @@ proc sideMenus*() =
       let row = m.row(w)
       if row.folder:
         if menuItem("Rename"): startRename(id)
+        if menuItem("Change Icon..."): iconFor = id
+        if row.feed.len > 0:
+          if menuItem("Get the Newest Now"):
+            m.row(w).open = true
+            refreshFeed(id)
+          if menuItem("Stop Following"):
+            m.row(w).feed = ""
+            changed()
         if menuItem("New Folder Inside"):
           startRename(m.addFolder(w.space, tr("New Folder"), at = w.i + 1, depth = min(5, row.depth + 1)))
           m.spaces[w.space].pinned[w.i].open = true
@@ -660,6 +754,7 @@ proc sideMenus*() =
           if menuItem("Unpin Tab"): pin(id)
         if menuItem(if w.section == scFavorites: "Remove from Favorites" else: "Add to Favorites"): favorite(id)
         if menuItem("Rename"): startRename(id)
+        if menuItem("Change Icon..."): iconFor = id
         submenu "Move to Space":
           for i in 0 ..< m.spaces.len:
             if i != w.space or w.section == scFavorites:
@@ -708,17 +803,28 @@ proc sideMenus*() =
       m.moveSpace(i, i + 1)
       changed()
     menuSeparator()
+    if menuItem("Tidy Today's Tabs", enabled = m.spaces[i].today.len > 1):
+      goSpace(i)
+      tidyTabs()
     if menuItem("Clear Today's Tabs", enabled = m.spaces[i].today.len > 0):
       goSpace(i)
       clearTabs()
     if menuItem(if m.spaces[i].private: "Close Private Space" else: "Delete Space", enabled = m.spaces.len > 1): dropSpaceAt(i)
+  popupMenu "qaws:goto":
+    for i in 0 ..< m.spaces.len:
+      if menuItem(m.spaces[i].name): goSpace(i)
+    menuSeparator()
+    if menuItem("Every Space at Once"): act(acSpaces)
+    if menuItem("New Space"): act(acNewSpace)
   popupMenu "qaws:make":
     if menuItem("New Tab", "Ctrl+T"): act(acNewTab)
     if menuItem("New Private Tab", "Ctrl+Shift+N"): act(acPrivate)
     menuSeparator()
     if menuItem("New Space"): act(acNewSpace)
     if menuItem("New Folder"): startRename(m.addFolder(m.at, tr("New Folder")))
+    if menuItem("New Live Folder"): act(acLive)
     if menuItem("New Note"): act(acNewNote)
+    if menuItem("New Easel"): act(acEasel)
     menuSeparator()
     if menuItem("Add-ons"): act(acAddons)
     if menuItem("Settings", "Ctrl+,"): act(acSettings)

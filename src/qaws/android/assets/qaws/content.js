@@ -50,9 +50,55 @@
   const soon = ms => { if (!later) later = setTimeout(look, ms); };
   document.addEventListener("DOMContentLoaded", () => { look(); soon(900); });
   addEventListener("load", () => soon(60));
-  addEventListener("scroll", () => soon(350), { passive: true, capture: true });
+  // (scrolled: only the color at its top can have changed)
+  let toned = 0;
+  addEventListener("scroll", () => { if (!toned) toned = setTimeout(() => { toned = 0; tone(); }, 300); }, { passive: true, capture: true });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => soon(250));
   if (document.readyState !== "loading") look();
+
+  // ---- how long it took ------------------------------------------------------------------------------
+  addEventListener("load", () => setTimeout(() => {
+    const n = performance.getEntriesByType("navigation")[0];
+    const p = performance.getEntriesByType("paint").find(x => x.name === "first-contentful-paint");
+    if (n) send({ t: "took", seen: Math.round(p ? p.startTime : n.domContentLoadedEventEnd), done: Math.round(n.loadEventEnd),
+                  answer: Math.round(n.responseStart), parts: performance.getEntriesByType("resource").length + 1 });
+  }, 50));
+
+  // ---- a link's site made ready as a finger lands on it ----------------------------------------------
+  // (a press lasts about a tenth of a second: time enough to look a site up and shake hands with it, and
+  // for a page of the same site to be on its way. Nothing that changes something: no "log out", no forms)
+  let ahead = true;
+  const readied = new Set();
+  function ready(e) {
+    if (!ahead || !e.isTrusted || readied.size > 60) return;
+    const a = e.composedPath().find(n => n.tagName === "A" && n.href);
+    if (!a || a.download || !/^https?:/.test(a.href)) return;
+    const u = new URL(a.href);
+    if (u.href.split("#")[0] === location.href.split("#")[0] || readied.has(u.href)) return;
+    readied.add(u.href);
+    const same = u.origin === location.origin;
+    const fetchIt = same && !u.search && !/log-?out|sign-?out|delete|remove|unsubscribe|add-to/i.test(u.pathname) &&
+                    !(navigator.connection && navigator.connection.saveData);
+    if (same && !fetchIt) return;
+    const l = document.createElement("link");
+    l.rel = fetchIt ? "prefetch" : "preconnect";
+    l.href = fetchIt ? u.href : u.origin;
+    (document.head || document.documentElement).appendChild(l);
+    setTimeout(() => l.remove(), 4000);
+  }
+  addEventListener("touchstart", ready, { passive: true, capture: true });
+  addEventListener("mousedown", ready, { passive: true, capture: true });
+
+  // ---- a film refused by its own service ---------------------------------------------------------------
+  // (Netflix's page says so in words of its own; the app offers the other ways)
+  if (/(^|\.)netflix\.com$/.test(location.hostname)) {
+    let said = "";
+    const see = () => {
+      const m = document.body && !document.querySelector("video") && /\b([A-Z]\d{4}-\d{4}(?:-\d{3,})?|E100|NSES-\w+)\b/.exec(document.body.innerText.slice(0, 3000));
+      if (m && m[1] !== said) { said = m[1]; send({ t: "refused", code: m[1], site: "netflix.com" }); }
+    };
+    setInterval(see, 1500);
+  }
 
   // ---- the reader -----------------------------------------------------------------------------------
   const KEEP = new Set(["P", "H1", "H2", "H3", "H4", "UL", "OL", "LI", "BLOCKQUOTE", "PRE", "CODE", "FIGURE", "FIGCAPTION",
@@ -161,6 +207,7 @@
     else if (m.t === "zap") { if (m.on) zapStart(); else if (zap) zap(); }
     else if (m.t === "try") tryStyle(m.css || "");
     else if (m.t === "top") scrollTo({ top: 0, behavior: "smooth" });
+    else if (m.t === "ahead") ahead = m.on;
     else if (m.t === "look") { lastIcon = lastTone = ""; lastArticle = null; look(); }
   });
 })();

@@ -274,6 +274,19 @@ proc calc*(s: string): string =
     result = result.strip(leading = false, chars = {'0'})
     if result.endsWith("."): result.setLen(result.len - 1)
 
+proc quickTo*(q: string; words: openArray[string]): (string, string) =
+  ## `q` begun with one of the person's own words ("yt cats"; each "word\taddress", %s where the rest
+  ## goes): the address, and what is looked for. Empty when it is none.
+  let i = q.find(' ')
+  let first = (if i < 0: q else: q[0 ..< i]).toLowerAscii
+  let rest = if i < 0: "" else: q[i + 1 .. ^1].strip
+  for x in words:
+    let p = x.split('\t')
+    if p.len != 2 or p[0].toLowerAscii != first: continue
+    if "%s" in p[1]:
+      if rest.len > 0: return (p[1].replace("%s", encodeUrl(rest, usePlus = false)), rest)
+    elif rest.len == 0: return (p[1], p[0])
+
 proc rank*(l: var seq[Found]; most: int) =
   l.sort(proc (a, b: Found): int = cmp(b.score, a.score))
   if l.len > most: l.setLen(most)

@@ -3,7 +3,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
-import std/[json, tables, strutils, times, sets, hashes, math]
+import std/[json, tables, strutils, times, sets, hashes, math, os, uri]
 import retroui, retroui/[jobs, system, device, allow, mediasession, memwatch, notify]
 import model, omni, engine, state, look
 
@@ -50,7 +50,12 @@ var
   welcomeAt*: int
   styleFor*: string                ## the site whose own style is being made ("": none)
   zapping*: bool
-  noteAt*: int = -1                ## the note open (its index)
+  noteId*: int                     ## the note open (0: their list)
+  noteSide*: bool                  ## the notes are beside the page
+  noteFocus*: bool                 ## the note opened now is to be written in at once
+  notePicture*: string             ## (that picture's file, come)
+  noteSnap*: int                   ## a picture of the page was asked for, for this note
+  noteAdds*: seq[tuple[id: int; text, url, title: string]]    ## words of a page's to go into a note (0: a new one)
   spaceEdit*: int = -1             ## the space whose name and color are being changed
   toastUndo*: proc ()              ## what "Undo" does, while its toast shows
   toastText*: string
@@ -118,6 +123,7 @@ proc wake*(id: int) =
 proc endPip*() =
   ## The video back in its page.
   if pip.id == 0: return
+  layOver(pip.id, false)
   tell(pip.id, "pop", "0")
   pip = (0, 0, 0)
   ui.redraw = true
@@ -334,6 +340,7 @@ proc keepPeek*(space = -1; split = false) =
   let id = m.addTab(u, t, space = s, front = not split, under = p.from0)
   if m.spaces[s].profile == m.cur.profile:
     # (its session goes with it: nothing loads again)
+    layOver(p.id, false)
     lives.del p.id
     lives[id] = l
     keyIds[l.key] = id
@@ -364,6 +371,25 @@ proc startBar*(text = ""; forTab = 0) =
   sel.on = false
   takeKeys()
 
+var
+  refusedSaid: HashSet[string]
+  easelAt*: int = -1               ## the easel open (its index)
+  easelPicture*: string            ## a picture to be put on it as it opens
+  captureAsked*: bool              ## a picture of the page was asked for, to draw on
+  liveAsk*: bool                   ## the address of a new live folder is being asked for
+  iconFor*: int                    ## the row whose icon is being chosen
+
+proc capturePath*(): string = dataDir() / "capture.jpg"
+
+proc startEasel*(i = -1; picture = "") =
+  if i < 0:
+    m.easels.insert(Easel(id: m.newId, at: nowSec()), 0)
+    easelAt = 0
+    changed()
+  else: easelAt = i
+  easelPicture = picture
+  onTop = pnEasel
+
 proc startReader*() =
   let a = activeId()
   if a == 0: return
@@ -382,10 +408,15 @@ proc zoomBy*(d: int; exact = 0) =
     changed()
 
 proc setDesktop*(id: int; on: bool) =
-  withRow(m, id, r):
-    r.desktop = on
-    tell(id, "set", "desktop", if on: "1" else: "0")
-    changed()
+  ## The site on tab `id` told this is a computer, or a tablet: now and from now on.
+  let h = hostOf(rowUrl(id))
+  if h.len == 0: return
+  setAsComputer(h, on)
+  prefsChanged()
+  tellEngine(isDark())
+  tell(id, "set", "desktop", if on: "1" else: "0")
+
+proc isDesktop*(id: int): bool = asComputer(hostOf(rowUrl(id)))
 
 proc spare*(host: string; on: bool) =
   ## A site's ads and trackers let be, or kept out again.
@@ -439,13 +470,205 @@ proc doPip*() =
     popAsked = (a, ui.now)
     tell(a, "pop", "1", "0")
 
+# ---- pages kept to read later -------------------------------------------------------------------------
+
+var laterFor = 0                   ## (the tab whose article was asked for, to be kept)
+
+proc laterFile*(id: int): string = dataDir() / "later" / $id & ".html"
+
+proc readLater*() =
+  ## The page on the screen kept whole, to be read any time, with no network.
+  let a = activeId()
+  if a == 0 or not rowUrl(a).startsWith("http"): return
+  for x in m.later:
+    if x.url == rowUrl(a):
+      tell2("It is in your reading list already")
+      return
+  laterFor = a
+  tell(a, "tell", """{"t":"reader"}""")
+
+proc keepLater(id: int; j: JsonNode) =
+  let html = j{"html"}.getStr
+  let e = Later(id: m.newId, url: rowUrl(id), title: j{"title"}.getStr, site: j{"site"}.getStr, words: (if html.len < 200: 0 else: j{"words"}.getInt),
+                at: nowSec(), rtl: j{"rtl"}.getBool)
+  if html.len >= 200:
+    let f = laterFile(e.id)
+    discard job(proc (): bool {.gcsafe.} =
+      try: keep(f, html)
+      except CatchableError: discard
+      true)
+  m.later.insert(e, 0)
+  changed()
+  tell2("Kept to read later", proc () = (onTop = pnLibrary; libTab = ltLater), "Show")
+
+proc openLater*(i: int) =
+  if i notin 0 .. m.later.high: return
+  let e = m.later[i]
+  m.later[i].seen = true
+  changed()
+  let html = try: readFile(laterFile(e.id)) except CatchableError: ""
+  if html.len == 0:
+    newTab(e.url)
+    return
+  reader = ReaderPage(title: e.title, site: e.site, html: html, url: e.url, words: e.words, rtl: e.rtl)
+  onTop = pnReader
+
+proc dropLater*(i: int) =
+  if i notin 0 .. m.later.high: return
+  try: removeFile(laterFile(m.later[i].id))
+  except CatchableError: discard
+  m.later.delete(i)
+  changed()
+
+# ---- a page asked about ------------------------------------------------------------------------------
+
+const Helpers* = [("ChatGPT", "https://chatgpt.com/?q=%s"), ("Claude", "https://claude.ai/new?q=%s"), ("Perplexity", "https://www.perplexity.ai/search?q=%s"),
+                  ("Google AI", "https://www.google.com/search?udm=50&q=%s"), ("Copilot", "https://copilot.microsoft.com/?q=%s")]
+
+proc askUrl*(words: string): string =
+  ## Where the assistant the person chose answers `words`.
+  Helpers[clamp(prefs.helper, 0, Helpers.high)][1].replace("%s", encodeUrl(words, usePlus = false))
+
+proc askAbout*(words = "") =
+  ## The assistant the person uses asked about this page, or the words chosen on it, beside it. Only the
+  ## page's address and those words go to it, and only now.
+  let a = activeId()
+  if a == 0: return
+  let u = rowUrl(a)
+  let lang = if arabic: " Answer in Arabic." else: ""
+  let q = if words.strip.len > 0: "Explain this, from " & u & ": \"" & words.strip[0 ..< min(1500, words.strip.len)] & "\"" & lang
+          else: "Summarize this page in a few points, then tell me what matters most: " & u & lang
+  let id = newTab(askUrl(q), front = false, under = a)
+  askSplit(a, id)
+  m.cur.active = id
+  changed()
+
+# ---- live folders --------------------------------------------------------------------------------------
+
+var feedsAsked: HashSet[int]
+
+proc refreshFeed*(folder: int; url = ""; tries = 0) =
+  ## A live folder's newest pages fetched; the address of a site is as good as its feed's.
+  if folder in feedsAsked and tries == 0: return
+  var u = url
+  withRow(m, folder, r): (if u.len == 0: u = r.feed)
+  if u.len == 0: return
+  feedsAsked.incl folder
+  var j: Job[HttpResponse]
+  let at = u
+  j = job(proc (): HttpResponse {.gcsafe.} =
+      try: httpRequest("GET", at, timeoutSec = 15) except CatchableError: HttpResponse(),
+    onDone = proc () =
+      feedsAsked.excl folder
+      if not m.has(folder): return
+      let items = if j.value.status == 200: feedOf(j.value.body, 12) else: @[]
+      if items.len > 0:
+        for id in m.fill(folder, items):
+          closeTab(id)
+          forgetState(id)
+        withRow(m, folder, r):
+          r.feed = at
+          r.fed = nowSec()
+        changed()
+      elif tries == 0 and j.value.status == 200 and feedIn(j.value.body, at).len > 0: refreshFeed(folder, feedIn(j.value.body, at), 1)
+      else:
+        withRow(m, folder, r):
+          if r.fed == 0: tell2("No feed was found at that address")
+          r.fed = nowSec())
+
+proc newLive*(address: string) =
+  ## A live folder: the newest pages of a site, always there.
+  let u = toUrl(address)
+  if hostOf(u).len == 0: return
+  let id = m.addFolder(m.at, siteOf(hostOf(u)))
+  withRow(m, id, r):
+    r.feed = u
+    r.open = true
+  changed()
+  refreshFeed(id)
+
+proc tidyTabs*() =
+  ## Today's tabs put by their sites, the ones open twice closed.
+  let was = m.cur.today
+  let (same) = m.tidy(m.at)
+  for id in same: closeRow(id, quiet = true)
+  changed()
+  let sp = m.cur.id
+  tell2(if same.len > 0: trn(same.len, "Tidy. {n} tab open twice closed", "Tidy. {n} tabs open twice closed") else: tr("Tidy: each site's tabs together"), proc () =
+    for i in 0 ..< m.spaces.len:
+      if m.spaces[i].id == sp and same.len == 0: m.spaces[i].today = was
+    for k in 0 ..< same.len:
+      if m.archive.len > 0: discard m.restore(0)
+    changed())
+
+proc noteOf*(id: int): int =
+  ## Where note `id` is in the model's list; -1: it is not there.
+  for i, n in m.notes:
+    if n.id == id: return i
+  -1
+
+proc samePage*(a, b: string): bool =
+  ## Two addresses of one page (what follows a `#` is a place in it).
+  proc bare(u: string): string =
+    let i = u.find('#')
+    result = if i < 0: u else: u[0 ..< i]
+    if result.endsWith("/"): result.setLen(result.len - 1)
+  a.len > 0 and bare(a) == bare(b)
+
+proc noteHere*(): int =
+  ## The newest note about the page on the screen (its id; 0: none).
+  let u = rowUrl(activeId())
+  var at = 0'i64
+  for n in m.notes:
+    if n.at >= at and samePage(n.url, u): (at = n.at; result = n.id)
+
+proc newNote*(): int =
+  ## An empty note, about the page on the screen (none of a private space's: its address is not kept).
+  var n = Note(id: m.newId, at: nowSec())
+  let a = activeId()
+  if a > 0 and not privateRow(a) and rowUrl(a).startsWith("http"): (n.url = rowUrl(a); n.site = rowTitle(a))
+  m.notes.insert(n, 0)
+  changed()
+  n.id
+
+proc openNotes*(id = 0) =
+  ## Note `id` (0: their list) beside the page where there is room for both, else in its place.
+  if noteId > 0 and noteId != id and beforeKeep != nil: beforeKeep()
+  noteId = id
+  sideFloat = false
+  if narrowNow or activeId() == 0 or onTop == pnNote:
+    onTop = pnNote
+    noteSide = false
+  else:
+    onTop = pnNone
+    noteSide = true
+
 proc startNote*(i = -1) =
+  ## The model's note `i`, or a new one, open to be written in.
   if i < 0:
-    m.notes.insert(Note(id: m.newId, at: nowSec()), 0)
-    noteAt = 0
-    changed()
-  else: noteAt = i
-  onTop = pnNote
+    openNotes(newNote())
+    noteFocus = true
+  elif i in 0 .. m.notes.high: openNotes(m.notes[i].id)
+
+proc toggleNotes*() =
+  ## The notes beside the page, or away: the one about this page, else the last one open, else their list.
+  if noteSide or onTop == pnNote:
+    noteSide = false
+    if onTop == pnNote: onTop = pnNone
+    if beforeKeep != nil: beforeKeep()
+  else:
+    let here = noteHere()
+    openNotes(if here > 0: here elif noteOf(noteId) >= 0: noteId else: 0)
+
+proc addToNote*(text: string) =
+  ## Words chosen on a page into a note: the one open, the one about this page, else a new one.
+  let a = activeId()
+  let here = noteHere()
+  let to = if (noteSide or onTop == pnNote) and noteOf(noteId) >= 0: noteId elif here > 0: here else: 0
+  let secret = privateRow(a)
+  noteAdds.add (to, text.strip, (if secret: "" else: rowUrl(a)), (if secret: "" else: rowTitle(a)))
+  if not noteSide and onTop != pnNote: tell2("Added to your notes", proc () = openNotes(noteHere()), "Show")
+  ui.redraw = true
 
 proc clearTabs*() =
   let ids = m.clearToday(m.at)
@@ -477,7 +700,8 @@ type ActKind* = enum
   acNewTab, acPrivate, acReopen, acClose, acPin, acFavorite, acReload, acHardReload, acBack, acForward, acSide, acSplit,
   acSplitDown, acUnsplit, acReader, acFind, acDesktop, acTranslate, acPip, acShot, acPdf, acPrint, acShare, acCopy, acStyle,
   acBlock, acArchive, acHistory, acDownloads, acNotes, acNewNote, acAddons, acGetAddons, acSettings, acNewSpace, acNewFolder,
-  acClear, acSleepAll, acDuplicate, acDark, acFull, acZoomIn, acZoomOut, acZoomReset, acPasswords, acDefault, acTop
+  acClear, acSleepAll, acDuplicate, acDark, acFull, acZoomIn, acZoomOut, acZoomReset, acPasswords, acDefault, acTop,
+  acLater, acLaterList, acAsk, acTidy, acSpaces, acEasel, acEasels, acLive, acSource, acCapture
 
 type Act* = tuple[kind: ActKind, name, icon, keys, also: string]
 
@@ -499,14 +723,25 @@ const Acts*: seq[Act] = @[
   (acZoomOut, "Zoom Out", "search", "Ctrl+-", "smaller"), (acZoomReset, "Zoom to 100%", "search", "Ctrl+0", ""),
   (acArchive, "Archive", "archive", "", "closed tabs"), (acHistory, "History", "history", "Ctrl+H", ""),
   (acDownloads, "Downloads", "download", "Ctrl+J", "files"), (acPasswords, "Passwords", "key-round", "", "logins"),
-  (acNotes, "Notes", "notebook-pen", "", ""), (acNewNote, "New Note", "square-pen", "", "write"),
+  (acNotes, "Notes", "notebook-pen", "Ctrl+Shift+S", "beside page write"), (acNewNote, "New Note", "square-pen", "Ctrl+Alt+N", "write"),
   (acAddons, "Add-ons", "puzzle", "", "extensions"), (acGetAddons, "Get Add-ons", "puzzle", "", "extensions store ublock mozilla"),
   (acNewSpace, "New Space", "layers", "", ""), (acNewFolder, "New Folder", "folder-plus", "", ""),
   (acClear, "Clear Today's Tabs", "archive", "", "close all"), (acSleepAll, "Free Memory", "moon", "", "sleep tabs"),
   (acDark, "Light or Dark", "sun", "", "theme night mode"), (acFull, "Full Screen", "maximize-2", "F11", ""),
+  (acSpaces, "Every Space at Once", "layout-grid", "Ctrl+Shift+A", "overview all tabs"), (acTidy, "Tidy Today's Tabs", "layers", "", "sort group duplicates"),
+  (acLater, "Read Later", "coffee", "Ctrl+Shift+L", "save offline reading list"), (acLaterList, "Reading List", "book-open", "", "later saved offline"),
+  (acAsk, "Ask About This Page", "sparkles", "Ctrl+Shift+K", "ai chatgpt claude summarize"), (acLive, "New Live Folder", "newspaper", "", "rss feed news"),
+  (acEasel, "New Easel", "palette", "", "draw sketch whiteboard board"), (acEasels, "Easels", "palette", "", "drawings"),
+  (acCapture, "Capture to an Easel", "camera", "", "screenshot draw annotate"), (acSource, "Page Source", "code", "", "html view"),
   (acDefault, "Make Qaws the Default Browser", "check", "", ""), (acSettings, "Settings", "settings", "Ctrl+,", "preferences options")]
 
 proc openLib*(t: LibTab) =
+  if t == ltNotes:
+    # (the notes have a page of their own)
+    noteSide = false
+    noteId = 0
+    onTop = pnNote
+    return
   libTab = t
   onTop = pnLibrary
   sideFloat = false
@@ -535,8 +770,12 @@ proc act*(k: ActKind) =
   of acSide:
     if narrowNow: sideFloat = not sideFloat
     else:
+      # (beside the page, or away: one press each way)
       prefs.side = not prefs.side
       sideFloat = false
+      if not prefs.side and prefs.away == 1 and not prefs.saidSide:
+        prefs.saidSide = true
+        tell2("Its button is at the page's upper corner now, or draw it in from the edge", proc () = act(acSide), "Bring It Back")
       prefsChanged()
   of acSplit: splitWith()
   of acSplitDown: splitWith(down = true)
@@ -549,7 +788,9 @@ proc act*(k: ActKind) =
       finding = true
       takeKeys()
   of acDesktop:
-    withRow(m, a, r): setDesktop(a, not r.desktop)
+    if a > 0:
+      setDesktop(a, not isDesktop(a))
+      tell2(if isDesktop(a): "This site sees a computer" else: "This site sees a tablet")
   of acTranslate:
     siteCard = true
     if langs.len == 0: ask("langs")
@@ -570,7 +811,7 @@ proc act*(k: ActKind) =
   of acArchive: openLib(ltArchive)
   of acHistory: openLib(ltHistory)
   of acDownloads: openLib(ltDownloads)
-  of acNotes: openLib(ltNotes)
+  of acNotes: toggleNotes()
   of acPasswords: openLib(ltPasswords)
   of acNewNote: startNote()
   of acAddons:
@@ -602,6 +843,19 @@ proc act*(k: ActKind) =
   of acZoomOut: zoomBy(-10)
   of acZoomReset: zoomBy(0, 100)
   of acDefault: ask("default")
+  of acLater: readLater()
+  of acLaterList: openLib(ltLater)
+  of acAsk: askAbout(if sel.on: sel.text else: "")
+  of acTidy: tidyTabs()
+  of acSpaces: onTop = if onTop == pnSpaces: pnNone else: pnSpaces
+  of acEasel: startEasel()
+  of acEasels: openLib(ltEasels)
+  of acCapture:
+    if a > 0:
+      captureAsked = true
+      tell(a, "snap", capturePath(), "1600")
+  of acLive: liveAsk = true
+  of acSource: tell(a, "source")
   of acTop: tell(a, "tell", """{"t":"top"}""")
 
 proc nextTab*(d: int) =
@@ -666,7 +920,9 @@ proc goBack*(): bool =
     if p != nil and p.canBack: tell(peeked.id, "back") else: closePeek()
   elif sideFloat: sideFloat = false
   elif l != nil and l.full and pip.id != a: tell(a, "exitfull")
-  elif onTop == pnNote: onTop = pnLibrary
+  elif onTop == pnNote and noteId > 0:
+    if beforeKeep != nil: beforeKeep()
+    noteId = 0
   elif onTop != pnNone: onTop = pnNone
   elif l != nil and l.canBack: tell(a, "back")
   elif a > 0 and m.find(a).section == scToday and m.cur.today.len > 1: closeRow(a)
@@ -683,6 +939,9 @@ var mediaTold = ""
 proc said(event: string; j: JsonNode) =
   let id = tabOf(j{"k"}.getStr)
   case event
+  of "wallpaper":
+    wallAsked = false
+    ui.redraw = true
   of "url":
     let u = j{"url"}.getStr
     if ours(u): return
@@ -716,8 +975,20 @@ proc said(event: string; j: JsonNode) =
           if r.icon != u:
             r.icon = u
             changed()
+    of "took":
+      let l = live(id)
+      if l != nil: l.took = (j{"seen"}.getInt, j{"done"}.getInt, j{"parts"}.getInt)
+    of "refused":
+      # (a film service that plays nothing in this browser: said once for each way it was tried)
+      let k = j{"site"}.getStr & j{"code"}.getStr & $isDesktop(id)
+      if k notin refusedSaid and id == activeId():
+        refusedSaid.incl k
+        asks.add Asked(kind: "refused", j: j, at: ui.now, text: $id)
     of "reader":
-      if onTop == pnReader:
+      if laterFor == id:
+        laterFor = 0
+        keepLater(id, j)
+      elif onTop == pnReader:
         reader = ReaderPage(title: j{"title"}.getStr, by: j{"by"}.getStr, site: j{"site"}.getStr, html: j{"html"}.getStr,
                             words: j{"words"}.getInt, rtl: j{"rtl"}.getBool, url: rowUrl(id))
         if reader.html.len < 200:
@@ -729,7 +1000,9 @@ proc said(event: string; j: JsonNode) =
         popAsked = (0, 0)
         if not j{"auto"}.getBool: tell2("There is no video to put in a small window here")
     of "unpopped":
-      if pip.id == id: pip = (0, 0, 0)
+      if pip.id == id:
+        layOver(id, false)
+        pip = (0, 0, 0)
     of "zapped":
       if styleFor.len > 0:
         let i = styleOf(styleFor)
@@ -801,9 +1074,13 @@ proc said(event: string; j: JsonNode) =
   of "full":
     if pip.id != id or id == 0: fullScreenWindow(j{"on"}.getBool or fullWindow)
   of "start":
-    if pip.id == id and id != 0: pip = (0, 0, 0)       # (a new page: its video went with the old)
+    if pip.id == id and id != 0:                       # (a new page: its video went with the old)
+      layOver(id, false)
+      pip = (0, 0, 0)
   of "gone":
-    if pip.id == id: pip = (0, 0, 0)
+    if pip.id == id:
+      layOver(id, false)
+      pip = (0, 0, 0)
     if id == activeId(): tell2("This page stopped working")
   of "download":
     let n = j{"id"}.getInt
@@ -833,6 +1110,14 @@ proc said(event: string; j: JsonNode) =
       let x = d
       tell2(tr("Downloaded") & " " & d.name, proc () = ask("dl.open", x.uri, x.mime), "Open")
     elif d.state == "failed": tell2(tr("Not downloaded:") & " " & d.name)
+  of "snap":
+    if noteSnap > 0:
+      noteAdds.add (noteSnap, "", "", "")
+      notePicture = j{"path"}.getStr
+      noteSnap = 0
+    elif captureAsked:
+      captureAsked = false
+      startEasel(picture = j{"path"}.getStr)
   of "shot":
     let u = j{"uri"}.getStr
     tell2("Screenshot saved in Pictures", proc () = ask("dl.open", u, "image/png"), "Open")
@@ -994,6 +1279,12 @@ proc tend*() =
     if which != 0:
       keepState(which)
       sleepTab(which)
+  # (live folders: every half an hour, one at a time)
+  if feedsAsked.len == 0 and not ui.paused:
+    let t = nowSec()
+    for s in m.spaces:
+      for r in s.pinned:
+        if r.folder and r.feed.len > 0 and t - r.fed > 1800 and feedsAsked.len == 0: refreshFeed(r.id)
   if ui.now - sweptAt > 1_800_000:
     sweptAt = ui.now
     var busy: HashSet[int]

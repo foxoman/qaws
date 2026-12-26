@@ -52,6 +52,11 @@ proc gather(q: string) =
     if sum.len > 0: found.add Found(kind: fkCalc, title: sum, detail: words, score: 200)
     let url = looksLikeUrl(words)
     let (e, w) = engineOf(words, prefs.engine)
+    let (qu, qw) = quickTo(words, prefs.quick)
+    if qu.len > 0: found.add Found(kind: fkGo, title: qw, detail: qu, score: 160)
+    if not url and words.len >= 12 and ' ' in words and (words.endsWith("?") or words.endsWith("؟")):
+      # (a question: a helper may answer it better than a list of pages)
+      found.add Found(kind: fkGo, title: tr("Ask") & " " & Helpers[clamp(prefs.helper, 0, Helpers.high)][0], detail: askUrl(words), score: 30)
     if url: found.add Found(kind: fkGo, title: shown(toUrl(words)), detail: toUrl(words), score: 120)
     found.add Found(kind: fkSearch, title: w, detail: Engines[e].name, id: e, score: if url: 7.0 elif w != words: 100.0 else: 40.0)
   # the tabs open, every space's

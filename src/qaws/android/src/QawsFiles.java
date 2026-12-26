@@ -2,6 +2,7 @@ package net.foxoman.qaws;
 
 import android.app.Activity;
 import android.app.role.RoleManager;
+import android.content.ComponentName;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
@@ -264,6 +265,14 @@ final class QawsFiles {
       i.setComponent(null);
       i.setSelector(null);
       i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+      // (a page's own address: an app made for it, never a browser -- this one may be the device's)
+      if (url.startsWith("http")) {
+        if (Build.VERSION.SDK_INT >= 30) i.addFlags(Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER);
+        else {
+          ComponentName to = i.resolveActivity(a.getPackageManager());
+          if (to == null || to.getPackageName().equals(a.getPackageName())) { Qaws.post("noapp", Qaws.j("url", url)); return; }
+        }
+      }
       try { a.startActivity(i); }
       catch (Throwable x) {
         String other = i.getStringExtra("browser_fallback_url");

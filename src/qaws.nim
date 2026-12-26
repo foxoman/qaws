@@ -11,7 +11,7 @@
 import std/[os, strutils, tables, json]
 import retroui, retroui/[system, device, allow, service, notify, gpubackend]
 from retroui/uirelays/services import nil
-import qaws/[model, omni, engine, state, look, acts, side, bar, prompts, pages, panels, words]
+import qaws/[model, omni, engine, state, look, acts, side, bar, prompts, pages, panels, easel, notes, words]
 
 var
   ready = false
@@ -113,6 +113,7 @@ setGpuMode(gmGpu)
 loadPrefs()                        # (before the window: what draws it)
 if prefs.draw == 1: setGpuApis([gaGl])
 setBareWindow()
+systemFiles(true)                  # (files opened and saved through the tablet's own file manager)
 
 app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
   if not ready: begin()
@@ -126,10 +127,12 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
   when not defined(android): fakeStep()
   fromOutside()
   settle()
-  let (drawn, toward) = swipePart()
-  paint(drawn, toward)
   let a = activeId()
   let l = live(a)
+  if onTop == pnNone and l != nil and l.tone.a > 0: pageTone = l.tone
+  elif a == 0: pageTone = Color()
+  let (drawn, toward) = swipePart()
+  paint(drawn, toward)
   let pipped = inPictureInPicture()
   let full = (l != nil and l.full and pip.id != a and onTop == pnNone) or pipped
   let whole = rect(0, 0, ui.w, ui.h)
@@ -144,12 +147,13 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
     if goBack(): cancelClose()
     elif serving or playing() != 0: cancelClose()
 
-  fill(whole, if full: color(0, 0, 0) else: pal.ground)
+  if full: fill(whole, color(0, 0, 0)) else: drawGround(whole)
 
   # ---- where things stand ----
   let narrow = ui.w < dp(820)                     # (upright, or half the screen: the sidebar over the page)
   narrowNow = narrow
   let beside = prefs.side and not narrow
+  let railed = not beside and not narrow and prefs.away == 0     # (put away: its icons stay)
   let sw = min(dp(prefs.sideW), ui.w * 86 div 100)
   if not beside and not narrow and prefs.side: sideFloat = false
   let t0 = if prefs.motion: animated(if beside: 1.0 else: 0.0, 220, "qaws:side") else: (if beside: 1.0 else: 0.0)
@@ -163,10 +167,24 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
             of 2: false
             else: not beside
   # (the page's place: the sidebar slides over it, and it is laid out once, when that is done)
-  let sideNow = if beside: sw else: 0
-  let left = if beside: 0 else: gap
-  var area = rect(safe.x + sideNow + left, safe.y + gap, safe.w - sideNow - left - gap, foot - safe.y - 2 * gap)
-  area = rtl(area, safe)
+  template sided(r: Rect): Rect =
+    # (the sidebar at the window's other end: everything about it the other way round)
+    (block:
+      let q = r
+      if prefs.right: rect(ui.w - q.x - q.w, q.y, q.w, q.h) else: q)
+  let sideNow = if beside: sw elif railed: dp(RailW) else: 0
+  let left = if beside or railed: 0 else: gap
+  # (the notes beside the page, at the other end: the page gives them room -- and keeps its height while
+  # the keyboard is up for them, so nothing on it moves as one writes)
+  if narrow and noteSide:
+    noteSide = false
+    onTop = pnNote
+  let noted = noteSide and onTop == pnNone and not full
+  let noteW = if noted: min(dp(prefs.noteW), (safe.w - sideNow) div 2) else: 0
+  let nr = sided(rect(safe.x + safe.w - gap - noteW, safe.y + gap, noteW, foot - safe.y - 2 * gap))
+  let writing = noted and kb.h > 0 and not barOpen and ui.focus != 0
+  let low = if writing: safe.y + safe.h else: foot
+  let area = sided(rect(safe.x + sideNow + left, safe.y + gap, safe.w - sideNow - left - gap - (if noted: noteW + gap else: 0), low - safe.y - 2 * gap))
   covered = ui.popup != 0 or barOpen or asks.len > 0 or peeked.open or siteCard or extPopup.id != 0 or sideFloat or
             spaceEdit >= 0 or onTop != pnNone or drag.on or finding or styleFor.len > 0 or sel.on or toastTill > ui.now or
             (t0 > 0 and t0 < 1) or pip.id != 0 or ui.curDialog != 0
@@ -184,40 +202,56 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
     of pnSettings: settingsPanel(area)
     of pnAddons: addonsPanel(area)
     of pnReader: readerPanel(area)
-    of pnNote: notePanel(area)
+    of pnNote: notesColumn(area, large = true)
     of pnWelcome: welcome(area)
+    of pnEasel: easelPanel(area)
+    of pnSpaces: spacesPanel(area)
     of pnNone: discard
 
   if onTop != pnReader: readerGone()
+  if onTop != pnEasel: easelGone()
+  if noted:
+    notesColumn(nr, large = false)
+    # (its edge: drawn wider or narrower)
+    let er = sided(rect(safe.x + safe.w - gap - noteW - gap, safe.y + gap, gap, safe.h - 2 * gap))
+    let h = interact(idOfLabel("qaws", "noteedge"), er, focusable = false, drags = true)
+    if (h.hover or h.dragging) and canHover(): ui.cursor = curSizeWE
+    if h.dragging:
+      let x = if prefs.right: ui.mx else: ui.w - ui.mx
+      let w = clamp(int(float(x - gap) / float(dp(100)) * 100), 300, 620)
+      if w != prefs.noteW:
+        prefs.noteW = w
+        prefsChanged()
+  elif onTop != pnNote: notesGone()
 
   if not full:
     # ---- the sidebar ----
     if t0 > 0:
-      let sr = rtl(rect(safe.x - int(float(sw + safe.x) * (1 - t0)), 0, sw + safe.x, ui.h), whole)
-      if t0 < 1:
-        fill(sr, pal.ground)
-      let inner = rtl(rect(safe.x - int(float(sw + safe.x) * (1 - t0)), safe.y, sw, safe.h), whole)
-      drawSide(inner)
+      let sr = sided(rect(-int(float(sw + safe.x) * (1 - t0)), 0, sw + safe.x, ui.h))
+      if t0 < 1: drawGround(sr)
+      drawSide(sided(rect(safe.x - int(float(sw + safe.x) * (1 - t0)), safe.y, sw, safe.h)))
       # its edge: drawn wider or narrower
       if t0 >= 1:
-        let er = rtl(rect(safe.x + sw - dp(3), safe.y, dp(10), safe.h), whole)
+        let er = sided(rect(safe.x + sw - dp(3), safe.y, dp(10), safe.h))
         let h = interact(idOfLabel("qaws", "edge"), er, focusable = false, drags = true)
         if (h.hover or h.dragging) and canHover(): ui.cursor = curSizeWE
         if h.dragging:
-          let x = ui.mx
+          let x = if prefs.right: ui.w - ui.mx else: ui.mx
           let w = clamp(int(float(x - safe.x) / float(dp(100)) * 100), 220, 420)
           if w != prefs.sideW:
             prefs.sideW = w
             prefsChanged()
-    if not beside:
+    if railed and t0 < 1:
+      if t0 <= 0 or not prefs.motion: drawRail(sided(rect(safe.x, safe.y, dp(RailW), safe.h)))
+    if not beside and not railed:
       # (away: it comes back over the page from the window's edge -- a pointer there, a finger drawn in)
       let ft = if prefs.motion: animated(if sideFloat: 1.0 else: 0.0, 180, "qaws:float") else: (if sideFloat: 1.0 else: 0.0)
-      let er = rtl(rect(0, 0, dp(12), ui.h), whole)
+      let er = sided(rect(0, 0, dp(14), ui.h))
       let h = interact(idOfLabel("qaws", "pull"), er, focusable = false, drags = true)
-      if not sideFloat and ((canHover() and ui.mouseMoved and mouseIn(rtl(rect(0, 0, dp(4), ui.h), whole)) and not ui.mouseDown) or
+      if not sideFloat and ((canHover() and ui.mouseMoved and mouseIn(sided(rect(0, 0, dp(4), ui.h))) and not ui.mouseDown) or
                             (h.dragging and abs(h.x - h.startX) > dp(16))): sideFloat = true
       if ft > 0:
-        let fr = rtl(rect(safe.x + gap - int(float(sw + dp(20)) * (1 - ft)), safe.y + gap, sw, safe.h - 2 * gap), whole)
+        let fr = sided(rect(safe.x + gap - int(float(sw + dp(20)) * (1 - ft)), safe.y + gap, sw, safe.h - 2 * gap))
         beginFloating(if fingers(): whole else: fr)
         if fingers(): fill(whole, color(0, 0, 0, int(60 * ft)))
         notePlaced(fr)
@@ -241,6 +275,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
       drawDrag()
       sideMenus()
     pageMenus()
+    noteMenus()
     spaceCard()
     ownDialogs()
     drawBar()

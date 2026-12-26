@@ -22,13 +22,13 @@ var
   pipSizes = false
   leaves = 0                       ## (a pane asked out of its split)
 
-proc corners(r: Rect; radius: float; c: Color) =
+proc corners(r: Rect; radius: float) =
   ## The page's corners rounded: the window's color over them (a page is a surface of the system's).
   let n = int(radius + 0.5)
   if n < 2: return
   template corner(cx, cy, x, y: int) =
     pushClip(rect(x, y, n, n))
-    ring(float(cx), float(cy), radius * 1.5, radius * 0.5, c)
+    ring(float(cx), float(cy), radius * 1.5, radius * 0.5, groundAt(y))
     popClip()
   corner(r.x + n, r.y + n, r.x, r.y)
   corner(r.x + r.w - n, r.y + n, r.x + r.w - n, r.y)
@@ -52,10 +52,9 @@ proc pageBar(r: Rect; id: int; single: bool) =
   var right = r.x + r.w - dp(6)
   template atStart(): Rect = (let q = rtl(rect(left, y, b, b), r); left += b; q)
   template atEnd(): Rect = (right -= b; rtl(rect(right, y, b, b), r))
-  if single:
-    if iconButton("bside" & k, (if arabic: "panel-right" else: "panel-left"), "Show or Hide the Sidebar", atStart(), ink = soft).clicked:
-      if (narrowNow or not prefs.side) and not sideFloat: sideFloat = true
-      else: act(acSide)
+  if single and (narrowNow or (not prefs.side and prefs.away == 1)):
+    # (the sidebar gone: one press and it is beside the page again -- over it where there is no room)
+    if iconButton("bside" & k, (if prefs.right != arabic: "panel-right" else: "panel-left"), "Show the Sidebar", atStart(), ink = soft).clicked: act(acSide)
   if iconButton("bback" & k, if arabic: "arrow-right" else: "arrow-left", "Back", atStart(), ink = soft, enabled = l != nil and l.canBack).clicked: tell(id, "back")
   if single or r.w > dp(420):
     if iconButton("bfwd" & k, if arabic: "arrow-left" else: "arrow-right", "Forward", atStart(), ink = soft, enabled = l != nil and l.canForward).clicked: tell(id, "forward")
@@ -146,7 +145,7 @@ proc page(r: Rect; id: int; focused, single, bar: bool; clear: bool) =
       fill(pr, toneOf(l))
       if l.loading and ui.now - l.shownAt >= 0:
         spin(pr.x + pr.w div 2, pr.y + pr.h div 2, dp(28), withAlpha(if luma(toneOf(l)) > 0.4: color(0, 0, 0) else: color(255, 255, 255), 120))
-  corners(r, rad, pal.ground)
+  corners(r, rad)
   if focused and not single:
     # (the pane the keys go to)
     let w = dpf(2)
@@ -169,6 +168,9 @@ proc nothing(r: Rect) =
   icon("search", rtl(rect(pr.x + dp(18), pr.y, dp(20), pr.h), pr).x + dp(10), pr.y + pr.h div 2, dp(19), pal.soft)
   say(pr.x + dp(50), midY(pr), tr("Search or enter an address"), pal.soft, w = w - dp(66))
   if h.clicked: startBar()
+  # (no page, no bar over it: the sidebar's way back is here)
+  if narrowNow or (not prefs.side and prefs.away == 1):
+    if iconButton("nside", (if prefs.right != arabic: "panel-right" else: "panel-left"), "Show the Sidebar", rect(r.x + dp(6), r.y + dp(4), dp(36), dp(36)), ink = pal.soft).clicked: act(acSide)
 
 proc drawPages*(r: Rect; bar: bool) =
   ## The tabs on the screen in `r`: one, or a split's.
@@ -310,6 +312,8 @@ proc drawSelection*() =
   add0("SELECT_ALL", "Select All")
   if sel.text.strip.len > 0 and not sel.editable:
     items.add ("search", "Search")
+    items.add ("note", "Add to Note")
+    items.add ("ask", "Ask")
     items.add ("share", "Share")
   if items.len == 0: return
   let st = style(bold = true, size = 0.95)
@@ -335,6 +339,12 @@ proc drawSelection*() =
       case a
       of "search":
         newTab(searchUrl(Engines[prefs.engine], sel.text), under = max(0, sel.id))
+        sel.on = false
+      of "note":
+        addToNote(sel.text)
+        sel.on = false
+      of "ask":
+        askAbout(sel.text)
         sel.on = false
       of "share":
         discard share(text = sel.text)
@@ -469,13 +479,34 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
     let zh = control(idOfLabel("qaws:site", "zoom"), rect(zr.x + bw, zr.y, zr.w - 2 * bw, zr.h), arButton, "Zoom to 100%", focusable = false)
     say(zr.x + bw, midY(zr), $z & "%", pal.ink, w = zr.w - 2 * bw, align = 1)
     if zh.clicked: zoomBy(0, 100)
+  # what can be done with the page: twelve things, a press each
+  block:
+    const Tiles = [(acReader, "Reader", "book-open"), (acNotes, "Notes", "notebook-pen"), (acLater, "Later", "coffee"), (acAsk, "Ask", "sparkles"),
+                   (acCapture, "Draw", "pen"), (acPip, "Small Video", "picture-in-picture-2"), (acShot, "Picture", "camera"), (acShare, "Share", "share-2"),
+                   (acFind, "Find", "search"), (acPdf, "PDF", "file-text"), (acPrint, "Print", "printer"), (acSource, "Source", "code")]
+    let th = dp(62)
+    let q = place(0, 3 * th + dp(6), fill = true)
+    let tw = q.w div 4
+    let st = style(size = 0.84)
+    for i, (k, name, glyph) in Tiles:
+      let c = rtl(rect(q.x + (i mod 4) * tw, q.y + dp(4) + (i div 4) * th, tw, th), q)
+      let hit = control(idOfLabel("qaws:tile", name), c, arButton, name, focusable = false)
+      if hit.down or (hit.hover and canHover()): roundRect(inset(c, dp(2)), dpf(12), onGround(if hit.down: 24 else: 12))
+      icon(glyph, c.x + c.w div 2, c.y + dp(22), dp(20), if k == acNotes and noteHere() > 0: pal.accent else: pal.ink)
+      let words = tr(name)
+      let ww = min(textWidth(words, st), c.w - dp(4))
+      say(c.x + (c.w - ww) div 2, c.y + dp(38), words, pal.soft, st, w = ww + dp(2))
+      if hit.clicked:
+        siteCard = false
+        if k == acNotes: openNotes(noteHere()) else: act(k)
   if host.len > 0:
     let on = host notin prefs.spared
     if rowSwitch("Keep Ads and Trackers Out", on and (prefs.ads or prefs.tracking > 0), "ads", if on: "shield-check" else: "shield-off"): spare(host, on)
     if on and l.kept > 0: label(trn(l.kept, "{n} kept out of this page", "{n} kept out of this page"), color = pal.soft)
-  var desk = false
-  withRow(m, a, row): desk = row.desktop
-  if rowSwitch("Desktop Site", desk, "desk", "monitor"): setDesktop(a, not desk)
+  if l.took.done > 0:
+    proc sec(ms: int): string = formatFloat(float(ms) / 1000, ffDecimal, 2) & " s"
+    label(tr("Seen in") & " " & sec(l.took.seen) & ", " & tr("all there in") & " " & sec(l.took.done), color = pal.soft)
+  if host.len > 0 and rowSwitch("Desktop Site", isDesktop(a), "desk", "monitor"): setDesktop(a, not isDesktop(a))
   let si = styleOf(host)
   let styled0 = si >= 0 and m.styles[si].on and dragStyle(m.styles[si]).len > 0
   if host.len > 0:
@@ -510,9 +541,6 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
         names.add n
         if c == to: at = i
       if combo(names, at, w = w - dp(24)): transTo = langs[at][0]
-  if rowPress("Reader", "book-open", "reader"): startReader(); siteCard = false
-  if rowPress("Video in a Small Window", "picture-in-picture-2", "pip"): doPip(); siteCard = false
-  if rowPress("Share", "share-2", "share"): act(acShare); siteCard = false
   if host.len > 0:
     if rowPress("Always Open Here", "route", "route", if m.spaceFor(host) >= 0: m.spaces[m.spaceFor(host)].name else: ""):
       let site = siteOf(host)
@@ -529,6 +557,7 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
       ask("clearsite", siteOf(host))
       siteCard = false
       tell(a, "reload", "1")
+  if rowPress("Settings", "settings", "settings"): act(acSettings); siteCard = false
   if l.issuer.len > 0:
     let i = l.issuer.find("O=")
     let who = if i >= 0: l.issuer[i + 2 .. ^1].split(',')[0] else: l.issuer
@@ -578,6 +607,7 @@ proc drawPeek*() =
     # (laid out once it has come up: a page is not laid out at every step of the way)
     if t >= 1:
       if not isActive(peeked.id): setActive(peeked.id, true, front = true)
+      layOver(peeked.id, true)
       pageRects.add (peeked.id, pr)
       drawPage(peeked.id, pr, asks.len == 0 and not barOpen and ui.popup == 0)
     if t < 1 or not l.painted:
@@ -630,6 +660,7 @@ proc drawExtPopup*(area: Rect) =
   let l = live(extPopup.id)
   if l != nil:
     if not isActive(extPopup.id): setActive(extPopup.id, true, front = true)
+    layOver(extPopup.id, true)
     drawPage(extPopup.id, pr, true)
     if not l.painted:
       fill(pr, pal.card)
@@ -658,6 +689,7 @@ proc drawPip*(area: Rect) =
   pipR.x = clamp(pipR.x, dp(8), max(dp(8), ui.w - pipR.w - dp(8)))
   pipR.y = clamp(pipR.y, ui.safe.top + dp(8), max(ui.safe.top + dp(8), ui.h - pipR.h - dp(8)))
   let r = pipR
+  layOver(pip.id, true)
   beginFloating(r)
   shadow(r, dpf(6))
   drawPage(pip.id, r, false)

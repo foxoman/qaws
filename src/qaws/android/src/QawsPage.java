@@ -30,6 +30,18 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback {
     setFocusableInTouchMode(true);
   }
 
+  private boolean over;
+
+  /** Over the other pages (a peek, a small window), or among them. Two pages' surfaces lie in no order
+   *  one can count on -- on some tablets the page behind came out over the peek --, so one of them is
+   *  put a layer higher; its surface is made anew, which is when its layer is taken. */
+  void over(boolean on) {
+    if (on == over) return;
+    over = on;
+    setZOrderMediaOverlay(on);
+    getHolder().setFormat(on ? android.graphics.PixelFormat.RGBX_8888 : android.graphics.PixelFormat.OPAQUE);
+  }
+
   void take(GeckoDisplay d) {
     display = d;
     if (drawn) give(getHolder());
@@ -55,6 +67,7 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback {
     w = width;
     h = height;
     drawn = true;
+    QawsScreen.rate(s.getSurface());
     give(s);
   }
   @Override public void surfaceDestroyed(SurfaceHolder s) {
@@ -76,11 +89,13 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback {
     if (tab.session != null) tab.session.setFocused(on);
   }
 
-  @Override public boolean onTouchEvent(MotionEvent e) { return pointer(e); }
+  @Override public boolean onTouchEvent(MotionEvent e) { return pointer(e, this); }
 
-  boolean pointer(MotionEvent e) {
+  boolean pointer(MotionEvent e, android.view.View from) {
     if (tab.session == null) return false;
     if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+      // (each move handed on as the screen feels it, not once a frame with the next frame's drawing)
+      if (from != null) from.requestUnbufferedDispatch(e);
       if (!isFocused()) requestFocus();
       tab.atX = e.getX(); tab.atY = e.getY(); tab.atTime = android.os.SystemClock.uptimeMillis();
     }

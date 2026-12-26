@@ -34,6 +34,8 @@ type
     issuer*: string
     tone*: Color             ## the page's color at its top (alpha 0: not known)
     kept*: int               ## ads and trackers kept out of this page
+    took*: tuple[seen, done, parts: int]   ## how long it took to be seen, and to be all there (ms); its parts
+    over: bool               ## its surface lies over the other pages'
     findAt*, findOf*: int
     lang*, langTo*, langNow*: string   ## the page's language, the person's, what it is shown in
     preview*: string
@@ -132,6 +134,7 @@ else:
       later("page", %*{"k": k, "t": "icon", "href": "stand-in:" & h})
       later("paint", %*{"k": k})
       later("stop", %*{"k": k, "ok": true})
+      if h == "film.test": later("page", %*{"k": k, "t": "refused", "code": "F7111-1957-205064", "site": h})
       if h == "music.test": later("media", %*{"k": k, "on": true, "title": "Desert Rain", "artist": "The Stand-ins", "next": true, "prev": true, "at": 42.0, "of": 201.0})
     if fakes.len > 0:
       for k, f in fakes:
@@ -272,6 +275,7 @@ proc sleepTab*(id: int) =
   if l == nil or not l.started or l.asleep: return
   cmd("sleep", l.key)
   l.asleep = true
+  l.over = false
   l.painted = false
   l.loading = false
   l.active = false
@@ -292,6 +296,13 @@ proc setActive*(id: int; on: bool; front = false) =
   if l == nil or not l.started or l.asleep: return
   l.active = on
   cmd("active", l.key, (if on: "1" else: "0"), (if front: "1" else: "0"))
+
+proc layOver*(id: int; on: bool) =
+  ## Tab `id`'s page over the others' (a peek, the small window), or among them again.
+  let l = live(id)
+  if l == nil or l.over == on: return
+  l.over = on
+  cmd("over", l.key, (if on: "1" else: "0"))
 
 proc drawPage*(id: int; r: Rect; clear: bool) =
   ## Tab `id`'s page at `r`, under what the app draws after it. `clear`: nothing of the app lies over
@@ -356,6 +367,7 @@ proc handle(event: string; j: JsonNode) =
       return
   of "start":
     if l != nil:
+      l.took = (0, 0, 0)
       l.loading = true
       l.blank = j{"url"}.getStr == "about:blank"
       l.blankAt = if l.blank: ui.now else: 0

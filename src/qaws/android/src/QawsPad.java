@@ -35,7 +35,7 @@ final class QawsPad extends View {
       pressed = true;
       Qaws.post("pressed", Qaws.j("k", tab.key));             // (the app gives the page the keyboard)
     }
-    boolean r = tab.page != null && tab.page.pointer(e);
+    boolean r = tab.page != null && tab.page.pointer(e, this);
     if (m == MotionEvent.ACTION_UP || m == MotionEvent.ACTION_CANCEL) {
       pressed = false;
       if (leave) { leave = false; hide(); }                   // (asked away in the middle of a press)

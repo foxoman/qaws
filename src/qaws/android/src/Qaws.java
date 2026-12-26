@@ -156,6 +156,10 @@ public final class Qaws {
         .globalPrivacyControlEnabled(cfg("gpc", true))
         .loginAutofillEnabled(cfg("logins", true))
         .lowMemoryDetection(true)
+        // (as Firefox for Android itself: the sites one signs in to have a process of their own, the
+        // rest share a few -- an ad's frame does not start a process while its page loads)
+        .isolatedProcessEnabled(true)
+        .appZygoteProcessEnabled(cfg("zygote", false))
         .preferredColorScheme(scheme())
         .allowInsecureConnections(httpsMode())
         .fontSizeFactor((float) config.optDouble("fontsize", 1.0))
@@ -181,7 +185,10 @@ public final class Qaws {
     }
     String file = startFile(a);
     if (file != null) b.configFilePath(file);
-    runtime = GeckoRuntime.create(a.getApplicationContext(), b.build());
+    GeckoRuntimeSettings settings = b.build();
+    settings.setWebContentIsolationStrategy(cfg("isolate", false) ? GeckoRuntimeSettings.STRATEGY_ISOLATE_EVERYTHING
+                                                                  : GeckoRuntimeSettings.STRATEGY_ISOLATE_HIGH_VALUE);
+    runtime = GeckoRuntime.create(a.getApplicationContext(), settings);
     runtime.setAutocompleteStorageDelegate(QawsLogins.delegate(a.getApplicationContext()));
     runtime.setWebNotificationDelegate(new WebNotificationDelegate() {
       @Override public void onShowNotification(final WebNotification n) {
@@ -217,6 +224,7 @@ public final class Qaws {
       for (Tab t : tabs.values()) attach(t);
     }, err -> trouble("own extension", err));
     runtime.warmUp();
+    QawsScreen.smooth(a, cfg("smooth", true));
     post("ready", j("version", org.mozilla.geckoview.BuildConfig.MOZILLA_VERSION));
   }
 
@@ -226,6 +234,38 @@ public final class Qaws {
   }
 
   // ---- a tab ----------------------------------------------------------------------------------------
+
+  /** Whether the site of `url` is told this is a computer: as the person set it for that site, else
+   *  as for all of them. (A few refuse a tablet that says it is a computer: Netflix.) */
+  static boolean asComputer(String url) {
+    if (url != null && url.startsWith("http")) {
+      if (listed("tablet", url)) return false;
+      if (listed("laptop", url)) return true;
+    }
+    return cfg("computer", true);
+  }
+
+  static boolean listed(String name, String url) {
+    JSONArray l = config.optJSONArray(name);
+    if (l == null || l.length() == 0) return false;
+    String h = null;
+    try { h = Uri.parse(url).getHost(); } catch (Throwable x) { }
+    if (h == null) return false;
+    for (int i = 0; i < l.length(); i++) {
+      String s = l.optString(i);
+      if (h.equals(s) || h.endsWith("." + s)) return true;
+    }
+    return false;
+  }
+
+  /** The tab's name for the site it goes to, before it goes there. */
+  static void name(Tab t, String url) {
+    if (t.session == null || url == null || !url.startsWith("http")) return;
+    boolean d = asComputer(url);
+    if (d == t.desktop) return;
+    t.desktop = d;
+    t.session.getSettings().setUserAgentMode(d ? GeckoSessionSettings.USER_AGENT_MODE_DESKTOP : GeckoSessionSettings.USER_AGENT_MODE_MOBILE);
+  }
 
   static GeckoSession build(Tab t) {
     GeckoSessionSettings.Builder b = new GeckoSessionSettings.Builder()
@@ -284,7 +324,7 @@ public final class Qaws {
     if (t.session != null) return;
     t.profile = o.optString("profile", t.profile);
     t.priv = o.optBoolean("private", t.priv);
-    t.desktop = o.optBoolean("desktop", t.desktop);
+    t.desktop = asComputer(o.optString("url", ""));
     t.js = o.optBoolean("js", t.js);
     t.tracking = o.optBoolean("shield", t.tracking);
     t.ua = o.optString("ua", t.ua);
@@ -314,6 +354,7 @@ public final class Qaws {
   }
 
   static void load(Tab t, String url) {
+    name(t, url);
     GeckoSession.Loader l = new GeckoSession.Loader().uri(url);
     t.session.load(l);
   }
@@ -431,6 +472,7 @@ public final class Qaws {
             post("leaves", j("k", t.key, "url", r.uri));
             return GeckoResult.fromValue(AllowOrDeny.DENY);
           }
+          if (r.target != TARGET_WINDOW_NEW) name(t, r.uri);
           return GeckoResult.fromValue(AllowOrDeny.ALLOW);
         }
         post("other", j("k", t.key, "url", r.uri, "tapped", r.hasUserGesture));   // (mail, phone, maps, a store)
@@ -596,6 +638,8 @@ public final class Qaws {
       if ((i.getFlags() & android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return "";
       return d != null && (d.startsWith("http://") || d.startsWith("https://")) ? d : "";
     }
+    if (what.equals("wallpaper")) return QawsScreen.wallpaper(a);
+    if (what.equals("device")) return QawsScreen.facts(a);
     if (what.equals("isdefault")) return QawsFiles.isDefault(a) ? "1" : "0";
     if (what.equals("config") || what.equals("start")) {
       try { config = new JSONObject(key); } catch (Throwable x) { trouble("config", x); }
@@ -613,7 +657,13 @@ public final class Qaws {
     if (act != a) act = a;
     switch (what) {
       case "start": start(a); return;
-      case "config": apply(); return;
+      case "config": apply(); QawsScreen.smooth(a, cfg("smooth", true)); return;
+      case "source": {
+        // (the page's own text, as it came)
+        final Tab q = tabs.get(key);
+        if (q != null) load(q, "view-source:" + q.url);
+        return;
+      }
       case "warm": {
         // (the way to a site opened -- its name looked up, its handshake done -- before it is gone to)
         if (runtime == null || !key.startsWith("http") || key.equals(warmed)) return;
@@ -679,10 +729,9 @@ public final class Qaws {
       }
       case "set": {
         GeckoSessionSettings g = s.getSettings();
-        if (arg.equals("desktop")) {
-          t.desktop = arg2.equals("1");
-          g.setUserAgentMode(t.desktop ? GeckoSessionSettings.USER_AGENT_MODE_DESKTOP : GeckoSessionSettings.USER_AGENT_MODE_MOBILE);
-          s.reload();
+        if (arg.equals("desktop")) {                          // (the site's own setting has changed)
+          name(t, t.url);
+          s.reload(GeckoSession.LOAD_FLAGS_BYPASS_CACHE);
         } else if (arg.equals("js")) { t.js = arg2.equals("1"); g.setAllowJavascript(t.js); s.reload(); }
         else if (arg.equals("shield")) { t.tracking = arg2.equals("1"); g.setUseTrackingProtection(t.tracking); s.reload(); }
         else if (arg.equals("ua")) { t.ua = arg2; g.setUserAgentOverride(arg2.length() == 0 ? null : arg2); s.reload(); }
@@ -721,6 +770,7 @@ public final class Qaws {
       case "untranslate": s.getSessionTranslation().restoreOriginalPage().accept(v -> post("translated", j("k", key, "ok", true, "off", true)), x -> { }); return;
       case "text": s.getSessionPageExtractor().getPageContent().accept(v -> post("text", j("k", key, "text", v == null ? "" : v)), x -> post("text", j("k", key, "text", ""))); return;
       case "media": QawsMedia.command(t, arg, arg2); return;
+      case "over": if (t.page != null) t.page.over(arg.equals("1")); return;
       case "pop":
         // (a video alone in its page, for the small window -- or back: the page script's)
         tell(t, j("t", "pop", "on", arg.equals("1"), "auto", arg2.equals("1")));

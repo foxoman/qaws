@@ -5,7 +5,7 @@
 
 import std/[json, strutils, tables]
 import retroui, retroui/[system, device, allow, systemfiles]
-import omni, engine, state, look, acts
+import model, omni, engine, state, look, acts, easel
 
 proc permWords(p: string): string =
   ## An add-on's permission in words ("" for one that says nothing to a person).
@@ -55,6 +55,11 @@ proc done(i: int; j: JsonNode) =
     case asks[i].text2
     of "remove-addon": ask("ext.remove", asks[i].text)
     of "clear-cookies": ask("clear", "49")
+    of "drop-easel":
+      for k in 0 ..< m.easels.len:
+        if $m.easels[k].id == asks[i].text:
+          dropEasel(k)
+          break
     else: discard
   if asks[i].id > 0: answer(asks[i].id, j)
   asks.delete(i)
@@ -350,6 +355,23 @@ proc drawAsks*() =
       asks.delete(0)
     of 2: no = true
     else: discard
+  of "refused":
+    # a film service that will not play in this browser: what may help, said as it is
+    let id = (try: parseInt(q.text) except ValueError: 0)
+    let site = j{"site"}.getStr
+    let desk = isDesktop(id)
+    head("video", site & " " & tr("will not play here"))
+    paragraph(if site.endsWith("netflix.com"): tr("Netflix sends films only to browsers and devices on its own list, and no browser on an Android tablet is on it. Its app is.")
+              else: tr("This service checks the browser before it sends a film, and it turned this one down."), color = pal.soft)
+    if j{"code"}.getStr.len > 0: label(tr("Its code:") & " " & j{"code"}.getStr, color = pal.soft)
+    space(dp(4))
+    if button(tr("Open Its App"), isDefault = true, accent = true, w = w - dp(44), h = dp(44)):
+      ask("app", rowUrl(id))
+      no = true
+    if button((if desk: tr("Try Once as a Tablet") else: tr("Try Once as a Computer")), w = w - dp(44), h = dp(44)):
+      setDesktop(id, not desk)
+      no = true
+    if button(tr("Not Now"), w = w - dp(44), h = dp(44)): no = true
   of "file":
     # (the system's own picker, over the app)
     var open = true

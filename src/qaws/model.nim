@@ -6,7 +6,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
-import std/[json, os, strutils, times, sequtils, sets]
+import std/[algorithm, json, os, strutils, times, sequtils, sets]
 
 type
   RowId* = int                  ## a row's own number, never used twice
@@ -27,6 +27,9 @@ type
     icon*: string            ## the address of the site's icon
     used*: int64             ## when it was last looked at (seconds)
     zoom*: int               ## in percent (0: 100)
+    glyph*: string           ## the person's own icon for it: one of the app's, or an emoji
+    feed*: string            ## (a folder) a live one: the address its newest pages come from
+    fed*: int64              ## ... when they last did
     desktop*: bool
   Split* = object
     ## Tabs shown side by side: two to four.
@@ -39,6 +42,9 @@ type
     name*, icon*: string     ## its icon: an emoji or a glyph's name
     hue*: int                ## its color, 0 to 359 (-1: gray)
     depthOfColor*: int       ## how much of it, 0 to 100
+    more*: seq[int]          ## one or two more colors: the window runs from one to the next
+    source*: int             ## its color is: 0 as the settings say, 1 its own, 2 the page's, 3 the wallpaper's, 4 none
+    tone*: int               ## 0 light or dark as the settings say, 1 always light, 2 always dark
     profile*: string         ## its cookies and sign-ins ("": the first profile's)
     pinned*, today*: seq[Row]
     active*: RowId              ## the tab shown (0: none)
@@ -67,10 +73,27 @@ type
     size*: int               ## its text's size in percent (0: its own)
     hidden*: seq[string]     ## parts taken off the page
     css*, js*: string
+    flat*: bool              ## no shadows in what it draws on a canvas (slow in this engine)
   Note* = object
     id*: RowId
-    title*, text*: string
+    title*, text*: string    ## its words alone: what is searched, shown in a list, shared
+    html*: string            ## ... and as they look ("": `text` is all there is)
+    url*, site*: string      ## the page it is about ("": none), and that page's title
+    pics*: seq[string]       ## its pictures' files
+    pinned*: bool
     at*: int64
+  Easel* = object
+    ## A sheet drawn on (what is on it is kept in a file of its own).
+    id*: RowId
+    title*: string
+    at*: int64
+  Later* = object
+    ## A page to be read later, kept whole on the device (its article in a file of its own).
+    id*: RowId
+    url*, title*, site*: string
+    words*: int
+    at*: int64
+    seen*, rtl*: bool
   Model* = object
     spaces*: seq[Space]
     favs*: seq[Fav]
@@ -79,6 +102,8 @@ type
     routes*: seq[Route]
     styles*: seq[Style]
     notes*: seq[Note]
+    easels*: seq[Easel]
+    later*: seq[Later]
     at*: int                 ## the space shown
     nextId*: RowId
 
@@ -402,6 +427,151 @@ proc spaceFor*(m: Model; host: string): int =
         if m.spaces[i].id == r.space: return i
   -1
 
+# ---- a live folder -------------------------------------------------------------------------------
+
+type FeedItem* = tuple[title, url: string]
+
+proc plain(s: string): string =
+  ## A feed's words without its marks.
+  var t = s.strip
+  if t.startsWith("<![CDATA["):
+    t = t[9 .. ^1]
+    let e = t.rfind("]]>")
+    if e >= 0: t.setLen(e)
+  t = t.multiReplace(("&lt;", "<"), ("&gt;", ">"))
+  var tag = false
+  for c in t:
+    if c == '<': tag = true
+    elif c == '>' and tag: tag = false
+    elif not tag: result.add (if c in {'\n', '\r', '\t'}: ' ' else: c)
+  result = result.multiReplace(("&quot;", "\""), ("&#39;", "'"), ("&#x27;", "'"), ("&apos;", "'"), ("&#8217;", "\u2019"), ("&#8216;", "\u2018"),
+                               ("&#8220;", "\u201c"), ("&#8221;", "\u201d"), ("&#8211;", "\u2013"), ("&#8212;", "\u2014"), ("&nbsp;", " "),
+                               ("&#160;", " "), ("&amp;", "&")).splitWhitespace.join(" ")
+
+proc feedOf*(text: string; most = 12): seq[FeedItem] =
+  ## The newest pages an RSS or an Atom feed tells of.
+  let low = text.toLowerAscii
+  let word = if low.contains("<entry"): "entry" else: "item"
+  var at = 0
+  template part(b, name: string): string =
+    # (what stands between <name ...> and </name>)
+    var got = ""
+    let l = b.toLowerAscii
+    var i = l.find("<" & name)
+    while i >= 0 and i + name.len + 1 < l.len and l[i + name.len + 1] notin {'>', ' ', '\n', '\t', '/'}: i = l.find("<" & name, i + 1)
+    if i >= 0:
+      let a = l.find('>', i)
+      let z = if a >= 0: l.find("</" & name, a) else: -1
+      if a >= 0 and z > a: got = b[a + 1 ..< z]
+    got
+  while result.len < most:
+    let a = block:
+      var i = low.find("<" & word, at)
+      while i >= 0 and i + word.len + 1 < low.len and low[i + word.len + 1] notin {'>', ' ', '\n', '\t', '\r'}: i = low.find("<" & word, i + 1)
+      i
+    if a < 0: break
+    let z = low.find("</" & word, a)
+    if z < 0: break
+    at = z + 1
+    let b = text[a ..< z]
+    var url = part(b, "link").plain
+    if url.len == 0:
+      # (Atom's: <link rel="alternate" href="...">)
+      let l = b.toLowerAscii
+      var i = l.find("<link")
+      while i >= 0:
+        let e = l.find('>', i)
+        if e < 0: break
+        let t = b[i ..< e]
+        let h = t.toLowerAscii.find("href=")
+        if h >= 0 and h + 6 < t.len and ("rel=" notin t or "alternate" in t):
+          let q = t[h + 5]
+          let f = t.find(q, h + 6)
+          if f > h:
+            url = t[h + 6 ..< f].multiReplace(("&amp;", "&"))
+            break
+        i = l.find("<link", e)
+    if url.len == 0: url = part(b, "guid").plain
+    let title = part(b, "title").plain
+    if url.startsWith("http") and title.len > 0: result.add (title, url)
+
+proc feedIn*(html, base: string): string =
+  ## The feed a page names for itself ("" for none): <link type="application/rss+xml" href=...>.
+  let low = html.toLowerAscii
+  var i = low.find("<link")
+  while i >= 0:
+    let e = low.find('>', i)
+    if e < 0: return
+    let t = low[i ..< e]
+    if "application/rss+xml" in t or "application/atom+xml" in t:
+      let h = t.find("href=")
+      if h >= 0 and h + 6 < t.len:
+        let q = t[h + 5]
+        let f = t.find(q, h + 6)
+        if f > h:
+          var u = html[i + h + 6 ..< i + f].multiReplace(("&amp;", "&"))
+          let s = base.find("://")
+          let root = if s > 0: (let x = base.find('/', s + 3); if x > 0: base[0 ..< x] else: base) else: base
+          if u.startsWith("//"): u = "https:" & u
+          elif u.startsWith("/"): u = root & u
+          elif not u.startsWith("http"): u = root & "/" & u
+          return u
+    i = low.find("<link", e)
+
+proc fill*(m: var Model; folder: RowId; items: openArray[FeedItem]): seq[RowId] {.discardable.} =
+  ## A live folder's pages are now these: the ones still told of keep their rows; those gone from it.
+  let w = m.find(folder)
+  if w.i < 0 or w.section != scPinned: return
+  let depth = m.spaces[w.space].pinned[w.i].depth
+  let e = blockEnd(m.spaces[w.space].pinned, w.i)
+  var had: seq[Row]
+  for k in w.i + 1 ..< e: had.add m.spaces[w.space].pinned[k]
+  var now: seq[Row]
+  for (t, u) in items:
+    var found = false
+    for r in had.mitems:
+      if r.home == u:
+        r.title = t
+        now.add r
+        r.home = ""
+        found = true
+        break
+    if not found: now.add Row(id: m.newId, title: t, home: u, url: u, depth: depth + 1)
+  for r in had:
+    if r.home.len > 0: result.add r.id
+  var l = m.spaces[w.space].pinned
+  if e > w.i + 1: l.delete(w.i + 1 .. e - 1)
+  l.insert(now, w.i + 1)
+  l[w.i].fed = nowSec()
+  m.spaces[w.space].pinned = l
+  if m.spaces[w.space].active in result: m.spaces[w.space].active = 0
+
+proc tidy*(m: var Model; space: int): tuple[same: seq[RowId]] =
+  ## Today's tabs put by their sites, each site's together, the site used last first; what stands twice
+  ## (the same page) told, to be closed.
+  var l = m.spaces[space].today
+  var sites: seq[(string, int64)]
+  proc site(r: Row): string =
+    let a = r.url.find("://")
+    if a < 0: return r.url
+    var h = r.url[a + 3 .. ^1].split({'/', '?', '#'}, 1)[0].toLowerAscii
+    if h.startsWith("www."): h = h[4 .. ^1]
+    h
+  var seen: HashSet[string]
+  for r in l:
+    let u = r.url.split('#', 1)[0]
+    if u.len > 0 and seen.containsOrIncl(u) and r.id != m.spaces[space].active and m.splitOf(r.id) < 0: result.same.add r.id
+    let s = site(r)
+    var at = -1
+    for i, x in sites:
+      if x[0] == s: at = i
+    if at < 0: sites.add (s, r.used) else: sites[at][1] = max(sites[at][1], r.used)
+  proc last(s: string): (int64, int) =
+    for i, x in sites:
+      if x[0] == s: return (-x[1], i)
+  l = l.sortedByIt(last(site(it)))
+  m.spaces[space].today = l
+
 # ---- kept -----------------------------------------------------------------------------------------
 
 proc `%`(r: Row): JsonNode =
@@ -417,11 +587,15 @@ proc `%`(r: Row): JsonNode =
   if r.used > 0: result["used"] = %r.used
   if r.zoom > 0 and r.zoom != 100: result["zoom"] = %r.zoom
   if r.desktop: result["desktop"] = %true
+  if r.glyph.len > 0: result["glyph"] = %r.glyph
+  if r.feed.len > 0: result["feed"] = %r.feed
+  if r.fed > 0: result["fed"] = %r.fed
 
 proc rowOf(j: JsonNode): Row =
   Row(id: j{"id"}.getInt, folder: j{"folder"}.getBool, open: j{"open"}.getBool, depth: clamp(j{"depth"}.getInt, 0, 5),
       name: j{"name"}.getStr, title: j{"title"}.getStr, home: j{"home"}.getStr, url: j{"url"}.getStr,
-      icon: j{"icon"}.getStr, used: j{"used"}.getBiggestInt, zoom: j{"zoom"}.getInt, desktop: j{"desktop"}.getBool)
+      icon: j{"icon"}.getStr, used: j{"used"}.getBiggestInt, zoom: j{"zoom"}.getInt, desktop: j{"desktop"}.getBool,
+      glyph: j{"glyph"}.getStr, feed: j{"feed"}.getStr, fed: j{"fed"}.getBiggestInt)
 
 proc rows(l: openArray[Row]): JsonNode =
   result = newJArray()
@@ -443,6 +617,7 @@ proc toText*(m: Model): string =
       continue
     if i == m.at: j["at"] = %spaces.len
     spaces.add %*{"id": s.id, "name": s.name, "icon": s.icon, "hue": s.hue, "much": s.depthOfColor,
+                  "more": s.more, "source": s.source, "tone": s.tone,
                   "profile": s.profile, "active": s.active, "folded": s.folded, "pinned": rows(s.pinned), "today": rows(s.today)}
   j["spaces"] = spaces
   var l = newJArray()
@@ -464,11 +639,18 @@ proc toText*(m: Model): string =
   l = newJArray()
   for s in m.styles:
     l.add %*{"site": s.site, "on": s.on, "dark": s.dark, "hue": s.hue, "gray": s.gray, "font": s.font, "size": s.size,
-             "hidden": s.hidden, "css": s.css, "js": s.js}
+             "hidden": s.hidden, "css": s.css, "js": s.js, "flat": s.flat}
   j["styles"] = l
   l = newJArray()
-  for n in m.notes: l.add %*{"id": n.id, "title": n.title, "text": n.text, "at": n.at}
+  for n in m.notes: l.add %*{"id": n.id, "title": n.title, "text": n.text, "html": n.html, "url": n.url, "site": n.site, "pics": n.pics, "pinned": n.pinned, "at": n.at}
   j["notes"] = l
+  l = newJArray()
+  for e in m.easels: l.add %*{"id": e.id, "title": e.title, "at": e.at}
+  j["easels"] = l
+  l = newJArray()
+  for r in m.later:
+    l.add %*{"id": r.id, "url": r.url, "title": r.title, "site": r.site, "words": r.words, "at": r.at, "seen": r.seen, "rtl": r.rtl}
+  j["later"] = l
   $j
 
 proc fromText*(text: string): Model =
@@ -486,6 +668,10 @@ proc fromText*(text: string): Model =
     var x = Space(id: s{"id"}.getInt, name: s{"name"}.getStr, icon: s{"icon"}.getStr, hue: clamp(s{"hue"}.getInt(214), -1, 359),
                   depthOfColor: clamp(s{"much"}.getInt(50), 0, 100), profile: s{"profile"}.getStr,
                   active: s{"active"}.getInt, folded: s{"folded"}.getBool, pinned: rowsOf(s{"pinned"}), today: rowsOf(s{"today"}))
+    for h in s{"more"}.getElems:
+      if x.more.len < 2: x.more.add clamp(h.getInt, 0, 359)
+    x.source = clamp(s{"source"}.getInt, 0, 4)
+    x.tone = clamp(s{"tone"}.getInt, 0, 2)
     for r in x.pinned.mitems: discard fresh(r)
     for r in x.today.mitems:
       discard fresh(r)
@@ -512,11 +698,21 @@ proc fromText*(text: string): Model =
   for r in j{"routes"}.getElems: result.routes.add Route(site: r{"site"}.getStr, space: r{"space"}.getInt)
   for s in j{"styles"}.getElems:
     var x = Style(site: s{"site"}.getStr, on: s{"on"}.getBool, dark: s{"dark"}.getBool, hue: s{"hue"}.getInt(-1),
-                  gray: s{"gray"}.getInt, font: s{"font"}.getStr, size: s{"size"}.getInt, css: s{"css"}.getStr, js: s{"js"}.getStr)
+                  gray: s{"gray"}.getInt, font: s{"font"}.getStr, size: s{"size"}.getInt, css: s{"css"}.getStr, js: s{"js"}.getStr, flat: s{"flat"}.getBool)
     for h in s{"hidden"}.getElems: x.hidden.add h.getStr
     result.styles.add x
   for n in j{"notes"}.getElems:
-    result.notes.add Note(id: n{"id"}.getInt, title: n{"title"}.getStr, text: n{"text"}.getStr, at: n{"at"}.getBiggestInt)
+    var x = Note(id: n{"id"}.getInt, title: n{"title"}.getStr, text: n{"text"}.getStr, html: n{"html"}.getStr, url: n{"url"}.getStr,
+                 site: n{"site"}.getStr, pinned: n{"pinned"}.getBool, at: n{"at"}.getBiggestInt)
+    for p in n{"pics"}.getElems: x.pics.add p.getStr
+    result.notes.add x
+  for e in j{"easels"}.getElems:
+    result.easels.add Easel(id: e{"id"}.getInt, title: e{"title"}.getStr, at: e{"at"}.getBiggestInt)
+    result.nextId = max(result.nextId, e{"id"}.getInt)
+  for r in j{"later"}.getElems:
+    result.later.add Later(id: r{"id"}.getInt, url: r{"url"}.getStr, title: r{"title"}.getStr, site: r{"site"}.getStr, words: r{"words"}.getInt,
+                           at: r{"at"}.getBiggestInt, seen: r{"seen"}.getBool, rtl: r{"rtl"}.getBool)
+    result.nextId = max(result.nextId, r{"id"}.getInt)
   if result.spaces.len == 0: discard result.newSpace("Home", "home", HuesOfSpaces[0])
   result.at = clamp(j{"at"}.getInt, 0, result.spaces.high)
   for s in result.spaces.mitems:

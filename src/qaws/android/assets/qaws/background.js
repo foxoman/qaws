@@ -3,7 +3,7 @@
 // as a page loads).
 // Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 let hosts = new Set(), spared = new Set(), on = true, put = [];
-const counts = new Map();                       // (tab id -> [page's site, how many])
+const counts = new Map();                       // (tab id -> [the page's site, how many since told])
 const port = browser.runtime.connectNative("qawsBack");
 
 const hostOf = u => { try { return new URL(u).hostname; } catch (e) { return ""; } };
@@ -20,13 +20,47 @@ async function inject(list) {
   for (const p of put) try { p.unregister(); } catch (e) { }
   put = [];
   for (const it of list) {
+    // (a canvas's shadows are slow in this engine: a drawing app with many -- a map of nodes -- goes
+    // from ten pictures a second to sixty without them. Told by github.com/AnnieTheEagle/gecko-performance-fix)
+    if (it.flat) try {
+      put.push(await browser.contentScripts.register({ matches: [`*://${it.site}/*`, `*://*.${it.site}/*`], runAt: "document_start", allFrames: true,
+        js: [{ code: `for (const k of ["CanvasRenderingContext2D", "OffscreenCanvasRenderingContext2D"]) {
+          const c = window.wrappedJSObject[k];
+          if (c) Object.defineProperty(c.prototype, "shadowBlur", { configurable: true, enumerable: true,
+            get: exportFunction(() => 0, window), set: exportFunction(() => {}, window) });
+        }` }] }));
+    } catch (e) { }
     const o = { matches: it.site === "*" ? ["<all_urls>"] : [`*://${it.site}/*`, `*://*.${it.site}/*`],
-                runAt: "document_start", allFrames: !!it.frames };
+                runAt: "document_start", allFrames: !!it.frames || it.site === "*" };
     if (it.css) o.css = [{ code: it.css }];
+    if (!it.css && !it.js) continue;
     if (it.js) { o.js = [{ code: it.js }]; o.runAt = "document_idle"; }
     try { put.push(await browser.contentScripts.register(o)); }
     catch (e) { port.postMessage({ t: "badstyle", site: it.site, why: String(e) }); }
   }
+}
+
+// What is kept out is told to the engine as rules of its own: it answers each request itself, and none
+// waits for this page (a request a script must judge costs a trip to another process and back). They
+// are kept in the profile: in force from the first page of the next start.
+//   1: no request to a listed site;  2, 3: a site let be, or itself listed and gone to, has all it asks
+let last = "";
+async function rules() {
+  const list = on ? [...hosts] : [], free = [...spared];
+  const mark = list.length + "|" + list[0] + "|" + list[list.length - 1] + "|" + free.join();
+  if (mark === last) return;
+  last = mark;
+  const add = [];
+  if (list.length) {
+    add.push({ id: 1, priority: 1, action: { type: "block" }, condition: { requestDomains: list } });
+    add.push({ id: 2, priority: 2, action: { type: "allowAllRequests" }, condition: { requestDomains: list, resourceTypes: ["main_frame"] } });
+    if (free.length) add.push({ id: 3, priority: 2, action: { type: "allowAllRequests" },
+                                condition: { requestDomains: free, resourceTypes: ["main_frame"] } });
+  }
+  const kept = (await browser.storage.local.get("mark")).mark;
+  if (kept === mark && (await browser.declarativeNetRequest.getDynamicRules()).length === add.length) return;
+  await browser.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1, 2, 3], addRules: add });
+  await browser.storage.local.set({ mark });
 }
 
 port.onMessage.addListener(m => {
@@ -34,28 +68,26 @@ port.onMessage.addListener(m => {
     on = m.on;
     if (m.hosts) hosts = new Set(m.hosts);
     spared = new Set(m.spared || []);
+    if (hosts.size || !on) rules().catch(e => { last = ""; port.postMessage({ t: "badrules", why: String(e) }); });
   } else if (m.t === "inject") inject(m.items || []);
 });
 
+// (how many were kept out: counted from what failed, when it already has -- nothing waits for it)
 let told = 0;
 function tell() {
   told = 0;
   const l = [];
-  for (const [id, c] of counts) if (c[2]) { l.push([c[0], c[2]]); c[2] = 0; }
+  for (const [, c] of counts) if (c[1]) { l.push([c[0], c[1]]); c[1] = 0; }
   if (l.length) port.postMessage({ t: "kept", list: l });
 }
-
-browser.webRequest.onBeforeRequest.addListener(d => {
-  if (d.type === "main_frame") { counts.set(d.tabId, [hostOf(d.url), 0, 0]); return {}; }
-  if (!on) return {};
-  const h = hostOf(d.url);
-  if (!under(h, hosts)) return {};
+browser.webRequest.onErrorOccurred.addListener(d => {
+  if (!on || d.type === "main_frame" || !under(hostOf(d.url), hosts)) return;
   const page = hostOf(d.documentUrl || d.originUrl || "");
-  if (page && (under(page, spared) || page === h)) return {};
-  const c = counts.get(d.tabId);
-  if (c) { c[1]++; c[2]++; if (!told) told = setTimeout(tell, 400); }
-  return { cancel: true };
-}, { urls: ["<all_urls>"] }, ["blocking"]);
+  let c = counts.get(d.tabId);
+  if (!c || c[0] !== page) counts.set(d.tabId, c = [page, 0]);
+  c[1]++;
+  if (!told) told = setTimeout(tell, 500);
+}, { urls: ["<all_urls>"] });
 browser.tabs && browser.tabs.onRemoved && browser.tabs.onRemoved.addListener(id => counts.delete(id));
 
 // A video alone in its page, for the app's small window: the best one of all the page's frames is put

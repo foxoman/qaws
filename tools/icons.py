@@ -17,7 +17,8 @@ picture-in-picture-2 volume-2 volume-x house briefcase heart music code gamepad-
 circle key-round user bell map-pin mic video clipboard scissors gauge sparkles notebook-pen external-link info triangle-alert
 corner-down-left arrow-up-right layers calendar mail cookie wifi-off undo-2 keyboard layout-grid tablet paintbrush import upload
 route clock circle-stop battery-charging hard-drive send square-pen list-filter move text-cursor-input car dumbbell utensils
-film newspaper rocket cat""".split()
+film newspaper rocket cat pen highlighter eraser square minus move-up-right redo-2 rss panels-top-left hand laptop
+heading bold list list-checks text-quote""".split()
 
 def pieces(path):
     out = []
