@@ -73,11 +73,12 @@ port.onMessage.addListener(m => {
 });
 
 // (how many were kept out: counted from what failed, when it already has -- nothing waits for it)
-let told = 0;
+let told = false;
 function tell() {
-  told = 0;
+  told = false;
   const l = [];
-  for (const [, c] of counts) if (c[1]) { l.push([c[0], c[1]]); c[1] = 0; }
+  // (objects, not pairs: a list of a word and a number is refused on its way to Java)
+  for (const [, c] of counts) if (c[1]) { l.push({ host: c[0], n: c[1] }); c[1] = 0; }
   if (l.length) port.postMessage({ t: "kept", list: l });
 }
 browser.webRequest.onErrorOccurred.addListener(d => {
@@ -86,7 +87,9 @@ browser.webRequest.onErrorOccurred.addListener(d => {
   let c = counts.get(d.tabId);
   if (!c || c[0] !== page) counts.set(d.tabId, c = [page, 0]);
   c[1]++;
-  if (!told) told = setTimeout(tell, 500);
+  // (together with what fails meanwhile: a question to the browser and back is the wait -- a page out of
+  // sight has no timers here)
+  if (!told) { told = true; browser.runtime.getPlatformInfo().then(tell, tell); }
 }, { urls: ["<all_urls>"] });
 browser.tabs && browser.tabs.onRemoved && browser.tabs.onRemoved.addListener(id => counts.delete(id));
 

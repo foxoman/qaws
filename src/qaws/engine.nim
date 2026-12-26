@@ -367,8 +367,8 @@ proc handle(event: string; j: JsonNode) =
   of "back":
     if j{"t"}.getStr == "kept":
       for x in j{"list"}.getElems:
-        let host = x{0}.getStr
-        let n = x{1}.getInt
+        let host = x{"host"}.getStr
+        let n = x{"n"}.getInt
         blockedTotal += n
         if onSay != nil: onSay("kept", %*{"host": host, "n": n})
       return
