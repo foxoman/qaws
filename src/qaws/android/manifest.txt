@@ -1,5 +1,0 @@
-# What Qaws' Java and its reader need of the system (retroapk puts it in the APK's manifest).
-# The voice an article is read with: Android 11 and later show an app only the services it names.
-queries
-  intent
-    action android:name=android.intent.action.TTS_SERVICE

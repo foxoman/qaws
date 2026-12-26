@@ -1063,7 +1063,6 @@ proc said(event: string; j: JsonNode) =
     if j{"tapped"}.getBool:
       asks.add Asked(kind: "app", j: j, at: ui.now)
   of "openurl": newTab(j{"url"}.getStr)
-  of "linked": openLink(j{"url"}.getStr, quick = prefs.links == 0)
   of "noapp": tell2("No app here opens this")
   of "menu":
     pageMenu = MenuOn(id: id, x: j{"x"}.getInt, y: j{"y"}.getInt, kind: j{"type"}.getInt, link: j{"link"}.getStr,

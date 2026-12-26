@@ -23,9 +23,8 @@ var
   servedAt = 0
   freshStart = true
   floatsTold = false
+  away = false                     # the app is not on the screen, and nothing plays
   restBottom = 0                   # the system's bar under the window, the keyboard away
-when defined(android):
-  var askedLink: services.JavaAsked
 
 proc language() =
   ## The interface in the person's language: Arabic is mirrored.
@@ -39,6 +38,7 @@ proc language() =
 proc begin() =
   ## The first frame: what was kept read, the engine started, the last tab opened.
   ready = true
+  viewsSoon()                      # (pages come under the app's picture: its window made for that now)
   loadAll()
   language()
   if not prefs.met and m.spaces.len == 1 and m.spaces[0].name == "Home": m.spaces[0].name = tr("Home")
@@ -51,8 +51,6 @@ proc begin() =
   sweepStates()
   ask("ext.list")
   if not prefs.met: onTop = pnWelcome
-  let a = m.cur.active
-  if a > 0 and m.has(a): wake(a)
 
 proc background() =
   ## What plays goes on with the app away: a service of the system's holds it there.
@@ -70,16 +68,12 @@ proc background() =
 
 proc fromOutside() =
   ## Links and words other apps sent, and a page's notification pressed.
-  # (the kit's own `takeLink` first; kit 0.99.50 loses an Android app's links -- what takes shared
-  # files clears the intent before it is read for a link --, so the activity's is asked too)
   while true:
     let l = takeLink()
     if l.len == 0: break
+    # (begun again from the list of recent apps: the link is of the last time)
+    if freshStart and ask("again") == "1": continue
     openLink(l, quick = prefs.links == 0 and not freshStart)
-  when defined(android):
-    if services.askJava(askedLink):
-      let l = ask("link")
-      if l.len > 0: openLink(l, quick = prefs.links == 0 and not freshStart)
   let s = sharedIn()
   if s.text.len > 0:
     let t = s.text.strip
@@ -103,9 +97,13 @@ pauseHooks.add proc () {.nimcall.} =
   if not ready: return
   for id in panes(): keepState(id)
   keepNow(wait = true)
-  # (kit 0.99.50: its at-rest trim is never done while an app is away, and its loop turns without end
-  # waiting for it -- the trim is put off till the app is back)
-  restTrimMs = 0
+  # (nothing plays: the engine gives back what it can in a moment -- in one that spends memory to be fast, later)
+  var plays = false
+  for l in lives.values:
+    if l.media.playing: plays = true
+  if not plays:
+    away = true
+    ask("rest", (if prefs.power == 2: "60000" else: "8000"))
 
 uiLook = lookHarmony
 systemColors = false
@@ -118,7 +116,9 @@ systemFiles(true)                  # (files opened and saved through the tablet'
 
 app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
   if not ready: begin()
-  if restTrimMs == 0 and not ui.paused: restTrimMs = 3000
+  if away and not ui.paused:
+    away = false
+    ask("rest")
   when defined(qawsLog):
     if ui.paused: echo "QAWS away: frame ", ui.frameNo, " at ", ui.now
   language()
@@ -127,6 +127,10 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
     tellEngine(isDark())
   when not defined(android): fakeStep()
   fromOutside()
+  if freshStart:
+    # (the tab one was in -- or the link the app was opened with, and then not that tab too)
+    let was = m.cur.active
+    if was > 0 and m.has(was) and live(was) == nil: wake(was)
   settle()
   let a = activeId()
   let l = live(a)

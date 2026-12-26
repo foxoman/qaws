@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.1
+
+Built on Retro Nim UI 0.99.51, which mends six things Qaws had to work round.
+
+- Away from the screen Qaws rests: next to no processor time, and with a sound playing only the sound's own.
+- Away with nothing playing, the engine gives its spare memory back after 8 seconds (60 when Speed is set to Fastest).
+- The keyboard opened by itself on coming back to a page. It does not now.
+- Opened by a link from another app, Qaws loads that page alone, not the last tab too.
+- Opened again from the recent apps, it no longer opens an old link once more.
+- The window is ready for pages from its first picture, so it is not made again as the first page shows.
+- The bow stands in the status bar and on the notification, where there was a white square.
+- The first Chinese, Japanese or Korean title takes a tenth of the time and memory it did.
+- In a tab's menu the row that opens another looks like the rows beside it.
+
 ## 1.1.0
 
 Mended

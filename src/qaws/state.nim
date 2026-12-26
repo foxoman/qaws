@@ -9,7 +9,7 @@ from retroui/uirelays/services import nil
 import model, omni, engine
 
 const
-  Version* = "1.1.0"
+  Version* = "1.1.1"
   AppId* = "net.foxoman.qaws"
   Home* = "https://github.com/foxoman/qaws"
 

@@ -208,13 +208,9 @@ proc startEngine*() =
   if started: return
   started = true
   when defined(android):
-    let had = idlePollers.len
     onGlue("qaws", proc (event, data: string) =
       try: handle(event, parseJson(data))
       except CatchableError as e: echo "qaws: ", event, ": ", e.msg)
-    # (kit 0.99.50 asks for events every 50 ms, at rest too, beside being woken for each -- and a wake
-    # that comes late in one of those waits is lost. Woken alone: no turn at rest, none lost)
-    if idlePollers.len > had: idlePollers.setLen(had)
   cmd("start", $config)
 
 proc configure*() =

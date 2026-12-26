@@ -141,41 +141,13 @@ public final class Qaws {
     return m == 0 ? GeckoRuntimeSettings.ALLOW_ALL : m == 1 ? GeckoRuntimeSettings.HTTPS_ONLY_PRIVATE : GeckoRuntimeSettings.HTTPS_ONLY;
   }
 
-  /** The web address the app was opened with, once: read from the activity's own intent. */
-  static synchronized String link(Activity a) {
-    Intent i = a.getIntent();
-    if (i == null || i.getBooleanExtra("qaws.taken", false)) return "";
-    String d = i.getDataString();
-    i.putExtra("qaws.taken", true);
-    if ((i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return "";
-    return d != null && (d.startsWith("http://") || d.startsWith("https://")) ? d : "";
-  }
-
-  static boolean watching;
-
-  /** A link another app sends while Qaws is open: told at once (an app at rest looks at nothing by itself). */
-  static void watch(final Activity a) {
-    if (watching) return;
-    watching = true;
-    a.getApplication().registerActivityLifecycleCallbacks(new android.app.Application.ActivityLifecycleCallbacks() {
-      @Override public void onActivityResumed(Activity b) {
-        if (!b.getClass().getName().equals("org.retro.RetroActivity")) return;
-        String l = link(b);
-        if (l.length() > 0) post("linked", j("url", l));
-      }
-      @Override public void onActivityCreated(Activity b, android.os.Bundle s) { }
-      @Override public void onActivityStarted(Activity b) { }
-      @Override public void onActivityPaused(Activity b) { }
-      @Override public void onActivityStopped(Activity b) { }
-      @Override public void onActivitySaveInstanceState(Activity b, android.os.Bundle s) { }
-      @Override public void onActivityDestroyed(Activity b) { }
-    });
-  }
-
   static void start(Activity a) {
-    watch(a);
     if (runtime != null) return;
     act = a;
+    // (the keyboard is asked for by a box, never by the system: a page has the keys, and Android on a large
+    // screen opened the keyboard for it each time one came back to Qaws)
+    a.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        | android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED);
     GeckoRuntimeSettings.Builder b = new GeckoRuntimeSettings.Builder()
         .aboutConfigEnabled(true)
         .extensionsWebAPIEnabled(true)            // (addons.mozilla.org's own Install button works)
@@ -661,7 +633,13 @@ public final class Qaws {
       return st == null ? "" : st.toString();
     }
     if (what.equals("logins")) return QawsLogins.list(a);
-    if (what.equals("link")) return link(a);
+    // (opened again from the list of recent apps: Android gives it the link it was once opened with)
+    if (what.equals("again")) return a.getIntent() != null && (a.getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0 ? "1" : "";
+    if (what.equals("rest")) {
+      ui.removeCallbacks(rest);
+      if (key.length() > 0) ui.postDelayed(rest, Long.parseLong(key));
+      return "1";
+    }
     if (what.equals("wallpaper")) return QawsScreen.wallpaper(a);
     if (what.equals("device")) return QawsScreen.facts(a);
     if (what.equals("isdefault")) return QawsFiles.isDefault(a) ? "1" : "0";
@@ -673,6 +651,12 @@ public final class Qaws {
     }});
     return "1";
   }
+
+  /** Away for a while with nothing playing: the engine told, as the system tells an app it may end, to let go
+   *  of what it only keeps to be quick -- pictures unpacked, pages gone back from. Back before that: nothing. */
+  static final Runnable rest = new Runnable() { public void run() {
+    try { if (act != null) act.getApplication().onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE); } catch (Throwable x) { }
+  }};
 
   static org.mozilla.geckoview.GeckoWebExecutor warmer;
   static String warmed = "";
