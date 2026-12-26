@@ -471,7 +471,12 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
     # (and how fast it was: the first picture of it, all of it)
     proc sec(ms: int): string = formatFloat(float(ms) / 1000, ffDecimal, 2)
     let quickly = if l.took.done > 0: sec(l.took.seen) & " / " & sec(l.took.done) & " s" else: ""
-    say(tx, q.y + dp(8) + lineHeight(style(size = 1.05)), words & (if quickly.len > 0 and words.len > 0: "   " else: "") & quickly, c, style(size = 0.9), w = q.w - dp(52))
+    let st = style(size = 0.9)
+    let y1 = q.y + dp(8) + lineHeight(style(size = 1.05))
+    let wide = if words.len > 0: textWidth(words, st) + dp(12) else: 0
+    if words.len > 0: say(tx, y1, words, c, st, w = q.w - dp(52))
+    if quickly.len > 0 and wide < q.w - dp(130):
+      say(tx + q.w - dp(56) - textWidth(quickly, st), y1, quickly, pal.soft, st, w = textWidth(quickly, st) + dp(4))
   # the page's size
   block:
     let q = place(0, dp(48), fill = true)

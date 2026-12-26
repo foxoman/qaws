@@ -2,7 +2,7 @@
 
 ```sh
 ABI=x86_64 DEBUG=1 sh tools/build-apk.sh
-adb install -r build/qaws-1.0.0-x86_64.apk
+adb install -r build/qaws-1.1.0-x86_64.apk
 (cd tests/android/site && python3 -m http.server 8080) &
 adb shell am start -a android.intent.action.VIEW -d http://10.0.2.2:8080/index.html \
   -n net.foxoman.qaws/org.retro.RetroActivity

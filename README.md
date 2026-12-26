@@ -11,7 +11,8 @@ both on the graphics card. English and Arabic.
 
 **The sidebar.** Favorites as tiles, pinned tabs in folders, today's tabs under a line. Drag to
 order, to pin, to favorite. Swipe it to go to the next space. Today's tabs go to the archive after
-12 hours (you choose). `Ctrl+S` puts it away.
+12 hours (you choose). `Ctrl+S` puts it away: a strip of small icons stays. It takes its color from the
+space, the page or the wallpaper.
 
 **Spaces.** Each with a name, an icon and a color, and, if you want, its own sign-ins: two accounts
 of one site, one in each space. A private space keeps nothing.
@@ -22,15 +23,21 @@ as a tab.
 
 **The command bar.** `Ctrl+T`: tabs, history, commands, sums and searches in one place.
 
+**Notes beside the page.** `Ctrl+Shift+S`. Things to do with boxes to tick, headings, lists. Choose words
+in a page and press Add to Note. Each note knows the page it is about. Easels are for drawing, on a
+blank sheet or on a picture of the page.
+
+**Later, and live.** Read Later keeps an article on the tablet. A live folder has a site's newest pages.
+
 **Firefox's add-ons.** Those made for Android, from Mozilla's own site: uBlock Origin, Dark Reader,
-Bitwarden, and the rest. Qaws says what each one asks for before it is put in.
+SingleFile, and the rest. Qaws says what each one asks for before it is put in.
 
 **Quiet and private.** Ads and trackers are kept out before they load, connections are secure, and
 passwords are encrypted with a key that stays on the tablet. Qaws has no account, and sends nothing
 to its maker.
 
 **And** a reader, translation on the tablet itself, a style of your own for any site (dark, a tint,
-another font, parts hidden, CSS and scripts), notes, downloads, PDF, print, a picture of a whole
+another font, parts hidden, CSS and scripts), downloads, PDF, print, a picture of a whole
 page, an article read aloud, sound that goes on with the screen off, bookmarks and Arc's sidebar
 brought in. A video that plays follows you: leave its tab and it goes on in a small window, leave
 Qaws and it is Android's own.
@@ -46,13 +53,18 @@ Qaws and it is Android's own.
 | `Ctrl+D` | pin |
 | `Ctrl+\`, `Ctrl+Shift+\` | a page beside this one; one under it |
 | `Ctrl+S` or `F9` | the sidebar |
+| `Ctrl+Shift+S`, `Ctrl+Alt+N` | the notes beside the page; a new one |
+| `Ctrl+Shift+A` | every space at once |
+| `Ctrl+Shift+L`, `Ctrl+Shift+K` | read later; ask about this page |
+| `Ctrl+O` | keep a peek as a tab |
 | `Ctrl+F`, `Ctrl+Alt+R` | find on page; the reader |
 | `Ctrl+Shift+N`, `Ctrl+J`, `Ctrl+H`, `Ctrl+,` | private; downloads; history; settings |
 
 ## What it does not have
 
 Firefox Sync and accounts, Chrome's extensions, and Firefox's desktop-only add-ons. The engine
-Mozilla gives to other apps has none of these.
+Mozilla gives to other apps has none of these. Netflix plays in its own app: it sends films only to the
+browsers on its list, and no browser on an Android tablet is on it.
 
 ## Build it
 

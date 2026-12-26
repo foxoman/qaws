@@ -4,7 +4,7 @@
 |---|---|---|
 | **GeckoView** (Mozilla), Firefox's engine | in the APK, fetched from maven.mozilla.org as it is built, unchanged | MPL 2.0. Its source: https://github.com/mozilla-firefox/firefox. The full list of its own parts: `about:license` in the app |
 | **Retro Nim UI** (Sultan Al Isaiee), the interface | the program | MIT |
-| **Lucide** icons, some 120 of them, redrawn as lines (`src/qaws/icondata.nim`) | the program | ISC, © Lucide contributors; parts from Feather, MIT, © Cole Bemis |
+| **Lucide** icons, some 135 of them, redrawn as lines (`src/qaws/icondata.nim`) | the program | ISC, © Lucide contributors; parts from Feather, MIT, © Cole Bemis |
 | **AdAway's default blocklist** | `src/qaws/blocklist.txt` | CC BY 3.0, https://adaway.org |
 | **Anudeep's blacklist** | `src/qaws/blocklist.txt` | MIT, © Anudeep ND, https://github.com/anudeepND/blacklist |
 | **StevenBlack/hosts** | only when "Update the Ad List" is pressed: fetched to the tablet | MIT |
@@ -16,6 +16,12 @@ Qaws looks and behaves. None of its code is here.
 **Ark Browser** (© visiuun, https://github.com/visiuun/ark-browser, PolyForm Noncommercial with
 credit) was read for what its author found out about GeckoView on Android, such as the slow DNS
 question that Qaws no longer asks either. None of its code is here.
+
+**OpenArc** (MIT, © Lev Poznyakov, https://github.com/levochkaa/OpenArc) was read for what a browser of this
+kind can do: the buttons one chooses, a key that keeps a peek. None of its code is here.
+
+**gecko-performance-fix** (https://github.com/AnnieTheEagle/gecko-performance-fix) found that shadows drawn on
+a canvas are slow in this engine. The switch for it in a site's own style is Qaws's own code.
 
 Qaws is not made by, or with, Mozilla or The Browser Company. Firefox and Arc are their names.
 

@@ -1207,7 +1207,8 @@ proc said(event: string; j: JsonNode) =
   of "kept":
     let h = j{"host"}.getStr
     for i, l in lives.mpairs:
-      if (l.shownAt == 0 or ui.now - l.shownAt < 5000 or l.loading) and i > 0 and hostOf(rowUrl(i)).endsWith(h.replace("www.", "")):
+      let u = if i > 0: rowUrl(i) elif i == peeked.id: peeked.url else: ""
+      if (l.shownAt == 0 or ui.now - l.shownAt < 5000 or l.loading) and u.len > 0 and hostOf(u).endsWith(h.replace("www.", "")):
         l.kept += j{"n"}.getInt
   else: discard
 
