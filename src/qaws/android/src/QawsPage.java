@@ -5,6 +5,8 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+import android.view.View;
+import android.view.ViewParent;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import org.mozilla.geckoview.GeckoDisplay;
@@ -15,7 +17,7 @@ import org.mozilla.geckoview.GeckoDisplay;
  *  the page. The keyboard -- on the screen or a real one -- types into this view.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
-final class QawsPage extends SurfaceView implements SurfaceHolder.Callback {
+final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, ViewParent {
   final Qaws.Tab tab;
   GeckoDisplay display;
   boolean drawn;                                   // (it has a surface: a picture of it can be taken)
@@ -114,6 +116,43 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback {
     tab.session.getPanZoomController().onMotionEvent(e);
     return true;
   }
+
+  // ---- a parent of no children ----
+  // The engine tells a screen reader of what happens in a page through its view, taken for a view that
+  // holds others (its own is one): `sendEvent` stops the app when it is not. Handed on to the view this
+  // one is in, as such a view would; nothing else is ever asked of it.
+  @Override public boolean requestSendAccessibilityEvent(View child, android.view.accessibility.AccessibilityEvent e) {
+    ViewParent p = getParent();
+    return p != null && p.requestSendAccessibilityEvent(child == null ? this : child, e);
+  }
+  @Override public void requestTransparentRegion(View c) { }
+  @Override public void invalidateChild(View c, android.graphics.Rect r) { }
+  @Override public ViewParent invalidateChildInParent(int[] at, android.graphics.Rect r) { return null; }
+  @Override public void requestChildFocus(View c, View f) { }
+  @Override public void recomputeViewAttributes(View c) { }
+  @Override public void clearChildFocus(View c) { }
+  @Override public boolean getChildVisibleRect(View c, android.graphics.Rect r, android.graphics.Point o) { return false; }
+  @Override public View focusSearch(View v, int dir) { return null; }
+  @Override public View keyboardNavigationClusterSearch(View v, int dir) { return null; }
+  @Override public void bringChildToFront(View c) { }
+  @Override public void focusableViewAvailable(View v) { }
+  @Override public boolean showContextMenuForChild(View v) { return false; }
+  @Override public boolean showContextMenuForChild(View v, float x, float y) { return false; }
+  @Override public android.view.ActionMode startActionModeForChild(View v, android.view.ActionMode.Callback c) { return null; }
+  @Override public android.view.ActionMode startActionModeForChild(View v, android.view.ActionMode.Callback c, int type) { return null; }
+  @Override public void childDrawableStateChanged(View c) { }
+  @Override public void requestDisallowInterceptTouchEvent(boolean no) { }
+  @Override public boolean requestChildRectangleOnScreen(View c, android.graphics.Rect r, boolean now) { return false; }
+  @Override public void childHasTransientStateChanged(View c, boolean has) { }
+  @Override public void notifySubtreeAccessibilityStateChanged(View c, View from, int what) { }
+  @Override public boolean onStartNestedScroll(View c, View to, int axes) { return false; }
+  @Override public void onNestedScrollAccepted(View c, View to, int axes) { }
+  @Override public void onStopNestedScroll(View to) { }
+  @Override public void onNestedScroll(View to, int x, int y, int ux, int uy) { }
+  @Override public void onNestedPreScroll(View to, int x, int y, int[] used) { }
+  @Override public boolean onNestedFling(View to, float x, float y, boolean used) { return false; }
+  @Override public boolean onNestedPreFling(View to, float x, float y) { return false; }
+  @Override public boolean onNestedPrePerformAccessibilityAction(View to, int action, android.os.Bundle with) { return false; }
 
   @Override public boolean onKeyPreIme(int code, KeyEvent e) {
     return tab.session != null && tab.session.getTextInput().onKeyPreIme(code, e);

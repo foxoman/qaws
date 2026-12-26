@@ -89,7 +89,12 @@ proc pageBar(r: Rect; id: int; single: bool) =
       if hit.clicked:
         siteAnchor = q
         ask("ext.click", e, "t" & $id)
-    if l != nil and l.article:
+    for (kind, name, glyph) in PageTools:
+      if name in prefs.tools:
+        if iconButton("btool" & name & k, glyph, name, atEnd(), ink = soft).clicked:
+          if activeId() != id: show(id)
+          act(kind)
+    if l != nil and l.article and "Reader" notin prefs.tools:
       if iconButton("bread" & k, "book-open", "Reader", atEnd(), ink = soft).clicked: startReader()
     if l != nil and l.offered and l.lang != l.langTo:
       if iconButton("blang" & k, "languages", "Translate Page", atEnd(), ink = soft).clicked: act(acTranslate)
@@ -463,7 +468,10 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
                      of seOpen: (tr("Not secure"), badColor())
                      of seBroken: (tr("Its certificate cannot be trusted"), badColor())
                      else: ("", pal.soft)
-    say(tx, q.y + dp(8) + lineHeight(style(size = 1.05)), words, c, style(size = 0.9), w = q.w - dp(52))
+    # (and how fast it was: the first picture of it, all of it)
+    proc sec(ms: int): string = formatFloat(float(ms) / 1000, ffDecimal, 2)
+    let quickly = if l.took.done > 0: sec(l.took.seen) & " / " & sec(l.took.done) & " s" else: ""
+    say(tx, q.y + dp(8) + lineHeight(style(size = 1.05)), words & (if quickly.len > 0 and words.len > 0: "   " else: "") & quickly, c, style(size = 0.9), w = q.w - dp(52))
   # the page's size
   block:
     let q = place(0, dp(48), fill = true)
@@ -481,14 +489,12 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
     if zh.clicked: zoomBy(0, 100)
   # what can be done with the page: twelve things, a press each
   block:
-    const Tiles = [(acReader, "Reader", "book-open"), (acNotes, "Notes", "notebook-pen"), (acLater, "Later", "coffee"), (acAsk, "Ask", "sparkles"),
-                   (acCapture, "Draw", "pen"), (acPip, "Small Video", "picture-in-picture-2"), (acShot, "Picture", "camera"), (acShare, "Share", "share-2"),
-                   (acFind, "Find", "search"), (acPdf, "PDF", "file-text"), (acPrint, "Print", "printer"), (acSource, "Source", "code")]
     let th = dp(62)
     let q = place(0, 3 * th + dp(6), fill = true)
     let tw = q.w div 4
     let st = style(size = 0.84)
-    for i, (k, name, glyph) in Tiles:
+    for i in 0 ..< 12:
+      let (k, name, glyph) = PageTools[i]
       let c = rtl(rect(q.x + (i mod 4) * tw, q.y + dp(4) + (i div 4) * th, tw, th), q)
       let hit = control(idOfLabel("qaws:tile", name), c, arButton, name, focusable = false)
       if hit.down or (hit.hover and canHover()): roundRect(inset(c, dp(2)), dpf(12), onGround(if hit.down: 24 else: 12))
@@ -503,9 +509,6 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
     let on = host notin prefs.spared
     if rowSwitch("Keep Ads and Trackers Out", on and (prefs.ads or prefs.tracking > 0), "ads", if on: "shield-check" else: "shield-off"): spare(host, on)
     if on and l.kept > 0: label(trn(l.kept, "{n} kept out of this page", "{n} kept out of this page"), color = pal.soft)
-  if l.took.done > 0:
-    proc sec(ms: int): string = formatFloat(float(ms) / 1000, ffDecimal, 2) & " s"
-    label(tr("Seen in") & " " & sec(l.took.seen) & ", " & tr("all there in") & " " & sec(l.took.done), color = pal.soft)
   if host.len > 0 and rowSwitch("Desktop Site", isDesktop(a), "desk", "monitor"): setDesktop(a, not isDesktop(a))
   let si = styleOf(host)
   let styled0 = si >= 0 and m.styles[si].on and dragStyle(m.styles[si]).len > 0

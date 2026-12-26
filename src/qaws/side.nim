@@ -597,6 +597,19 @@ proc drawSide*(r: Rect; float0 = false) =
   y += b + dp(6)
   addressPill(rect(x, y, w, dp(42)))
   y += dp(42) + dp(10)
+  # the page's buttons the person keeps at hand
+  if prefs.tools.len > 0:
+    let tr0 = rect(x, y - dp(4), w, dp(36))
+    var n = 0
+    for (kind, name, glyph) in PageTools:
+      if name in prefs.tools: inc n
+    let step = min(dp(42), w div max(1, n))
+    var i = 0
+    for (kind, name, glyph) in PageTools:
+      if name notin prefs.tools: continue
+      if iconButton("stool" & name, glyph, name, mir(rect(x + i * step, tr0.y, min(step, dp(36)), dp(36)), tr0), ink = pal.soft, enabled = a > 0 or kind in {acNotes, acSpaces}).clicked: act(kind)
+      inc i
+    y += dp(38)
   spotsNext.setLen(0)
   let fh = favorites(rect(x, y, w, 0))
   if fh > 0: y += fh + dp(6)
@@ -636,6 +649,8 @@ proc drawSide*(r: Rect; float0 = false) =
   if not ui.mouseDown: swipeDx = 0
   swiping = false
 
+var railFor = 0                     ## (the tab the icons were last scrolled to)
+
 const RailW* = 56                   ## the sidebar put away: its icons alone, this wide (design pixels)
 
 proc drawRail*(r: Rect) =
@@ -660,6 +675,9 @@ proc drawRail*(r: Rect) =
       let row = row0
       let q0 = place(0, b + dp(2), fill = true)
       let q = rect(x, q0.y, b, b)
+      if row.id == a and railFor != a:
+        railFor = a
+        bringIntoSight(q0)
       withId(row.id):
         let id = idOf("rail")
         let h = interact(id, q, focusable = false)

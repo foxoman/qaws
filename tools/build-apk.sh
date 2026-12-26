@@ -7,6 +7,7 @@
 # Needs: Nim 2.4.4 or newer, the kit (../retroui, or nimble's) with its retroapk, a JDK (17 or newer)
 # and the Android SDK's build-tools and a platform (ANDROID_HOME). GeckoView (some 80 MB) is fetched
 # from Mozilla's Maven the first time; MAVEN_MIRROR: a folder that has it already, nothing fetched.
+# FULL=1: the libraries' classes whole and the APK packed the quick way.
 # KEY and CERT: your signing key (else retroapk's own of this computer, ~/.retro/android) -- an
 # update installs over an app only when both are signed with one key.
 #
@@ -37,6 +38,14 @@ set -- src/qaws.nim --name:Qaws --id:net.foxoman.qaws --version:"$version" --cod
   --min-sdk:26 --target-sdk:35 --nim:-d:retroFonts=none -o:"$out" "$@"
 [ -n "$MAVEN_MIRROR" ] && set -- "$@" --offline --maven-repo:"$MAVEN_MIRROR"
 [ -n "$KEY" ] && set -- "$@" --key:"$KEY" --cert:"$CERT"
+# (what nothing uses of the libraries' classes left out: R8, which comes in the SDK's d8.jar)
+r8=${RETRO_R8_JAR:-$(ls -d "$ANDROID_HOME"/build-tools/*/lib/d8.jar 2>/dev/null | tail -1)}
+if [ -z "$FULL" ] && [ -f "$r8" ]; then
+  export RETRO_R8_JAR=$r8
+  set -- "$@" --shrink --keep-rules:src/qaws/android/keep.pro
+fi
 [ -n "$DEBUG" ] && set -- "$@" --debuggable --nim:-d:qawsLog
 "$retroapk" "$@"
+# (and all of it deflated as hard as it goes: some 12 MB less to download)
+[ -z "$DEBUG$FULL" ] && python3 tools/pack.py "$out" "${KEY:-$HOME/.retro/android/debug-key.pem}" "${CERT:-$HOME/.retro/android/debug-cert.der}"
 ls -l "$out"

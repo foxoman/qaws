@@ -10,6 +10,7 @@ import model, omni, engine, state, look, acts
 const
   Box = "\xE2\x98\x90"                ## U+2610, an empty box: a paragraph that begins with one is a thing to do
   Tick = "\xE2\x98\x91"               ## U+2611, and one that is done
+  Gap = "\xE2\x80\x83"                ## U+2003 after it: a font that has no box borrows one wider than it says
 
 var
   doc: RichDoc                        ## the open note's text
@@ -82,7 +83,7 @@ proc nameOf(n: Note): string =
   ## What a list calls it: its title, its first line, the page it is about.
   if n.title.strip.len > 0: return n.title
   for l in n.text.splitLines:
-    let t = l.strip(chars = {' ', '>', '-', '\t'}).replace(Box, "").replace(Tick, "").strip
+    let t = l.strip(chars = {' ', '>', '-', '\t'}).multiReplace((Box, ""), (Tick, ""), (Gap, "")).strip
     if t.len > 0: return t
   if n.site.len > 0: n.site else: tr("New Note")
 
@@ -95,7 +96,7 @@ proc gist(n: Note): string =
     if not named:
       named = true
       continue
-    result.add (if result.len > 0: "  " else: "") & t
+    result.add (if result.len > 0: "  " else: "") & t.replace(Gap, " ")
     if result.len > 140: return
 
 # ---- what comes into a note ------------------------------------------------------------------------
@@ -184,7 +185,7 @@ proc boxed(d: RichDoc; p: int): int =
 
 proc strikeAll(d: var RichDoc; p: int; on: bool) =
   let n = d.paras[p].paraText.len
-  let from0 = min(n, Box.len + 1)
+  let from0 = min(n, Box.len + Gap.len)
   if n <= from0: return
   let (a, b) = d.richSelection
   richSelect(d, RichPos(para: p, off: from0), RichPos(para: p, off: n))
@@ -198,10 +199,11 @@ proc setBox(d: var RichDoc; p, to: int) =
   let c = d.richCaret
   let t = d.paras[p].paraText
   var had = if was > 0: Box.len else: 0
-  if had > 0 and t.len > had and t[had] == ' ' and to == 0: inc had
+  if had > 0 and to == 0:
+    if t.substr(had).startsWith(Gap): had += Gap.len elif t.len > had and t[had] == ' ': inc had
   let put = case to
-            of 1: (if was > 0: Box else: Box & " ")
-            of 2: (if was > 0: Tick else: Tick & " ")
+            of 1: (if was > 0: Box else: Box & Gap)
+            of 2: (if was > 0: Tick else: Tick & Gap)
             else: ""
   if was == 2: strikeAll(d, p, false)
   richReplace(d, RichPos(para: p, off: 0), RichPos(para: p, off: had), put)
@@ -216,13 +218,13 @@ proc begun(d: var RichDoc; paras0: int) =
   let p = c.para
   if d.paras.len == paras0 + 1 and p > 0 and boxed(d, p - 1) > 0 and boxed(d, p) == 0:
     let was = d.paras[p - 1].paraText
-    let rest = was.replace(Box, "").replace(Tick, "").strip
+    let rest = was.multiReplace((Box, ""), (Tick, ""), (Gap, "")).strip
     if rest.len == 0 and d.paras[p].paraText.len == 0:
       # (Enter on an empty one: the list ends)
       richReplace(d, RichPos(para: p - 1, off: 0), RichPos(para: p, off: 0), "")
     else:
-      richReplace(d, RichPos(para: p, off: 0), RichPos(para: p, off: 0), Box & " ")
-      let e = RichPos(para: p, off: Box.len + 1)
+      richReplace(d, RichPos(para: p, off: 0), RichPos(para: p, off: 0), Box & Gap)
+      let e = RichPos(para: p, off: Box.len + Gap.len)
       richSelect(d, e, RichPos(para: p, off: d.paras[p].paraText.len))
       if richState(d).strike: richStrike(d)
       richSelect(d, e, e)
@@ -249,8 +251,8 @@ proc begun(d: var RichDoc; paras0: int) =
   of "[] ", "[ ] ", "[]", "[x] ":
     if head == "[]" : return
     cut()
-    richReplace(d, RichPos(para: p, off: 0), RichPos(para: p, off: 0), (if head == "[x] ": Tick else: Box) & " ")
-    let e = RichPos(para: p, off: Box.len + 1)
+    richReplace(d, RichPos(para: p, off: 0), RichPos(para: p, off: 0), (if head == "[x] ": Tick else: Box) & Gap)
+    let e = RichPos(para: p, off: Box.len + Gap.len)
     richSelect(d, e, e)
   else: discard
 
@@ -339,7 +341,8 @@ proc list(r: Rect) =
 proc pictures(i: int; w: int) =
   ## Its pictures in a row, each pressed for what can be done with it.
   let h = dp(84)
-  let r = place(0, h, fill = true)
+  let all0 = place(0, h, fill = true)
+  let r = rect(all0.x + dp(8), all0.y, all0.w - dp(8), h)
   let cw = dp(112)
   let all = m.notes[i].pics.len * (cw + dp(8))
   let sid = idOfLabel("qaws", "notepics")
@@ -352,15 +355,8 @@ proc pictures(i: int; w: int) =
   for k, f in m.notes[i].pics:
     let q = rect(r.x + k * (cw + dp(8)) - st.aux, r.y, cw, h)
     if q.x + q.w < r.x or q.x > r.x + r.w: continue
-    let b = pictureBitmap(f, cw * 2, h * 2)
-    if b != nil and b.w > 0 and b.h > 0:
-      # (its top part, as wide as the cell)
-      let hh = max(h, cw * b.h div b.w)
-      pushClip(q)
-      drawBitmap(rect(q.x, q.y, cw, hh), b)
-      popClip()
-      roundFrame(q, dpf(8), dpf(1), withAlpha(pal.ink, 50))
-    else: roundRect(q, dpf(8), onGround(18))
+    let b = pictureBitmap(f, cw, h)
+    if b != nil: drawBitmap(q, b, dpf(8)) else: roundRect(q, dpf(8), onGround(18))
     if hit.clicked and mouseIn(q):
       picOf = k
       openPopupMenu("qaws:notepic", ui.mx, ui.my)
@@ -457,8 +453,8 @@ proc write(r: Rect; i: int) =
     noteFocus = false
     takeKeys()
     focusFirstText()
-  if ui.pressed and mouseIn(er): downAt = (ui.mx, ui.my, true, richFocused(doc))
-  let did = richEdit(doc, er.h, key = "qaws:note", placeholder = tr("Write here, or choose words on the page and press Add to Note"))
+  if ui.pressed and mouseIn(er) and canInput() and ui.popup == 0: downAt = (ui.mx, ui.my, true, richFocused(doc))
+  let did = richEdit(doc, er.h, key = "qaws:note", placeholder = tr("Write here"))
   ui.theme = t0
   # (no box round it: the sheet itself is written on)
   roundFrame(inset(er, -1), dpf(12), dpf(3), pal.card)
@@ -476,7 +472,11 @@ proc write(r: Rect; i: int) =
       setBox(doc, a.para, if boxed(doc, a.para) == 1: 2 else: 1)
       dress(doc)
       touched()
-      if not downAt.had: ui.focus = Id(0)
+      if not downAt.had:
+        # (a box ticked is not writing: no keyboard for it)
+        ui.focus = Id(0)
+        ui.takesText = false
+        ui.editsText = false
   if richClickedLink(doc).len > 0: newTab(toUrl(richClickedLink(doc)))
   ui.m.gap = gapWas
   discard popFrame()
@@ -547,7 +547,7 @@ proc notesGone*() =
 
 proc textOf(n: Note): string =
   let t = nameOf(n)
-  t & "\n" & (if n.url.len > 0: n.url & "\n" else: "") & "\n" & n.text
+  t & "\n" & (if n.url.len > 0: n.url & "\n" else: "") & "\n" & n.text.replace(Gap, " ")
 
 proc noteMenus*() =
   ## What can be done with a note, with a picture in it, what can be put in it; what came from pages taken in.

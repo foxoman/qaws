@@ -735,6 +735,14 @@ const Acts*: seq[Act] = @[
   (acCapture, "Capture to an Easel", "camera", "", "screenshot draw annotate"), (acSource, "Page Source", "code", "", "html view"),
   (acDefault, "Make Qaws the Default Browser", "check", "", ""), (acSettings, "Settings", "settings", "Ctrl+,", "preferences options")]
 
+const PageTools*: seq[tuple[kind: ActKind; name, icon: string]] = @[
+  ## What can be done with a page, a press each: the site card's tiles, and what the person may keep at hand.
+  (acReader, "Reader", "book-open"), (acNotes, "Notes", "notebook-pen"), (acLater, "Later", "coffee"), (acAsk, "Ask", "sparkles"),
+  (acCapture, "Draw", "pen"), (acPip, "Small Video", "picture-in-picture-2"), (acShot, "Picture", "camera"), (acShare, "Share", "share-2"),
+  (acFind, "Find", "search"), (acPdf, "PDF", "file-text"), (acPrint, "Print", "printer"), (acSource, "Source", "code"),
+  # (these for the buttons at hand alone)
+  (acTranslate, "Translate Page", "languages"), (acSplit, "Split View", "columns-2"), (acDesktop, "Desktop Site", "monitor"), (acSpaces, "Every Space", "layout-grid")]
+
 proc openLib*(t: LibTab) =
   if t == ltNotes:
     # (the notes have a page of their own)
@@ -875,6 +883,8 @@ proc doKey*(name: string): bool =
   of "Ctrl+L", "Ctrl+K":
     let a = activeId()
     if name == "Ctrl+L" and a > 0 and onTop == pnNone: startBar(rowUrl(a), a) else: startBar()
+  of "Ctrl+O":
+    if peeked.open: keepPeek()
   of "F9": act(acSide)
   of "F5": act(acReload)
   of "F3": act(acFind)
@@ -1053,6 +1063,7 @@ proc said(event: string; j: JsonNode) =
     if j{"tapped"}.getBool:
       asks.add Asked(kind: "app", j: j, at: ui.now)
   of "openurl": newTab(j{"url"}.getStr)
+  of "linked": openLink(j{"url"}.getStr, quick = prefs.links == 0)
   of "noapp": tell2("No app here opens this")
   of "menu":
     pageMenu = MenuOn(id: id, x: j{"x"}.getInt, y: j{"y"}.getInt, kind: j{"type"}.getInt, link: j{"link"}.getStr,

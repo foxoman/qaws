@@ -91,7 +91,7 @@ const Arabic* = @[
   ("sites", "موقعًا"), ("let be", "مسموح"), ("Getting the newest list", "جارٍ جلب أحدث قائمة"), ("The list is new", "القائمة محدثة"), ("The list did not come", "لم تصل القائمة"),
   ("Connections", "الاتصالات"), ("Secure Connections Only", "الاتصالات الآمنة فقط"), ("Secure DNS", "DNS آمن"), ("Only", "فقط"), ("Warn of Dangerous Sites", "التحذير من المواقع الخطرة"),
   ("What Sites Learn", "ما تعرفه المواقع"), ("Ask Sites Not to Sell Your Data", "طلب عدم بيع بياناتك"), ("Take Tracking Codes Off Links", "إزالة رموز التتبع من الروابط"), ("Videos That Play by Themselves", "الفيديو الذي يعمل وحده"),
-  ("All", "الكل"), ("Silent", "الصامت"), ("None", "لا شيء"), ("Protected Video (DRM)", "الفيديو المحمي (DRM)"), ("Netflix and others need it.", "تحتاجه نتفليكس وغيرها."), ("Offer to Keep Passwords", "عرض حفظ كلمات المرور"), ("See Passwords", "عرض كلمات المرور"),
+  ("All", "الكل"), ("Silent", "الصامت"), ("None", "لا شيء"), ("Protected Video (DRM)", "الفيديو المحمي (DRM)"), ("Paid films and series need it.", "تحتاجه الأفلام والمسلسلات المدفوعة."), ("Offer to Keep Passwords", "عرض حفظ كلمات المرور"), ("See Passwords", "عرض كلمات المرور"),
   ("What sites keep on this device, for every space.", "ما تحفظه المواقع على هذا الجهاز، لكل المساحات."), ("Cookies and Sign-ins", "ملفات الارتباط وتسجيلات الدخول"), ("Clear every cookie?", "مسح كل ملفات الارتباط؟"),
   ("You will be signed out of every site, in every space.", "ستُسجَّل خروجك من كل المواقع في كل المساحات."), ("Pictures and Pages Kept for Speed", "الصور والصفحات المحفوظة للسرعة"), ("What You Allowed Sites", "ما سمحت به للمواقع"),
   ("Today's Tabs", "تبويبات اليوم"), ("Tabs that play, or stand in a split, always stay.", "التبويبات التي تعمل أو في تقسيم تبقى دائمًا."), ("Archived After", "تُؤرشف بعد"), ("Pinned Tabs", "التبويبات المثبتة"),
@@ -154,7 +154,7 @@ const Arabic* = @[
   ("Put", "وضع"), ("Nothing more", "لا شيء بعد"), ("Find in Notes", "ابحث في الملاحظات"), ("Write it down", "دوّنها"), ("A note stands beside the page. Choose words on a page and press Add to Note, and they are kept with where they came from.", "الملاحظة تقف بجانب الصفحة. حدد كلمات في صفحة واضغط «إضافة إلى ملاحظة» فتُحفظ مع مصدرها."),
   ("About This Site", "عن هذا الموقع"), ("Pinned", "المثبتة"), ("Things to Do", "مهام"), ("Heading", "عنوان"), ("Bold", "عريض"),
   ("List", "قائمة"), ("Quote", "اقتباس"), ("Link", "رابط"), ("Open This Link", "فتح هذا الرابط"), ("Add to This Note", "أضف إلى الملاحظة"),
-  ("Add to Note", "إضافة إلى ملاحظة"), ("Open the Page", "فتح الصفحة"), ("Not About This Page", "ليست عن هذه الصفحة"), ("Write here, or choose words on the page and press Add to Note", "اكتب هنا، أو حدد كلمات في الصفحة واضغط «إضافة إلى ملاحظة»"), ("All Notes", "كل الملاحظات"),
+  ("Add to Note", "إضافة إلى ملاحظة"), ("Open the Page", "فتح الصفحة"), ("Not About This Page", "ليست عن هذه الصفحة"), ("Write here", "اكتب هنا"), ("All Notes", "كل الملاحظات"),
   ("Beside the Page", "بجانب الصفحة"), ("Large", "كبيرة"), ("Choose a note, or begin one", "اختر ملاحظة أو ابدأ واحدة"), ("Pin Note", "تثبيت الملاحظة"), ("Unpin Note", "إلغاء تثبيت الملاحظة"),
   ("Make It About This Page", "اجعلها عن هذه الصفحة"), ("Save as a File...", "حفظ كملف..."), ("Copy as a New Note", "نسخ إلى ملاحظة جديدة"), ("Delete Note", "حذف الملاحظة"), ("The Words Chosen on the Page", "الكلمات المحددة في الصفحة"),
   ("The Page's Link", "رابط الصفحة"), ("A Picture of the Page", "صورة للصفحة"), ("A Picture from the Device...", "صورة من الجهاز..."), ("Every Open Tab, as Links", "كل التبويبات المفتوحة كروابط"), ("The Date and Time", "التاريخ والوقت"),
@@ -179,4 +179,6 @@ const Arabic* = @[
   ("The address of a site or of its feed. Its newest pages stand in the folder, looked up twice an hour.", "عنوان موقع أو خلاصة أخباره. أحدث صفحاته تقف في المجلد، وتُحدّث مرتين في الساعة."), ("Follow", "متابعة"), ("Change Icon", "تغيير الأيقونة"), ("Change Icon...", "تغيير الأيقونة..."), ("Use It", "استخدامه"),
   ("Its Own Icon", "أيقونته الأصلية"), ("Every Space", "كل المساحات"), ("Find a tab", "ابحث عن تبويب"), ("will not play here", "لا يعمل هنا"), ("Netflix sends films only to browsers and devices on its own list, and no browser on an Android tablet is on it. Its app is.", "ترسل Netflix أفلامها إلى المتصفحات والأجهزة التي في قائمتها فقط، وليس فيها متصفح على أجهزة أندرويد اللوحية. تطبيقها فيها."),
   ("This service checks the browser before it sends a film, and it turned this one down.", "تفحص هذه الخدمة المتصفح قبل أن ترسل الفيلم، وقد رفضت هذا."), ("Its code:", "رمزه:"), ("Open Its App", "فتح تطبيقه"), ("Try Once as a Tablet", "جرّب كجهاز لوحي"), ("Try Once as a Computer", "جرّب كحاسوب"),
-  ("Get the Newest Now", "جلب الأحدث الآن"), ("Stop Following", "إيقاف المتابعة")]
+  ("Get the Newest Now", "جلب الأحدث الآن"), ("Stop Following", "إيقاف المتابعة"),
+  ("Buttons at Hand", "أزرار في متناول اليد"), ("Pressed here, a button stands in the sidebar and on the page's bar. All of them are on the site's card.", "اضغط زرًا هنا ليقف في الشريط الجانبي وعلى شريط الصفحة. وكلها في بطاقة الموقع."),
+  ("Screen Readers", "قارئات الشاشة")]

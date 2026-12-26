@@ -23,6 +23,7 @@ var
   servedAt = 0
   freshStart = true
   floatsTold = false
+  restBottom = 0                   # the system's bar under the window, the keyboard away
 when defined(android):
   var askedLink: services.JavaAsked
 
@@ -158,8 +159,11 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
   if not beside and not narrow and prefs.side: sideFloat = false
   let t0 = if prefs.motion: animated(if beside: 1.0 else: 0.0, 220, "qaws:side") else: (if beside: 1.0 else: 0.0)
   sideT = t0
-  let safe = rect(ui.safe.left, ui.safe.top, ui.w - ui.safe.left - ui.safe.right, ui.h - ui.safe.top - ui.safe.bottom)
   let kb = keyboardRect()
+  if kb.h == 0: restBottom = ui.safe.bottom
+  # (the keyboard up for a note: the sidebar and the page stay as they are under it, nothing laid out again)
+  let writing = noteSide and onTop == pnNone and kb.h > 0 and not barOpen and ui.focus != 0
+  let safe = rect(ui.safe.left, ui.safe.top, ui.w - ui.safe.left - ui.safe.right, ui.h - ui.safe.top - (if writing: restBottom else: ui.safe.bottom))
   let foot = if kb.h > 0: kb.y else: safe.y + safe.h
   let gap = dp(8)
   let bar = case prefs.bar
@@ -182,7 +186,6 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
   let noted = noteSide and onTop == pnNone and not full
   let noteW = if noted: min(dp(prefs.noteW), (safe.w - sideNow) div 2) else: 0
   let nr = sided(rect(safe.x + safe.w - gap - noteW, safe.y + gap, noteW, foot - safe.y - 2 * gap))
-  let writing = noted and kb.h > 0 and not barOpen and ui.focus != 0
   let low = if writing: safe.y + safe.h else: foot
   let area = sided(rect(safe.x + sideNow + left, safe.y + gap, safe.w - sideNow - left - gap - (if noted: noteW + gap else: 0), low - safe.y - 2 * gap))
   covered = ui.popup != 0 or barOpen or asks.len > 0 or peeked.open or siteCard or extPopup.id != 0 or sideFloat or

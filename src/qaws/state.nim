@@ -62,6 +62,8 @@ type
     colorFrom*: int = 0           ## the window's color: 0 each space's own, 1 the page's, 2 the wallpaper's, 3 none
     away*: int = 0                ## the sidebar put away: 0 small icons, 1 gone
     right*: bool = false          ## the sidebar at the window's end
+    helpers*: int = 0             ## screen readers and the like: 0 when one is on, 1 always, 2 never (the engine's tree of a page costs speed)
+    tools*: seq[string]           ## the page's buttons the person wants at hand (`PageTools`' names), in their order
     noteW*: int = 380             ## the notes' width beside a page (design pixels)
     quick*: seq[string]           ## the person's own words in the command bar: "word\taddress"
     helper*: int = 0              ## who is asked about a page (`Helpers`)
@@ -269,7 +271,7 @@ const PageKeys* = ["Ctrl+T", "Ctrl+L", "Ctrl+K", "Ctrl+W", "Ctrl+Shift+T", "Ctrl
   "Ctrl+=", "Ctrl+-", "Ctrl+0", "Ctrl+Shift+C", "Ctrl+Shift+D", "Ctrl+P", "Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5",
   "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9", "Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Alt+7", "Alt+8", "Alt+9",
   "Alt+Left", "Alt+Right", "Ctrl+Alt+Left", "Ctrl+Alt+Right", "Ctrl+Alt+R", "F11", "Ctrl+Shift+E", "Ctrl+Shift+S", "Ctrl+Alt+N",
-  "Ctrl+Shift+A", "Ctrl+Shift+L", "Ctrl+Shift+K", "Back"]
+  "Ctrl+Shift+A", "Ctrl+Shift+L", "Ctrl+Shift+K", "Ctrl+O", "Back"]
   ## The app's own shortcuts, kept from the pages.
 
 proc speedSettings*(): JsonNode =
@@ -351,7 +353,7 @@ proc tellEngine*(dark: bool) =
     if code > 0: ks.add %*[code, mods, k]
   config = %*{"tracking": prefs.tracking, "https": prefs.https, "gpc": prefs.gpc, "safebrowsing": prefs.safe,
     "stripparams": prefs.strip, "js": prefs.js, "webfonts": prefs.webfonts, "logins": prefs.logins, "drm": prefs.drm,
-    "autoplay": prefs.autoplay, "doh": prefs.doh, "computer": prefs.computer, "tablet": prefs.asTablet, "laptop": prefs.asLaptop, "smooth": prefs.smooth, "zygote": true, "slow": defined(qawsLog), "alwayszoom": prefs.alwaysZoom, "fontsize": prefs.textSize / 100,
+    "autoplay": prefs.autoplay, "doh": prefs.doh, "computer": prefs.computer, "tablet": prefs.asTablet, "laptop": prefs.asLaptop, "smooth": prefs.smooth, "helpers": prefs.helpers, "zygote": true, "slow": defined(qawsLog), "alwayszoom": prefs.alwaysZoom, "fontsize": prefs.textSize / 100,
     "scheme": (if prefs.pageDark == 1: 1 elif prefs.pageDark == 2: 2 elif dark: 2 else: 1),
     "keys": ks, "prefs": speedSettings(), "locales": (if arabic: %*["ar", "en-US"] else: %*["en-US", "ar"]),
     "errors": {"dir": (if arabic: "rtl" else: "ltr"), "again": tr("Try again"), "anyway": tr("Continue anyway"),

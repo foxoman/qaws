@@ -41,6 +41,7 @@ type
     preview*: string
     media*: Media
     shownAt*: int            ## (`ui.now` it was last on the screen)
+    want: string             ## (the address asked for)
     blank: bool              ## (what loads is about:blank: before the page itself, mostly)
     blankAt: int
     padOn: bool
@@ -249,6 +250,9 @@ proc openTab*(id: int; url: string; profile = ""; private = false; desktop = fal
   l.asleep = false
   l.gone = false
   l.painted = false
+  l.want = url
+  l.blank = true                    # (the engine's own empty page comes first: its picture is not the page's)
+  l.blankAt = 0
   l.loading = true
   l.progress = 5
   cmd("open", l.key, $(%*{"url": url, "profile": profile, "private": private, "desktop": desktop, "js": js,
@@ -257,6 +261,7 @@ proc openTab*(id: int; url: string; profile = ""; private = false; desktop = fal
 proc go*(id: int; url: string) =
   let l = live(id)
   if l != nil and l.started and not l.asleep and not l.gone:
+    l.want = url
     l.loading = true
     l.progress = 5
     cmd("load", l.key, url)
@@ -277,6 +282,8 @@ proc sleepTab*(id: int) =
   l.asleep = true
   l.over = false
   l.painted = false
+  l.blank = true
+  l.blankAt = 0
   l.loading = false
   l.active = false
   l.media = Media()
@@ -310,7 +317,7 @@ proc drawPage*(id: int; r: Rect; clear: bool) =
   let l = live(id)
   if l == nil or r.w <= 0 or r.h <= 0: return
   l.shownAt = ui.now
-  if not l.painted and l.blank and l.blankAt > 0:
+  if not l.painted and l.blank and l.blankAt > 0 and l.want in ["", "about:blank"]:
     # (an empty page that stays empty -- a window a page opened to write in -- is shown after a moment)
     if ui.now - l.blankAt > 1500: l.painted = true
     else: wakeIn(1550)

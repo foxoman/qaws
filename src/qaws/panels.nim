@@ -453,7 +453,7 @@ proc diagnostics*(): string =
     if l.painted: inc painted
   result.add ", " & $asleep & " asleep, " & $painted & " drawn\nAdd-ons: "
   for a in addons: result.add a.name & " " & a.version & (if a.on: "" else: " (off)") & "; "
-  result.add "\nSettings: " & "touch " & $prefs.touch & ", tracking " & $prefs.tracking & ", ads " & $prefs.ads & " (" & $listCount & "), https " & $prefs.https & ", doh " & $prefs.doh & ", power " & $prefs.power & ", color " & $prefs.colorFrom
+  result.add "\nSettings: " & "touch " & $prefs.touch & ", tracking " & $prefs.tracking & ", ads " & $prefs.ads & " (" & $listCount & "), https " & $prefs.https & ", doh " & $prefs.doh & ", helpers " & $prefs.helpers & ", power " & $prefs.power & ", color " & $prefs.colorFrom
   result.add "\n\nTroubles:\n" & (if troubles.len == 0: "none\n" else: troubles.join("\n") & "\n")
   let log = speedLogText()
   if log.len > 0: result.add "\n" & log
@@ -527,6 +527,24 @@ proc settingsPanel*(r: Rect) =
         if pick("Its Side", side0, (if arabic: ["Right", "Left"] else: ["Left", "Right"]), "columns-2"):
           prefs.right = side0 == 1
           prefsChanged()
+      tableGroup("Buttons at Hand", "Pressed here, a button stands in the sidebar and on the page's bar. All of them are on the site's card."):
+        let cols = 8
+        let r0 = place(0, dp(124), fill = true)
+        let cw = (r0.w - dp(16)) div cols
+        for i, (kind, name, glyph) in PageTools:
+          let c = rtl(rect(r0.x + dp(8) + (i mod cols) * cw, r0.y + dp(4) + (i div cols) * dp(58), cw, dp(58)), r0)
+          let on = name in prefs.tools
+          let h = control(idOfLabel("qaws:hand", name), c, arCheckBox, name, focusable = false, checked = on)
+          let q = inset(c, dp(3))
+          if on: roundRect(q, dpf(12), withAlpha(pal.accent, if pal.dark: 80 else: 40)) elif h.hover and canHover(): roundRect(q, dpf(12), onGround(12))
+          icon(glyph, c.x + c.w div 2, c.y + dp(20), dp(19), if on: pal.accent else: pal.ink)
+          let st = style(size = 0.78)
+          let words = tr(name)
+          let ww = min(textWidth(words, st), c.w - dp(4))
+          say(c.x + (c.w - ww) div 2, c.y + dp(36), words, if on: pal.accent else: pal.soft, st, w = ww + dp(2))
+          if h.clicked:
+            if on: prefs.tools.delete(prefs.tools.find(name)) else: prefs.tools.add name
+            prefsChanged()
       tableGroup "":
         told sw("Sites as on a Computer", prefs.computer, about = "For the tabs you open next. One tab: Desktop Site, on its site's card.")
       tableGroup "Text in Pages":
@@ -562,6 +580,7 @@ proc settingsPanel*(r: Rect) =
           prefs.quick.delete(gone)
           prefsChanged()
         inGroup(dp(54)):
+          ui.m.gap = dp(8)
           row([dp(110), -1, 0]):
             discard edit(quickWord, hint = tr("Word"), h = dp(42))
             discard edit(quickTo, hint = "https://example.com/?q=%s", h = dp(42))
@@ -586,6 +605,7 @@ proc settingsPanel*(r: Rect) =
           tell2("Works the next time Qaws opens")
         told sw("Fastest Screen Rate", prefs.smooth, about = "Asks the tablet for its smoothest picture while Qaws is open. Off saves some battery.")
         told sw("Taps at Once", prefs.taps, about = "No wait for a second tap. Two fingers zoom; two taps do not.")
+        told pick("Screen Readers", prefs.helpers, ["Automatic", "Always", "Never"], "volume-2")
         told sw("Direct Touch", prefs.touch, about = "Fingers go straight to the page. Turn it off if scrolling misbehaves.")
         told sw("Smooth Scrolling and Motion", prefs.motion)
       tableGroup("Loading", "Changes work on the next page you open."):
@@ -633,7 +653,7 @@ proc settingsPanel*(r: Rect) =
           prefsChanged()
           tellStyles()
         told pick("Videos That Play by Themselves", prefs.autoplay, ["All", "Silent", "None"], "play")
-        told sw("Protected Video (DRM)", prefs.drm, about = "Netflix and others need it.")
+        told sw("Protected Video (DRM)", prefs.drm, about = "Paid films and series need it.")
       tableGroup "Passwords":
         told sw("Offer to Keep Passwords", prefs.logins)
         if tableRow(tr("See Passwords"), accessory = taChevron).clicked: openLib(ltPasswords)

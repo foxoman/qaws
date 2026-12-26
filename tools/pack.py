@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Packs an APK again as small as it goes: python3 tools/pack.py APP.apk KEY.pem CERT.der
+
+Every compressed entry deflated anew at the highest level (with libdeflate where it is there: pip install
+deflate; else zlib's), what must lie uncompressed left as it is; then aligned to 16 KB pages and signed with
+the same key. What is in it does not change by a byte. Needs the Android SDK's zipalign and apksigner.
+
+Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net"""
+import glob, os, struct, subprocess, sys, tempfile, zipfile, zlib
+
+try:
+    import deflate
+    def pack(b): return deflate.deflate_compress(b, 12)
+except ImportError:
+    def pack(b):
+        c = zlib.compressobj(9, zlib.DEFLATED, -15, 9)
+        return c.compress(b) + c.flush()
+
+def again(src, dst):
+    out, central, n = open(dst, "wb"), [], 0
+    with zipfile.ZipFile(src) as z:
+        for i in z.infolist():
+            if i.filename.startswith("META-INF/") and i.filename.endswith((".SF", ".RSA", ".MF", ".EC")): continue
+            raw = z.read(i)
+            name = i.filename.encode()
+            data, kind = raw, 0
+            if i.compress_type == zipfile.ZIP_DEFLATED:
+                data, kind = pack(raw), 8
+                if i.compress_size <= len(data):          # (what was there is no larger: that)
+                    with open(src, "rb") as f:
+                        f.seek(i.header_offset + 26)
+                        a, b = struct.unpack("<HH", f.read(4))
+                        f.seek(i.header_offset + 30 + a + b)
+                        data = f.read(i.compress_size)
+                assert zlib.decompress(data, -15) == raw, i.filename
+            at = out.tell()
+            head = struct.pack("<HHHHHIII", 20, 0x800 if any(c > 127 for c in name) else 0, kind, 0, 0x21, zlib.crc32(raw), len(data), len(raw))
+            out.write(b"PK\3\4" + head + struct.pack("<HH", len(name), 0) + name + data)
+            central.append(b"PK\1\2" + struct.pack("<H", 20) + head + struct.pack("<HHHHHII", len(name), 0, 0, 0, 0, 0, at) + name)
+            n += 1
+    at = out.tell()
+    size = sum(out.write(c) for c in central)
+    out.write(b"PK\5\6" + struct.pack("<HHHHIIH", 0, 0, n, n, size, at, 0))
+    out.close()
+
+def tool(name):
+    l = sorted(glob.glob(os.path.join(os.environ.get("ANDROID_HOME", ""), "build-tools", "*", name)))
+    return l[-1] if l else name
+
+def main(apk, key, cert):
+    was = os.path.getsize(apk)
+    with tempfile.TemporaryDirectory() as t:
+        a, b, c = (os.path.join(t, x) for x in ("a.apk", "b.apk", "c.apk"))
+        again(apk, a)
+        subprocess.run([tool("zipalign"), "-P", "16", "4", a, b], check=True)
+        k8, pem = os.path.join(t, "k.pk8"), os.path.join(t, "c.pem")
+        subprocess.run(["openssl", "pkcs8", "-topk8", "-nocrypt", "-outform", "DER", "-in", key, "-out", k8], check=True)
+        form = "PEM" if open(cert, "rb").read(11) == b"-----BEGIN " else "DER"
+        subprocess.run(["openssl", "x509", "-inform", form, "-in", cert, "-out", pem], check=True)
+        subprocess.run([tool("apksigner"), "sign", "--key", k8, "--cert", pem, "--v1-signing-enabled", "false", "--v4-signing-enabled", "false",
+                        "--out", c, b], check=True)
+        subprocess.run([tool("apksigner"), "verify", c], check=True)
+        with open(c, "rb") as f: data = f.read()
+        with open(apk, "wb") as f: f.write(data)
+    print(f"Packed: {was / 1e6:.1f} MB, now {os.path.getsize(apk) / 1e6:.1f} MB")
+
+main(*sys.argv[1:4])

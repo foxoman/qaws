@@ -141,7 +141,39 @@ public final class Qaws {
     return m == 0 ? GeckoRuntimeSettings.ALLOW_ALL : m == 1 ? GeckoRuntimeSettings.HTTPS_ONLY_PRIVATE : GeckoRuntimeSettings.HTTPS_ONLY;
   }
 
+  /** The web address the app was opened with, once: read from the activity's own intent. */
+  static synchronized String link(Activity a) {
+    Intent i = a.getIntent();
+    if (i == null || i.getBooleanExtra("qaws.taken", false)) return "";
+    String d = i.getDataString();
+    i.putExtra("qaws.taken", true);
+    if ((i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return "";
+    return d != null && (d.startsWith("http://") || d.startsWith("https://")) ? d : "";
+  }
+
+  static boolean watching;
+
+  /** A link another app sends while Qaws is open: told at once (an app at rest looks at nothing by itself). */
+  static void watch(final Activity a) {
+    if (watching) return;
+    watching = true;
+    a.getApplication().registerActivityLifecycleCallbacks(new android.app.Application.ActivityLifecycleCallbacks() {
+      @Override public void onActivityResumed(Activity b) {
+        if (!b.getClass().getName().equals("org.retro.RetroActivity")) return;
+        String l = link(b);
+        if (l.length() > 0) post("linked", j("url", l));
+      }
+      @Override public void onActivityCreated(Activity b, android.os.Bundle s) { }
+      @Override public void onActivityStarted(Activity b) { }
+      @Override public void onActivityPaused(Activity b) { }
+      @Override public void onActivityStopped(Activity b) { }
+      @Override public void onActivitySaveInstanceState(Activity b, android.os.Bundle s) { }
+      @Override public void onActivityDestroyed(Activity b) { }
+    });
+  }
+
   static void start(Activity a) {
+    watch(a);
     if (runtime != null) return;
     act = a;
     GeckoRuntimeSettings.Builder b = new GeckoRuntimeSettings.Builder()
@@ -629,20 +661,12 @@ public final class Qaws {
       return st == null ? "" : st.toString();
     }
     if (what.equals("logins")) return QawsLogins.list(a);
-    if (what.equals("link")) {
-      // (the web address the app was opened with, once: read from the activity's own intent)
-      android.content.Intent i = a.getIntent();
-      if (i == null || i.getBooleanExtra("qaws.taken", false)) return "";
-      String d = i.getDataString();
-      i.putExtra("qaws.taken", true);
-      if ((i.getFlags() & android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return "";
-      return d != null && (d.startsWith("http://") || d.startsWith("https://")) ? d : "";
-    }
+    if (what.equals("link")) return link(a);
     if (what.equals("wallpaper")) return QawsScreen.wallpaper(a);
     if (what.equals("device")) return QawsScreen.facts(a);
     if (what.equals("isdefault")) return QawsFiles.isDefault(a) ? "1" : "0";
     if (what.equals("config") || what.equals("start")) {
-      try { config = new JSONObject(key); } catch (Throwable x) { trouble("config", x); }
+      try { config = new JSONObject(key); QawsHelp.set(a.getApplicationContext()); } catch (Throwable x) { trouble("config", x); }
     }
     ui.post(new Runnable() { public void run() {
       try { command(a, what, key, arg, arg2, args); } catch (Throwable x) { trouble(what, x); }
