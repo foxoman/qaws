@@ -83,7 +83,12 @@ jobs:
       - name: The rules, with no window
         working-directory: qaws
         run: |
-          nimble test -y
+          # (each by itself: nimble asks the network for its list of packages first, and stops when that is away)
+          for f in tests/test_*.nim; do
+            echo "::group::$f"
+            nim r --hints:off --warnings:off -d:retroFonts=none "$f"
+            echo "::endgroup::"
+          done
           for f in src/qaws/android/assets/qaws/*.js; do node --check "$f"; done
           python3 tools/release.py --check
 
@@ -107,7 +112,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         with:
           path: ~/.cache/retroui/maven
           key: maven-${{ hashFiles('qaws/src/qaws/android/GECKOVIEW') }}
