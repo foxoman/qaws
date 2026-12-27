@@ -172,7 +172,7 @@ proc bring(id: int; there = false) =
   let up = live(id)
   if up != nil and up.started and not up.asleep:
     lookAt(id, there)
-    if not there and up.painted and not privateRow(id): undress(id)
+    if not there and up.painted and up.bare and not privateRow(id): undress(id)
   else:
     wake(id)
     lookAt(id, false)
@@ -1812,6 +1812,7 @@ proc said(event: string; j: JsonNode) =
   of "start":
     let lf = live(id)
     if lf != nil: (lf.failed = false; lf.far = 0; lf.long = false)
+    pageBegins(j{"url"}.getStr)
     if outlineOn and outlineFor == id: outlineOn = false
     let shut = offerShut.find(id)
     if shut >= 0: offerShut.del(shut)
@@ -2070,6 +2071,12 @@ proc awakeMost*(): int =
   let gb = int(deviceMemory() div (1024 * 1024 * 1024))
   if gb <= 0: 6 else: clamp(gb, 3, 14)
 
+proc sleepAuto*(): int =
+  ## After how many minutes out of sight a tab sleeps, by the device's memory: a tab awake is there at once, and a
+  ## tablet with twelve gigabytes has room for that.
+  let gb = float(deviceMemory()) / 1_000_000_000
+  if gb >= 10: 60 elif gb >= 7: 30 elif gb >= 5: 15 elif gb >= 3.5: 10 else: 5
+
 proc tend*() =
   ## Every few seconds: tabs long out of sight put to sleep, the oldest awake when there are too many,
   ## all of them when the device is short of memory; twice an hour today's old ones archived.
@@ -2088,7 +2095,7 @@ proc tend*() =
       var held = false
       withRow(m, id, r): held = r.awake
       if not held: awake.add (l.shownAt, id)
-  let after = if lowPower and prefs.sleep > 0: 2 else: prefs.sleep
+  let after = if prefs.sleep == 0: 0 elif lowPower: 2 elif prefs.sleep > 0: prefs.sleep else: sleepAuto()
   for (at, id) in awake:
     if after > 0 and ui.now - at > after * 60_000:
       keepState(id)

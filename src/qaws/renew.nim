@@ -157,5 +157,7 @@ proc renewed*() =
   prefs.lastVersion = Version
   prefs.renewOf = ""
   prefs.renewOn = 0
+  # (ten minutes was everybody's: now it goes by the device's memory, but for who chose another)
+  if was.len > 0 and isNewer("1.4.1", was) and prefs.sleep == 10: prefs.sleep = -1
   prefsChanged()
   if was.len > 0 and prefs.met: tell2(tr("Qaws is now") & " " & Version, proc () = newTab(Home & "/blob/main/CHANGELOG.md"), "What's New")

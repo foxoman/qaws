@@ -4,17 +4,24 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
-import std/[json, strutils, algorithm, math]
+import std/[json, strutils, algorithm, math, os]
 import retroui, retroui/[system, device, allow, gpubackend, memwatch]
 import model, omni, engine, state, look, acts
 
 type
   Verdict = enum vNone, vGood, vFair, vSlow
   Process = tuple[name: string, mb: int]
+  Start = object                    ## one start of the app, in ms since its process began
+    version: string
+    first: bool                     ## (the first one of a version: the engine makes itself ready anew)
+    asked, answered, seen: int
 
 var
   bornAt = high(int)                ## (`ui.now` when the app's process began)
   windowAt, engineAt, askedAt, seenAt = 0      ## since then, in ms (0: it has not)
+  answeredAt = 0                    ## (... the first page's site answered)
+  starts: seq[Start]                ## the last ones, this one first
+  ofVersion = false                 # (the first start of this version)
   firstTab = 0                      # (the tab the app opened with)
   processes: seq[Process]
   probe = 0                         # (the test page's tab; 0: no test)
@@ -22,6 +29,20 @@ var
   probed: JsonNode
   shownFps, topFps = 0
   memoryAsked = -100_000
+  unseen = 0                        # (processes there are, that Android does not say the size of)
+  freeMb, allMb = 0                 # (the device's own memory)
+  slid: tuple[n, late, ms: int]     # (pages gone by under a finger: pictures, late ones, how long)
+
+proc startsFile(): string = dataDir() / "starts.json"
+
+proc keepStart() =
+  ## (this start among the last ten)
+  try: starts = parseJson(readFile(startsFile())).to(seq[Start])
+  except CatchableError: starts = @[]
+  starts.insert(Start(version: Version, first: ofVersion, asked: askedAt, answered: answeredAt, seen: seenAt), 0)
+  if starts.len > 10: starts.setLen(10)
+  try: writeFile(startsFile(), $(%starts))
+  except CatchableError: discard
 
 proc windowCame*(tab: int) =
   ## The first frame: how long after the process began. `tab`: what will be opened.
@@ -29,6 +50,7 @@ proc windowCame*(tab: int) =
   bornAt = ui.now - since
   windowAt = since
   firstTab = tab
+  ofVersion = prefs.lastVersion != Version
 
 proc startTold*(event: string; id: int; url: string) =
   ## (the engine said something, while the app is still beginning)
@@ -37,8 +59,20 @@ proc startTold*(event: string; id: int; url: string) =
   case event
   of "ready": (if engineAt == 0: engineAt = t)
   of "start": (if askedAt == 0 and url.startsWith("http"): askedAt = t)
-  of "paint": (if askedAt > 0 and id == firstTab: seenAt = t)
+  of "paint":
+    if askedAt > 0 and id == firstTab:
+      seenAt = t
+      keepStart()
   else: discard
+
+proc tookTold*(id, answer: int) =
+  ## (how long the first page's site took to answer: told once the page is all there)
+  if id != firstTab or askedAt == 0 or answeredAt > 0 or answer <= 0: return
+  answeredAt = askedAt + answer
+  if seenAt == 0 or starts.len == 0: return
+  starts[0].answered = answeredAt
+  try: writeFile(startsFile(), $(%starts))
+  except CatchableError: discard
 
 proc middle(l: seq[int]): int =
   if l.len == 0: return 0
@@ -53,6 +87,7 @@ proc rates() =
     let f = parseJson(ask("device"))
     shownFps = f{"rate"}.getInt
     topFps = f{"top"}.getInt
+    slid = (f{"slid"}.getInt, f{"slidLate"}.getInt, f{"slidMs"}.getInt)
   except CatchableError: discard
 
 proc askMemory() =
@@ -62,7 +97,10 @@ proc askMemory() =
 
 proc memoryTold*(j: JsonNode) =
   processes.setLen(0)
-  for x in j{"list"}.getElems: processes.add (x{"name"}.getStr, x{"mb"}.getInt)
+  unseen = 0
+  for x in j{"list"}.getElems:
+    if x{"mb"}.getInt > 0: processes.add (x{"name"}.getStr, x{"mb"}.getInt) else: inc unseen
+  (freeMb, allMb) = (j{"free"}.getInt, j{"all"}.getInt)
   processes.sort(proc (a, b: Process): int = b.mb - a.mb)
 
 proc endProbe*() =
@@ -109,19 +147,27 @@ proc speedText*(): string =
   ## The numbers as a text, for the diagnostics: nothing of what was looked at is in it.
   template put(name, v: string) = result.add name & ": " & v & "\n"
   result = "Speed\n"
-  put("Start", "window " & $windowAt & " ms, engine " & $engineAt & ", first page asked " & $askedAt & ", seen " & $seenAt)
+  put("Start", "window " & $windowAt & " ms, engine " & $engineAt & ", first page asked " & $askedAt &
+      (if answeredAt > 0: ", answered " & $answeredAt else: "") & ", seen " & $seenAt & (if ofVersion: " (the first of this version)" else: ""))
+  if starts.len > 1:
+    var l: seq[string]
+    for i in 1 .. starts.high: l.add $starts[i].asked & "/" & $starts[i].seen & (if starts[i].first: " (first of " & starts[i].version & ")" else: "")
+    put("Starts before", l.join(", "))
   put("Tabs gone to", "awake " & $middle(switches) & " ms (" & $switches.len & "), asleep " & $middle(wakes) & " ms (" & $wakes.len & ")")
   var a, s, d: seq[int]
   for x in loads: (a.add x.answer; s.add x.seen; d.add x.done)
   put("Pages", "answered " & $middle(a) & " ms, seen " & $middle(s) & ", all there " & $middle(d) & " (" & $loads.len & ")")
   if probed != nil:
-    put("Scrolling", formatFloat(rateNow(), ffDecimal, 0) & " frames a second, " & $probed{"late"}.getInt & " of " & $probed{"frames"}.getInt &
+    put("Scrolled by a script", formatFloat(rateNow(), ffDecimal, 0) & " frames a second, " & $probed{"late"}.getInt & " of " & $probed{"frames"}.getInt &
         " late, the longest " & $probed{"worst"}.getFloat & " ms; the screen " & $shownFps & " of " & $topFps & " Hz")
     put("Work", "scripts " & $probed{"js"}.getInt & " ms, layout " & $probed{"layout"}.getInt & " ms")
+  if slid.n > 60:
+    put("Scrolled by a finger", $(slid.n * 1000 div max(1, slid.ms)) & " frames a second, " & $slid.late & " of " & $slid.n & " late")
   if processes.len > 0:
     var l: seq[string]
     for p in processes: l.add p.name & " " & $p.mb
-    put("Memory", $total() & " MB: " & l.join(", "))
+    put("Memory", $total() & " MB: " & l.join(", ") & (if unseen > 0: "; " & $unseen & " more processes Android does not measure" else: "") &
+        (if allMb > 0: "; the device has " & $freeMb & " of " & $allMb & " MB free" else: ""))
 
 type Advice = tuple[text, press: string; what: int]
 
@@ -155,7 +201,7 @@ proc follow(what: int) =
   of 6: onTop = pnAddons
   of 7:
     prefs.power = 1
-    prefs.sleep = 10
+    prefs.sleep = -1
     prefs.awake = 0
   else: discard
   prefsChanged()

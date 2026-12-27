@@ -62,6 +62,7 @@ type
     failed*: bool            ## its page did not come
     title*, url*, icon*: string   ## what it said of itself: for a page loaded before it was asked for
     lookedAt*: int           ## `ui.now` the person went to it (0: it is there)
+    bare*: bool              ## (awake, but its picture was let go of: made again as it is gone to)
     woken*: bool             ## ... and it had to be loaded for that
   Say* = proc (event: string; j: JsonNode)
 
@@ -361,6 +362,7 @@ proc setActive*(id: int; on: bool; front = false) =
   let l = live(id)
   if l == nil or not l.started or l.asleep: return
   l.active = on
+  if not on: l.lookedAt = 0                 # (left before it was seen: nothing to count)
   cmd("active", l.key, (if on: "1" else: "0"), (if front: "1" else: "0"))
 
 proc layOver*(id: int; on: bool) =
@@ -399,7 +401,8 @@ proc lookAt*(id: int; again: bool) =
   l.woken = not l.started or l.asleep or not l.painted
   l.lookedAt = ui.now
   l.goneAt = 0
-  # (its surface is made anew: a few frames with nothing on it)
+  if l.woken: l.bare = false
+  # (its surface is put back, or made anew: a frame or a few with nothing on it -- till it is "shown", or this long)
   if l.painted: l.holdTill = ui.now + 250
 
 proc dressed*(id: int; b: Bitmap) =
@@ -555,11 +558,14 @@ proc handle(event: string; j: JsonNode) =
       l.progress = 100
       l.stoppedAt = ui.now
       if l.painted and l.holdTill > ui.now + 60: l.holdTill = ui.now + 60
-  of "composite":
+  of "bare":
+    if l != nil: l.bare = true
+  of "composite", "shown":
     # (an awake page on the surface made for it again)
     if l != nil and l.painted:
+      l.bare = false
       l.holdTill = ui.now
-      seenNow(l)
+      if not l.woken: seenNow(l)
   of "paint":
     if l != nil and not l.blank:
       l.holdTill = if l.painted: ui.now elif l.deep and l.loading: ui.now + Settles else: ui.now + 30

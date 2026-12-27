@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.4.1
+
+Faster, from numbers taken on a tablet
+
+- The start: the engine read the twenty thousand sites that are kept out, and judged each anew, at every start and
+  before the first page. It now has them ready from the last time, and once instead of twice.
+- Another tab: one that is awake is there within a few frames, where a quarter of a second went by before it was shown.
+- Tabs stay awake longer where there is memory for it: an hour with twelve gigabytes, half an hour with eight. Settings,
+  Speed has the choice; who chose one keeps it.
+- Less memory: every tab awake kept its last picture on a surface as large as the page, some 50 MB on a tablet. Now
+  only the last ones do, and none when Qaws is away for a while.
+- A link opened from another app: the add-ons begin once its page is there.
+
+The speed page tells more
+
+- The first page: when it was asked for, when its site answered, when it was seen, and the last ten starts. The first
+  start of a new version is slower, and says so.
+- How smoothly pages go by under your own finger, beside the test.
+- How many processes Android does not measure, and how much memory the device has free.
+- Going to a tab that was awake was measured wrongly, often far too long.
+
 ## 1.4.0
 
 One bar that answers

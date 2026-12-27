@@ -86,7 +86,7 @@ const Arabic* = @[
   ("Connects to linked sites before you press them. Faster, a little more data.", "يتصل بالمواقع قبل أن تضغط روابطها. أسرع، وببيانات أكثر قليلًا."), ("Pages load less, and sooner.", "تحمّل الصفحات أقل وأسرع."),
   ("Load Pictures", "تحميل الصور"), ("Load Sites' Own Fonts", "تحميل خطوط المواقع"), ("Run JavaScript", "تشغيل جافاسكربت"), ("Most sites need it.", "تحتاجه أغلب المواقع."),
   ("Memory", "الذاكرة"), ("A sleeping tab gives its memory back. Pressed, it is where you left it.", "التبويب النائم يعيد ذاكرته، وإن ضغطته عاد حيث تركته."), ("Put Unused Tabs to Sleep After", "تنام التبويبات البعيدة بعد"),
-  ("5 min", "5 د"), ("10 min", "10 د"), ("30 min", "30 د"), ("2 h", "ساعتان"), ("12 h", "12 س"), ("1 day", "يوم"), ("7 days", "7 أيام"), ("30 days", "30 يومًا"), ("Most Tabs Awake at Once", "المستيقظة معًا على الأكثر"), (" (auto)", " (تلقائي)"),
+  ("5 min", "5 د"), ("10 min", "10 د"), ("30 min", "30 د"), ("15 min", "15 د"), ("60 min", "60 د"), ("2 h", "ساعتان"), ("12 h", "12 س"), ("1 day", "يوم"), ("7 days", "7 أيام"), ("30 days", "30 يومًا"), ("Most Tabs Awake at Once", "المستيقظة معًا على الأكثر"), (" (auto)", " (تلقائي)"),
   ("Free Memory Now", "تحرير الذاكرة الآن"), ("What Is Kept Out", "ما يُحجب"), ("Trackers", "المتتبعات"), ("Standard", "عادي"), ("Strict", "صارم"), ("Ads", "الإعلانات"), ("Update the Ad List", "تحديث قائمة الإعلانات"),
   ("sites", "موقعًا"), ("let be", "مسموح"), ("Getting the newest list", "جارٍ جلب أحدث قائمة"), ("The list is new", "القائمة محدثة"), ("The list did not come", "لم تصل القائمة"),
   ("Connections", "الاتصالات"), ("HTTPS Only", "الاتصالات الآمنة فقط"), ("Secure DNS", "DNS آمن"), ("Only", "فقط"), ("Warn of Dangerous Sites", "التحذير من المواقع الخطرة"),

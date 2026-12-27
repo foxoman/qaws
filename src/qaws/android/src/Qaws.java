@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.mozilla.geckoview.AllowOrDeny;
@@ -301,16 +302,50 @@ public final class Qaws {
           back = p;
           p.setDelegate(new WebExtension.PortDelegate() {
             @Override public void onPortMessage(Object m, WebExtension.Port q) {
-              if (m instanceof JSONObject) post("back", (JSONObject) m);
+              if (!(m instanceof JSONObject)) return;
+              if (((JSONObject) m).optString("t").equals("ruled")) ruled(); else post("back", (JSONObject) m);
             }
             @Override public void onDisconnect(WebExtension.Port q) { if (back == q) back = null; }
           });
-          synchronized (kept) { for (String s : kept.values()) tellBack(s); }
+          synchronized (kept) { for (Map.Entry<String, String> x : kept.entrySet()) if (!x.getKey().equals("block") || !asRuled(x.getValue())) tellBack(x.getValue()); }
+          ui.postDelayed(Qaws::ruleMark, 25000);
         }
       }, "qawsBack");
       for (Tab t : tabs.values()) attach(t);
     }, err -> trouble("own extension", err));
     runtime.warmUp();
+  }
+
+  // ---- the list of what is kept out, not in the way of a start ----
+  // (the engine keeps the rules itself: told of them as they were the last time, it would only look them all up
+  // while the first page waits for it. Then it is asked later)
+  private static android.content.SharedPreferences mine() { return app.getSharedPreferences("qaws", 0); }
+
+  private static String withVersion(String text) {
+    try { return app.getPackageManager().getPackageInfo(app.getPackageName(), 0).versionName + " " + text; } catch (Throwable x) { return text; }
+  }
+
+  static boolean asRuled(String text) {
+    return text != null && text.contains("\"on\":true") && withVersion(text).equals(mine().getString("ruled", ""));
+  }
+
+  static void ruled() {
+    String s;
+    synchronized (kept) { s = kept.get("block"); }
+    if (s != null && !asRuled(s)) mine().edit().putString("ruled", withVersion(s)).apply();
+  }
+
+  static void ruleMark() {
+    if (back == null || own == null || own.metaData == null || own.metaData.baseUrl == null) return;
+    String s;
+    synchronized (kept) { s = kept.get("block"); }
+    if (s != null && asRuled(s)) tellBack(s);                        // (are they still there?)
+    if (s == null || !s.contains("\"on\":true")) return;
+    String id = own.metaData.baseUrl.replace("moz-extension://", "").replace("/", "");
+    GeckoPreferenceController.getGeckoPref("extensions.dnr.lastStoreUpdateTag." + id).accept(p -> {
+      Object v = p == null ? null : p.getValue();
+      if (v == null || String.valueOf(v).length() == 0) tellBack("{\"t\":\"mark\"}");
+    }, x -> tellBack("{\"t\":\"mark\"}"));
   }
 
   static void tellBack(String text) {
@@ -425,20 +460,22 @@ public final class Qaws {
     boolean back = false;
     if (t.state != null) {
       t.session.restoreState(t.state);
-      back = true;
+      loaded = back = true;
     } else if (st.length() > 2) {
       try {
         GeckoSession.SessionState s = GeckoSession.SessionState.fromString(st);
         if (s != null && s.size() > 0) {
           t.state = s;
           t.session.restoreState(s);
-          back = true;
+          loaded = back = true;
         }
       } catch (Throwable x) { trouble("state", x); }
     }
     String url = o.optString("url", "");
     if (!back && url.length() > 0) load(t, url);
   }
+
+  static boolean loaded;                           // (a page was asked for since the app began)
 
   static void load(final Tab t, final String url) {
     name(t, url);
@@ -459,6 +496,9 @@ public final class Qaws {
       }
     }
     GeckoSession.Loader l = new GeckoSession.Loader().uri(url);
+    // (a link from another app, or a new tab, as the app begins: the add-ons begin once it is there)
+    if (!loaded) l.appLinkLaunchType(GeckoSession.APP_LINK_LAUNCH_TYPE_COLD);
+    loaded = true;
     t.session.load(l);
   }
 
@@ -570,6 +610,11 @@ public final class Qaws {
   static void delegates(final Tab t, final GeckoSession s) {
     s.setScrollDelegate(new GeckoSession.ScrollDelegate() {
       @Override public void onScrollChanged(GeckoSession g, int x, int y) { if (t.page != null) t.page.scrolled(y); }
+    });
+    s.setCompositorScrollDelegate(new GeckoSession.CompositorScrollDelegate() {
+      @Override public void onScrollChanged(GeckoSession g, GeckoSession.ScrollPositionUpdate u) {
+        QawsScreen.slides(u.scrollY * u.zoom, u.source == GeckoSession.ScrollPositionUpdate.SOURCE_USER_INTERACTION);
+      }
     });
     s.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
       @Override public void onLocationChange(GeckoSession g, String url,
@@ -805,6 +850,7 @@ public final class Qaws {
   /** Away for a while with nothing playing: the engine told, as the system tells an app it may end, to let go
    *  of what it only keeps to be quick -- pictures unpacked, pages gone back from. Back before that: nothing. */
   static final Runnable rest = new Runnable() { public void run() {
+    QawsPage.lessThan(0);
     try { if (act != null) act.getApplication().onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE); } catch (Throwable x) { }
   }};
 
@@ -857,9 +903,9 @@ public final class Qaws {
         return;
       }
       case "part": case "quote": case "savepic": case "hear": case "serve": case "secret": case "netwatch": extra(a, what, key, arg); return;
-      case "block": case "inject": case "inject.set":
+      case "block": case "inject": case "inject.set": case "visit":
         synchronized (kept) { kept.put(what, key); }
-        tellBack(key);
+        if (!what.equals("block") || !asRuled(key)) tellBack(key);
         return;
       case "hosts": tellBack(key); return;                 // (the whole list: asked for, handed on, not kept)
       case "foot": {
@@ -931,6 +977,7 @@ public final class Qaws {
         t.active = on;
         if (t.page != null) { if (on) { t.page.moved(); t.page.watch(); } else t.page.keepLook(); }
         s.setActive(on);
+        if (t.page != null) t.page.inSight(on);
         s.setFocused(arg2.equals("1"));
         s.setPriorityHint(on ? GeckoSession.PRIORITY_HIGH : GeckoSession.PRIORITY_DEFAULT);
         runtime.getWebExtensionController().setTabActive(s, arg2.equals("1"));
@@ -1014,9 +1061,12 @@ public final class Qaws {
           else if (n.startsWith("gpu")) n = "Drawing";
           else if (n.startsWith("media") || n.startsWith("rdd") || n.startsWith("utility")) n = "Sound and Video";
           else if (n.startsWith("socket")) n = "Network";
-          if (kb > 0) out.put(j("name", n, "mb", kb / 1024));
+          // (a page's process is shut off from the app's own: Android does not say how large it is)
+          out.put(j("name", n, "mb", kb / 1024));
         }
-        post("memory", j("list", out));
+        android.app.ActivityManager.MemoryInfo all = new android.app.ActivityManager.MemoryInfo();
+        m.getMemoryInfo(all);
+        post("memory", j("list", out, "free", (int) (all.availMem >> 20), "all", (int) (all.totalMem >> 20)));
       } catch (Throwable x) { trouble("memory", x); }
     }}).start();
   }

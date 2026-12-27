@@ -57,35 +57,48 @@ async function settle(m) {
 // waits for this page (a request a script must judge costs a trip to another process and back). They
 // are kept in the profile: in force from the first page of the next start -- so the app says only which
 // list it has (`stamp`), and is asked for the twenty thousand sites themselves when that is another one.
-//   1: no request to a listed site;  2, 3: a site let be, or itself listed and gone to, has all it asks;
-//   9: matches nothing: there as long as the engine still has the rules
+//   1: no request to a listed site;  3: a site let be has all it asks;  4, till the engine ends: so has a listed
+//   one that is itself gone to (the app says which);  9: matches nothing: there as long as the engine has the rules
+const Form = "/2", Nine = { id: 9, priority: 1, action: { type: "block" }, condition: { requestDomains: ["qaws.invalid"] } };
 let turn = Promise.resolve();
 async function rules(m) {
-  const dnr = browser.declarativeNetRequest, free = m.spared || [], list = m.on ? m.stamp : "off", let3 = free.join();
+  const dnr = browser.declarativeNetRequest, free = m.spared || [], list = (m.on ? m.stamp : "off") + Form, let3 = free.join();
   const kept = await browser.storage.local.get(["list", "spared"]);
   const has = kept.list === list && (await dnr.getDynamicRules({ ruleIds: [9] })).length === (m.on ? 1 : 0);
-  if (has && kept.spared === let3) return;
+  if (has && kept.spared === let3) { port.postMessage({ t: "ruled" }); return; }
   if (!has && m.on && !m.hosts) { port.postMessage({ t: "hosts" }); return; }
   const add = [], gone = [3];
   if (!has) {
     gone.push(1, 2, 9);
     if (m.on) {
       add.push({ id: 1, priority: 1, action: { type: "block" }, condition: { requestDomains: m.hosts } });
-      add.push({ id: 2, priority: 2, action: { type: "allowAllRequests" }, condition: { requestDomains: m.hosts, resourceTypes: ["main_frame"] } });
-      add.push({ id: 9, priority: 1, action: { type: "block" }, condition: { requestDomains: ["qaws.invalid"] } });
+      add.push(Nine);
     }
   }
   if (m.on && free.length) add.push({ id: 3, priority: 2, action: { type: "allowAllRequests" },
                                       condition: { requestDomains: free, resourceTypes: ["main_frame"] } });
   await dnr.updateDynamicRules({ removeRuleIds: gone, addRules: add });
   await browser.storage.local.set({ list, spared: let3 });
+  port.postMessage({ t: "ruled" });
 }
+
+// The engine keeps its rules made ready for the next start, marked in its settings. The mark goes with each new
+// version of Qaws, and does not come back by itself: the twenty thousand sites are then read and judged anew at
+// every start, before the first page. A rule set again, once the start is over, brings the mark back.
+async function mark() {
+  const dnr = browser.declarativeNetRequest;
+  if ((await dnr.getDynamicRules({ ruleIds: [9] })).length) await dnr.updateDynamicRules({ removeRuleIds: [9], addRules: [Nine] });
+}
+const goneTo = hosts => browser.declarativeNetRequest.updateSessionRules({ removeRuleIds: [4], addRules: hosts.length ?
+  [{ id: 4, priority: 2, action: { type: "allowAllRequests" }, condition: { requestDomains: hosts, resourceTypes: ["main_frame"] } }] : [] });
 
 port.onMessage.addListener(m => {
   if (m.t === "block") {
     on = m.on;
     turn = turn.then(() => rules(m)).catch(e => { port.postMessage({ t: "badrules", why: String(e) }); });
-  } else if (m.t === "inject") inject(m.items || []);
+  } else if (m.t === "mark") turn = turn.then(mark).catch(() => 0);
+  else if (m.t === "visit") goneTo(m.hosts || []).catch(e => { port.postMessage({ t: "badrules", why: String(e) }); });
+  else if (m.t === "inject") inject(m.items || []);
   else if (m.t === "set") settle(m);
 });
 

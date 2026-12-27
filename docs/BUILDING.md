@@ -23,7 +23,7 @@ version's tag it also makes the release, and every Qaws from 1.3.0 on finds it w
 ```sh
 # the version in src/qaws/state.nim, qaws.nimble and assets/qaws/manifest.json, its part at the top of CHANGELOG.md
 python3 tools/release.py --check
-git commit -am "Qaws 1.4.1" && git tag v1.4.1
+git commit -am "Qaws 1.4.2" && git tag v1.4.2
 git push origin main --tags
 ```
 

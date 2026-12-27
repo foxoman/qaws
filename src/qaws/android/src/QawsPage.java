@@ -52,6 +52,7 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, View
   }
 
   GeckoDisplay let() {
+    left.remove(this);
     GeckoDisplay d = display;
     if (d != null && drawn) d.surfaceDestroyed();
     display = null;
@@ -173,11 +174,69 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, View
     if (android.os.Build.VERSION.SDK_INT >= 29) b.surfaceControl(getSurfaceControl());
     display.surfaceChanged(b.build());
     watch();
+    if (tab.painted) { given = android.os.SystemClock.uptimeMillis(); Qaws.ui.removeCallbacks(firstLook); Qaws.ui.postDelayed(firstLook, 8); }
     if (bar > 0) { display.setDynamicToolbarMaxHeight(bar); display.setVerticalClipping(-down); }
     int[] at = new int[2];
     getLocationOnScreen(at);
     display.screenOriginChanged(at[0], at[1]);
   }
+
+  // ---- a page gone to again, there at once ----
+  // A page out of sight keeps its surface, with the last picture on it: gone to again it is there with the next
+  // frame. But that is two or three pictures as large as the page, some 50 MB on a tablet -- so only the pages
+  // left last keep theirs, by the device's memory; the others' is made again, a few frames later.
+  private static final java.util.ArrayList<QawsPage> left = new java.util.ArrayList<QawsPage>();
+  private static int most = -1;
+
+  private static int most() {
+    if (most < 0) try {
+      android.app.ActivityManager.MemoryInfo m = new android.app.ActivityManager.MemoryInfo();
+      ((android.app.ActivityManager) Qaws.app.getSystemService(Context.ACTIVITY_SERVICE)).getMemoryInfo(m);
+      double gb = m.totalMem / 1e9;
+      most = gb >= 10 ? 3 : gb >= 7 ? 2 : gb >= 4.5 ? 1 : 0;
+    } catch (Throwable x) { most = 1; }
+    return most;
+  }
+
+  /** (on the screen now, or not any more) */
+  void inSight(boolean on) {
+    left.remove(this);
+    if (on) {
+      if (getVisibility() != VISIBLE) setVisibility(VISIBLE);
+      else if (drawn && tab.painted)
+        // (with its last picture on it: there once Android has put it back in its place, two frames on)
+        android.view.Choreographer.getInstance().postFrameCallback(a -> android.view.Choreographer.getInstance().postFrameCallback(b -> {
+          if (tab.active && drawn) Qaws.post("shown", Qaws.j("k", tab.key));
+        }));
+      return;
+    }
+    left.add(this);
+    lessThan(most());
+  }
+
+  /** Of the pages out of sight, all but the last `n` without their surface. */
+  static void lessThan(int n) {
+    while (left.size() > n) {
+      QawsPage p = left.remove(0);
+      if (p.display == null) continue;
+      p.setVisibility(GONE);
+      Qaws.post("bare", Qaws.j("k", p.tab.key));
+    }
+  }
+
+  // (the engine does not say when a page is on its new surface: looked at each few milliseconds, four of its
+  // points, till there is a picture. What the app has over it goes then, not a quarter second later)
+  private long given;
+  private final android.graphics.Bitmap four = android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888);
+  private final Runnable firstLook = new Runnable() { public void run() {
+    if (!drawn || display == null || getVisibility() != VISIBLE || !getHolder().getSurface().isValid()) return;
+    try {
+      android.view.PixelCopy.request(QawsPage.this, four, code -> {
+        if (code == android.view.PixelCopy.SUCCESS) Qaws.post("shown", Qaws.j("k", tab.key));
+        else if (android.os.SystemClock.uptimeMillis() - given < 1500) Qaws.ui.postDelayed(firstLook, 8);
+      }, Qaws.ui);
+    } catch (Throwable x) { }
+  }};
 
   // ---- never a black page ----
   // The engine may find the surface it was given gone or taken -- the window's own was just made again, the

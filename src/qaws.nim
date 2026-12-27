@@ -103,6 +103,8 @@ proc begin() =
       thumbs[j{"uri"}.getStr] = j{"path"}.getStr
       return true
     of "title": return probeTold(id, j{"title"}.getStr)
+    of "page":
+      if j{"t"}.getStr == "took": tookTold(id, j{"answer"}.getInt)
     of "heard":
       heard(j)
       return true

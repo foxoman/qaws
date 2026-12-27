@@ -745,20 +745,21 @@ proc settingsPanel*(r: Rect) =
         told sw("Run JavaScript", prefs.js, about = "Most sites need it.")
       tableGroup("Memory", "A sleeping tab gives its memory back. Pressed, it is where you left it. How the engine spends memory changes as Qaws opens again."):
         if pick("The Engine", prefs.power, ["Least Memory", "Balanced", "Fastest"], "gauge"):
-          prefs.sleep = [5, 10, 30][prefs.power]
-          prefs.awake = [3, 0, 10][prefs.power]
+          prefs.sleep = [5, -1, 120][prefs.power]
+          prefs.awake = [3, 0, 0][prefs.power]
           told(true)
         if sw("Show a Tab's Last Picture While It Loads", prefs.pictures, about = "A small picture of each tab, kept here. Never for a private space."):
           prefsChanged()
           if not prefs.pictures: forgetPictures()
-        var s = [0, 5, 10, 30, 120].find(prefs.sleep)
-        if s < 0: s = 2
-        if pick("Put Unused Tabs to Sleep After", s, ["Never", "5 min", "10 min", "30 min", "2 h"], "moon"):
-          prefs.sleep = [0, 5, 10, 30, 120][s]
+        const Afters = [-1, 0, 5, 10, 30, 120]
+        var s = Afters.find(prefs.sleep)
+        if s < 0: s = 0
+        if pick("Put Unused Tabs to Sleep After", s, [tr($sleepAuto() & " min") & tr(" (auto)"), "Never", "5 min", "10 min", "30 min", "2 h"], "moon"):
+          prefs.sleep = Afters[s]
           prefsChanged()
         var w = [0, 3, 6, 10, 20].find(prefs.awake)
         if w < 0: w = 0
-        if pick("Most Tabs Awake at Once", w, [$awakeMost() & " (auto)", "3", "6", "10", "20"], "battery-charging"):
+        if pick("Most Tabs Awake at Once", w, [$awakeMost() & tr(" (auto)"), "3", "6", "10", "20"], "battery-charging"):
           prefs.awake = [0, 3, 6, 10, 20][w]
           prefsChanged()
         if go0("Free Memory Now"): act(acSleepAll)

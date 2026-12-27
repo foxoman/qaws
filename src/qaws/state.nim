@@ -9,7 +9,7 @@ from retroui/uirelays/services import nil
 import model, omni, engine
 
 const
-  Version* = "1.4.0"
+  Version* = "1.4.1"
   AppId* = "net.foxoman.qaws"
   Home* = "https://github.com/foxoman/qaws"
   PolicyAt* = Home & "/blob/main/PRIVACY.md"
@@ -29,7 +29,7 @@ type
     safe*: bool = true
     strip*: bool = true
     archive*: int = 12            ## hours a tab of today's stays (0: always)
-    sleep*: int = 10              ## minutes out of sight before a tab sleeps (0: never)
+    sleep*: int = -1              ## minutes out of sight before a tab sleeps (0: never; -1: by the device's memory)
     awake*: int = 0               ## tabs awake at once (0: by the device's memory)
     ahead*: bool = true           ## sites a page links to looked up before they are pressed
     images*: bool = true
@@ -621,11 +621,56 @@ proc listStamp(): string =
 
 proc letBeAll(): seq[string] = prefs.spared & ownRules().letBe
 
+var
+  judged: Table[string, bool]      # (the sites gone to: on the list?)
+  goneTo: seq[string]              # (... those that are)
+
+proc listChanged() = judged.clear()
+
 proc tellBlock*() =
   ## Which sites are kept out told to the engine's own part. It has the list itself from the last time;
   ## where it does not, it asks (`sendHosts`).
   listCount = if fileExists(listFile()): prefs.listSites else: StartCount
+  listChanged()
   ask("block", $(%*{"t": "block", "on": prefs.ads, "spared": letBeAll(), "stamp": listStamp()}))
+
+proc listHas*(text, h: string): bool =
+  ## Whether site `h` is on the list `text`: one a line, or as a hosts file or an ad blocker's list writes it.
+  var i = text.find(h)
+  while i >= 0:
+    let e = i + h.len
+    if (i == 0 or text[i - 1] in {'\n', ' ', '\t', '|'}) and (e >= text.len or text[e] in {'\n', '\r', ' ', '\t', '^', '#'}): return true
+    i = text.find(h, e)
+
+proc pageBegins*(url: string) =
+  ## A site on the list that is itself gone to has all it asks: the engine's part is told of it. (It has no list
+  ## of its own for that: twenty thousand sites twice, read at every start.)
+  if not prefs.ads or not url.startsWith("http"): return
+  let h = hostOf(url)
+  if h.len == 0 or h in judged: return
+  if judged.len > 400: judged.clear()
+  judged[h] = false
+  let f = listFile()
+  let begin = StartHosts
+  let own = ownRules().keepOut
+  var j: Job[bool]
+  j = job(proc (): bool {.gcsafe.} =
+    {.cast(gcsafe).}:
+      let text = try: (if fileExists(f): readFile(f) else: begin) except CatchableError: begin
+      var part = h
+      while true:
+        if part in own or listHas(text, part): return true
+        let k = part.find('.')
+        if k < 0 or part.find('.', k + 1) < 0: break
+        part = part[k + 1 .. ^1]
+      false,
+    onDone = proc () =
+      judged[h] = j.value
+      if j.value and h notin goneTo:
+        goneTo.add h
+        if goneTo.len > 60: goneTo.delete(0)
+        ask("visit", $(%*{"t": "visit", "hosts": goneTo}))
+      j = nil)
 
 proc sendHosts*() =
   ## The whole list handed over, read and written off the frame, nothing of it kept here.

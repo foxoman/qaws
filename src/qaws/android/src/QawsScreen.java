@@ -50,6 +50,25 @@ final class QawsScreen {
     try { s.setFrameRate(best, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT); } catch (Throwable x) { }
   }
 
+  // ---- how smoothly a page goes by under a finger, for the speed page: counted, nothing kept of what it was ----
+  private static int slid, late;
+  private static long slidNs, slidAt, beat;
+  private static float slidY, step;
+
+  static void slides(float y, boolean finger) {
+    long now = System.nanoTime(), gap = now - slidAt;
+    float d = Math.abs(y - slidY), was = step;
+    slidAt = now;
+    slidY = y;
+    step = finger ? d : 0;
+    // (only while it goes by quickly: a finger that rests, or creeps, moves nothing for a picture or two)
+    if (was < 8 || step < 8 || gap <= 0 || gap > 100_000_000L) return;
+    if (beat == 0) try { beat = (long) (1e9 / Math.max(30, display(Qaws.act).getRefreshRate())); } catch (Throwable x) { return; }
+    slid++;
+    slidNs += gap;
+    if (gap > beat * 8 / 5) late++;
+  }
+
   @SuppressWarnings("deprecation")
   static Display display(Activity a) {
     return Build.VERSION.SDK_INT >= 30 ? a.getDisplay() : a.getWindowManager().getDefaultDisplay();
@@ -163,6 +182,9 @@ final class QawsScreen {
       for (Display.Mode m : d.getSupportedModes()) top = Math.max(top, m.getRefreshRate());
       o.put("rate", Math.round(d.getRefreshRate()));
       o.put("top", Math.round(top));
+      o.put("slid", slid);
+      o.put("slidLate", late);
+      o.put("slidMs", slidNs / 1_000_000);
     } catch (Throwable x) { }
     try {
       MediaDrm m = new MediaDrm(new UUID(0xEDEF8BA979D64ACEL, 0xA3C827DCD51D21EDL));
