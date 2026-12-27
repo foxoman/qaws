@@ -10,11 +10,13 @@ A SIDEBAR IN ORDER
 SPACES
 • Home, Work, Travel: each with its name, its color and its icon, or a photo of yours
 • A space can have sign-ins of its own: two accounts of one site, one in each
-• A private space keeps nothing
+• A private space keeps nothing, and opens with your finger if you like
+• Rules send links from other apps to the space they belong in
 
 TWO, THREE, FOUR PAGES AT ONCE
 • Drag a tab to the page's edge and read side by side
 • Look into a link over the page without leaving it
+• The tabs you used last, with their pictures
 • A video goes on in a small window as you read on
 
 NOTES BESIDE THE PAGE
@@ -25,6 +27,11 @@ NOTES BESIDE THE PAGE
 ONE BAR FOR EVERYTHING
 • Tabs, history, commands, sums and searches in one place
 • It learns what you mean by a few letters
+• Search inside a site, money and measures, emoji by name
+
+YOUR OTHER DEVICES
+• The tabs open on your phone, on your tablet, where you left off
+• Through a folder of yours, locked with your words: no account
 
 QUIET AND PRIVATE
 • Ads and trackers are kept out before they load
@@ -47,7 +54,8 @@ AND
 • Add-ons, those made for Android on Mozilla's site
 • A reader, articles read aloud, a reading list kept on the device
 • Translation on the device itself
-• A style of your own for any site: dark, a tint, another font, parts hidden
+• Every site dark, or a style of your own for one: a tint, another font, parts hidden
+• A picture of a part of a page, and a list of its contents
 • Bookmarks brought in from another browser, everything of yours in one backup file
 • English and Arabic, from right to left
 

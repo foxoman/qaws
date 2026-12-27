@@ -1,0 +1,331 @@
+# Emoji by name: English words, then Arabic ones. Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
+😀 grinning happy smile سعيد ابتسامة
+😂 joy laugh tears lol ضحك
+🤣 rofl rolling laughing ضحك
+😊 blush smile happy خجول سعيد
+🙂 slight smile ابتسامة
+😉 wink غمزة
+😍 heart eyes love حب عيون
+🥰 love hearts smiling حب
+😘 kiss قبلة
+😎 cool sunglasses نظارة رائع
+🤔 thinking hmm تفكير
+🤗 hug حضن
+🤩 star struck wow منبهر
+🥳 party celebrate احتفال حفلة
+😅 sweat smile phew عرق
+😇 angel innocent ملاك بريء
+😐 neutral meh محايد
+🙄 eye roll عيون
+😴 sleep zzz tired نوم
+😢 cry sad حزين بكاء
+😭 sob crying بكاء
+😡 angry mad غاضب
+😱 scream shock fear خوف صدمة
+😳 flushed embarrassed محرج
+🤯 mind blown exploding انفجار
+😷 mask sick كمامة مريض
+🤒 fever ill sick حرارة مريض
+🤢 nausea غثيان
+🥺 pleading please رجاء
+😬 grimace awkward توتر
+🤫 shush quiet secret سكوت سر
+🤝 handshake deal agree مصافحة اتفاق
+👍 thumbs up yes ok good like إعجاب موافق نعم
+👎 thumbs down no bad dislike لا
+👌 ok perfect تمام
+👏 clap applause bravo تصفيق
+🙏 pray please thanks شكرا دعاء
+💪 muscle strong flex قوة عضلات
+👋 wave hello bye مرحبا وداعا
+✋ hand stop high five يد توقف
+✌️ peace victory سلام نصر
+🤞 fingers crossed luck حظ
+☝️ point up one واحد إصبع
+👉 point right يمين
+👈 point left يسار
+👇 point down أسفل
+👀 eyes look see عيون انظر
+🧠 brain mind عقل دماغ
+👤 person user شخص مستخدم
+👥 people team users فريق أشخاص
+👨‍💼 businessman manager مدير موظف
+👩‍💼 businesswoman manager مديرة موظفة
+👨‍🍳 cook chef طباخ شيف
+👷 worker construction عامل بناء
+👮 police شرطة
+👶 baby طفل رضيع
+👨‍👩‍👧‍👦 family عائلة
+❤️ heart love red قلب حب
+🧡 orange heart قلب
+💛 yellow heart قلب
+💚 green heart قلب
+💙 blue heart قلب
+💜 purple heart قلب
+🖤 black heart قلب
+🤍 white heart قلب
+💔 broken heart قلب مكسور
+💯 hundred perfect score مئة كامل
+🔥 fire hot lit نار
+✨ sparkles new magic لمعان جديد
+⭐ star نجمة
+🌟 glowing star نجمة
+💥 boom explosion انفجار
+💫 dizzy star دوار
+⚡ lightning bolt fast energy برق سريع
+💡 idea light bulb فكرة لمبة
+🎉 party tada celebrate congratulations احتفال مبروك
+🎊 confetti celebrate احتفال
+🎁 gift present هدية
+🎂 birthday cake عيد ميلاد كعكة
+🎈 balloon بالون
+🏆 trophy win cup كأس فوز
+🥇 gold medal first ذهبية الأول
+🥈 silver medal second فضية
+🥉 bronze medal third برونزية
+🎯 target goal dart هدف
+✅ check done yes صح تم
+☑️ checkbox done علامة
+✔️ check mark صح
+❌ cross no wrong x خطأ لا
+❎ cross button خطأ
+⚠️ warning caution تحذير
+🚫 forbidden no stop ممنوع
+⛔ no entry stop ممنوع توقف
+❓ question سؤال
+❗ exclamation important مهم تعجب
+‼️ double exclamation مهم
+💬 speech message chat رسالة محادثة
+💭 thought bubble فكرة
+📢 loudspeaker announcement إعلان
+📣 megaphone cheering إعلان
+🔔 bell notification جرس تنبيه
+🔕 mute bell كتم
+📌 pin pushpin تثبيت دبوس
+📍 location pin place موقع مكان
+📎 paperclip attachment مشبك مرفق
+🔗 link chain رابط
+✏️ pencil edit write قلم تعديل
+📝 memo note write ملاحظة كتابة
+📄 document page file مستند ملف
+📃 page curl مستند
+📋 clipboard list قائمة
+📁 folder مجلد
+📂 open folder مجلد
+🗂️ dividers files ملفات
+📅 calendar date تقويم تاريخ
+📆 tear calendar تقويم
+🗓️ spiral calendar تقويم
+⏰ alarm clock منبه ساعة
+⏳ hourglass waiting انتظار
+⌛ hourglass done انتهى
+🕐 clock time ساعة وقت
+📊 bar chart statistics رسم بياني إحصاء
+📈 chart up growth increase نمو ارتفاع
+📉 chart down decrease انخفاض
+💰 money bag مال
+💵 dollar cash نقود دولار
+💳 credit card بطاقة
+🧾 receipt bill فاتورة
+🏦 bank بنك
+🏨 hotel فندق
+🏢 office building مكتب مبنى
+🏠 house home بيت منزل
+🏫 school مدرسة
+🏥 hospital مستشفى
+🏪 store shop متجر
+🕌 mosque مسجد
+🕋 kaaba الكعبة
+🏖️ beach umbrella شاطئ
+🏝️ island جزيرة
+🏔️ mountain snow جبل
+🏜️ desert صحراء
+⛺ tent camp خيمة تخييم
+🏰 castle fort قلعة حصن
+🌍 earth africa europe globe الأرض عالم
+🌎 earth americas الأرض
+🌐 globe web internet إنترنت عالم
+🗺️ map world خريطة
+🧭 compass direction بوصلة
+🛏️ bed room sleep سرير غرفة
+🛎️ bellhop reception service استقبال خدمة
+🔑 key مفتاح
+🗝️ old key مفتاح
+🔒 lock secure قفل أمان
+🔓 unlock open فتح
+🚪 door باب
+🪑 chair كرسي
+🚿 shower دش
+🧹 broom clean housekeeping مكنسة تنظيف
+🧺 basket laundry غسيل سلة
+🧼 soap صابون
+🍽️ plate restaurant dinner مطعم عشاء
+🍴 fork knife food طعام
+☕ coffee tea hot قهوة شاي
+🍵 tea شاي
+🥤 cup drink juice عصير مشروب
+🧃 juice box عصير
+💧 water drop ماء قطرة
+🍞 bread خبز
+🥐 croissant breakfast كرواسون فطور
+🍳 egg breakfast cooking بيض فطور
+🥗 salad سلطة
+🍕 pizza بيتزا
+🍔 burger برجر
+🍟 fries بطاطس
+🍗 chicken دجاج
+🍖 meat لحم
+🍚 rice أرز
+🍣 sushi سوشي
+🍰 cake dessert حلوى كعكة
+🍫 chocolate شوكولاتة
+🍦 ice cream آيسكريم
+🍎 apple تفاحة
+🍌 banana موز
+🍇 grapes عنب
+🍉 watermelon بطيخ
+🍋 lemon ليمون
+🥭 mango مانجو
+🌴 palm date tree نخلة
+🌳 tree شجرة
+🌱 seedling plant growth نبتة نمو
+🌹 rose flower وردة
+🌸 blossom flower زهرة
+🌻 sunflower دوار الشمس
+🍀 clover luck حظ
+🐪 camel جمل
+🐫 two hump camel جمل
+🐎 horse حصان
+🐱 cat قطة
+🐶 dog كلب
+🐦 bird طائر
+🐟 fish سمكة
+🐬 dolphin دولفين
+🐢 turtle سلحفاة
+🦊 fox ثعلب
+🦁 lion أسد
+🐝 bee نحلة
+🦋 butterfly فراشة
+☀️ sun sunny شمس
+🌙 moon crescent night هلال قمر
+☁️ cloud غيمة
+🌧️ rain مطر
+⛈️ storm thunder عاصفة
+❄️ snow cold ثلج برد
+🌈 rainbow قوس قزح
+🌊 wave sea موج بحر
+🌡️ thermometer temperature حرارة
+🚗 car سيارة
+🚕 taxi تاكسي
+🚌 bus حافلة
+🚚 truck delivery شاحنة توصيل
+✈️ airplane flight travel طائرة سفر
+🛫 departure takeoff إقلاع مغادرة
+🛬 arrival landing هبوط وصول
+🚢 ship سفينة
+⛵ sailboat dhow قارب
+🚀 rocket launch fast صاروخ إطلاق
+⚓ anchor مرساة
+🚲 bicycle bike دراجة
+🅿️ parking موقف
+⛽ fuel gas بنزين وقود
+🧳 luggage suitcase travel حقيبة سفر
+🎒 backpack حقيبة
+👜 handbag حقيبة
+💼 briefcase work job عمل حقيبة
+👔 shirt tie قميص
+👟 shoe sneaker حذاء
+👓 glasses نظارة
+💍 ring خاتم
+⌚ watch ساعة
+📱 phone mobile هاتف جوال
+💻 laptop computer حاسوب لابتوب
+🖥️ desktop computer screen شاشة حاسوب
+⌨️ keyboard لوحة مفاتيح
+🖱️ mouse فأرة
+🖨️ printer طابعة
+📷 camera photo كاميرا صورة
+🎥 movie camera video فيديو
+📺 tv television تلفاز
+🎬 clapper film فيلم
+🎧 headphones music سماعات موسيقى
+🎵 music note موسيقى
+🎤 microphone ميكروفون
+🎮 game controller لعبة
+⚽ football soccer كرة قدم
+🏀 basketball كرة سلة
+🎾 tennis تنس
+🏊 swimming pool سباحة مسبح
+🏋️ gym weights رياضة أثقال
+🧘 yoga يوغا
+🏃 run running جري
+📚 books study كتب دراسة
+📖 book read كتاب قراءة
+🎓 graduation تخرج
+🔍 search magnifier بحث
+⚙️ gear settings إعدادات ترس
+🔧 wrench fix tool إصلاح أداة
+🔨 hammer build مطرقة بناء
+🛠️ tools maintenance أدوات صيانة
+🧪 test tube experiment تجربة اختبار
+🐛 bug خطأ حشرة
+🤖 robot ai روبوت
+👻 ghost شبح
+💀 skull dead جمجمة
+💩 poop براز
+🙈 monkey see no evil قرد
+📦 package box صندوق طرد
+📬 mailbox mail بريد
+📧 email بريد إلكتروني
+✉️ envelope letter رسالة ظرف
+📞 telephone call هاتف اتصال
+🗑️ trash delete bin سلة حذف
+♻️ recycle إعادة تدوير
+➕ plus add إضافة زائد
+➖ minus ناقص
+✖️ multiply x ضرب
+➗ divide قسمة
+🟰 equals يساوي
+♾️ infinity لا نهاية
+➡️ arrow right سهم يمين
+⬅️ arrow left سهم يسار
+⬆️ arrow up سهم أعلى
+⬇️ arrow down سهم أسفل
+🔄 refresh sync تحديث
+🔁 repeat تكرار
+▶️ play تشغيل
+⏸️ pause إيقاف
+⏹️ stop إيقاف
+🔴 red circle دائرة حمراء
+🟠 orange circle برتقالي
+🟡 yellow circle صفراء
+🟢 green circle خضراء
+🔵 blue circle زرقاء
+🟣 purple circle بنفسجي
+⚫ black circle سوداء
+⚪ white circle بيضاء
+🇴🇲 oman flag عمان علم
+🇦🇪 emirates uae flag الإمارات علم
+🇸🇦 saudi arabia flag السعودية علم
+🇶🇦 qatar flag قطر علم
+🇰🇼 kuwait flag الكويت علم
+🇧🇭 bahrain flag البحرين علم
+🇵🇸 palestine flag فلسطين علم
+🇪🇬 egypt flag مصر علم
+🇯🇴 jordan flag الأردن علم
+🇮🇳 india flag الهند علم
+🇵🇰 pakistan flag باكستان علم
+🇵🇭 philippines flag الفلبين علم
+🇧🇩 bangladesh flag بنغلاديش علم
+🇬🇧 uk britain flag بريطانيا علم
+🇺🇸 usa america flag أمريكا علم
+🇫🇷 france flag فرنسا علم
+🇩🇪 germany flag ألمانيا علم
+🇮🇹 italy flag إيطاليا علم
+🇪🇸 spain flag إسبانيا علم
+🇹🇷 turkey flag تركيا علم
+🇯🇵 japan flag اليابان علم
+🇨🇳 china flag الصين علم
+🏁 checkered finish flag نهاية سباق
+🚩 red flag علم تحذير
+🏳️ white flag علم أبيض

@@ -91,6 +91,37 @@ final class QawsScreen {
     d.setSystemUiVisibility(away ? (f | bits) : (f & ~bits));
   }
 
+  /** A private space on the screen: not to be seen in the list of recent apps (`locked`: nor in any picture). */
+  static void secret(Activity a, boolean on, boolean locked) {
+    try {
+      if (Build.VERSION.SDK_INT >= 33) a.setRecentsScreenshotEnabled(!on);
+      if (on && locked) a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+      else a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    } catch (Throwable x) { Qaws.trouble("private", x); }
+  }
+
+  static boolean watching, lost, asked;
+
+  /** The network gone and there again, or one that wants to be signed in to: told as it happens. */
+  static void network(Activity a) {
+    if (watching) return;
+    watching = true;
+    try {
+      final android.net.ConnectivityManager m = (android.net.ConnectivityManager) a.getApplicationContext().getSystemService(android.content.Context.CONNECTIVITY_SERVICE);
+      m.registerDefaultNetworkCallback(new android.net.ConnectivityManager.NetworkCallback() {
+        @Override public void onLost(android.net.Network n) { lost = true; asked = false; }
+        @Override public void onCapabilitiesChanged(android.net.Network n, android.net.NetworkCapabilities c) {
+          if (c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)) {
+            if (!asked) { asked = true; Qaws.post("nettrouble", Qaws.j()); }
+          } else if (lost && c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+            lost = false;
+            Qaws.post("netback", Qaws.j());
+          }
+        }
+      });
+    } catch (Throwable x) { Qaws.trouble("network", x); }
+  }
+
   /** The wallpaper's colors, the main one first: {"from", "colors": [rrggbb...]}. The system gives
    *  them without a permission; where it does not, the accent it made of them (Android 12). */
   static String wallpaper(final Activity a) {

@@ -131,7 +131,20 @@ final class QawsFiles {
   static void download(final Activity a, final WebResponse r, boolean priv) {
     String type = header(r, "Content-Type");
     String mime = type == null ? "" : type.split(";")[0].trim();
-    QawsGet.begin(a, r, android.webkit.URLUtil.guessFileName(r.uri, header(r, "Content-Disposition"), mime.length() == 0 ? null : mime), mime, priv);
+    QawsGet.begin(a, r, neat(android.webkit.URLUtil.guessFileName(r.uri, header(r, "Content-Disposition"), mime.length() == 0 ? null : mime)), mime, priv);
+  }
+
+  /** A file's name as one would write it: "annual_report%202026.pdf" is "annual report 2026.pdf". One with
+   *  spaces in it already, or that a program goes by (an app's, a source's), stays as it is. */
+  static String neat(String n) {
+    if (!Qaws.cfg("neatnames", true)) return n;
+    int dot = n.lastIndexOf('.');
+    String base = dot > 0 ? n.substring(0, dot) : n, end = dot > 0 ? n.substring(dot) : "";
+    if (end.toLowerCase().matches("\\.(apk|apks|xapk|zip|gz|xz|7z|rar|tar|jar|aar|exe|dmg|iso|img|deb|rpm|xpi|crx|json|js|css|py|nim|java|c|h|bundle|ttf|otf|woff2?)")) return n;
+    try { if (base.matches(".*%[0-9A-Fa-f]{2}.*")) base = java.net.URLDecoder.decode(base.replace("+", "%2B"), "UTF-8"); } catch (Throwable x) { }
+    if (base.indexOf(' ') < 0 && base.matches(".*\\w[_+]\\w.*")) base = base.replace('_', ' ').replace('+', ' ');
+    base = base.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", " ").replaceAll("\\s+", " ").trim();
+    return base.length() == 0 ? n : base + end;
   }
 
   static void tell(int id, String url, String name, String mime, long size, long got, String state, String uri) {

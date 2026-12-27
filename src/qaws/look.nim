@@ -6,7 +6,7 @@
 
 import std/[math, tables, os, strutils, hashes, json, times, base64]
 import retroui, retroui/[motion, jobs, imaging, picture]
-import model, state, omni, icons, engine
+import model, state, omni, answers, icons, engine
 export icons
 
 proc hsl*(h, s, l: float): Color =
@@ -264,6 +264,8 @@ proc midY*(r: Rect; st = TextStyle()): int {.inline.} = r.y + (r.h - lineHeight(
 template rtl*(r, whole: Rect): Rect = r
   ## `r` at `whole`'s start. (Arabic: the kit mirrors all that is drawn, and the pointer with it.)
 
+proc phoneWindow*(): bool = ui.w < dp(600) or ui.h < dp(480)
+
 proc over*(r: Rect): bool {.inline.} = r.contains(point(ui.mx, ui.my))
   ## The pointer is at `r`, whatever else lies there.
 
@@ -442,7 +444,10 @@ proc letterColor(host: string): Color =
 
 proc placeOf*(url: string): string =
   ## Where a page is, in words: its site, or this device.
-  if url.startsWith("content:"): tr("On this device") else: hostOf(url)
+  ## On a search engine's page of answers, what was looked for.
+  if url.startsWith("content:"): return tr("On this device")
+  result = searched(url)
+  if result.len == 0: result = hostOf(url)
 
 proc drawSite*(url, icon: string; r: Rect; dim = false) =
   ## A site's icon in `r`: its own, or its first letter on a color of its own.
@@ -516,6 +521,13 @@ proc ago*(at: int64): string =
   elif s < 86400: $(s div 3600) & " " & tr("h")
   elif s < 86400 * 7: $(s div 86400) & " " & tr("d")
   else: fromUnix(at).local.format("yyyy-MM-dd")
+
+template dialogRoom*(body: untyped) =
+  ## A phone's dialogs are pages: with room at their edges, which a bare window has none of.
+  let padWas = ui.m.pad
+  if phoneWindow(): ui.m.pad = dp(16)
+  body
+  ui.m.pad = padWas
 
 template aboveKeys*(body: untyped) =
   ## A menu that opens in here opens over the on-screen keyboard: the kit takes the window's whole height for

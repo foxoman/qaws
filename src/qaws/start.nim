@@ -1,12 +1,12 @@
 ## The start page: what stands where a page would, while no tab is open -- the space one is in, the field,
 ## the sites one is often at, the pages to carry on with, what was kept to read and what was closed last.
-## And how a tab's page looked when it was last seen, for its card here.
+## And how a tab's page looked when it was last seen, for its card here and among the tabs last used.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
 import std/[strutils, tables, sets, algorithm, os]
 import retroui, retroui/[jobs, system, device, allow]
-import model, omni, engine, state, look, acts
+import model, omni, engine, state, look, acts, devices
 
 type
   Site = tuple[host, url, title, icon: string; score: float]
@@ -21,8 +21,9 @@ var
   shots: Table[int, Shot]
   siteMenu = ""                     # (the site whose menu is open)
 
-proc shotOf(id: int): Bitmap =
-  ## The page of tab `id` as it was last seen (nil: not read yet, or none): read off the frame.
+proc shotOf*(id: int): Bitmap =
+  ## The page of tab `id` as it was last seen (nil: not read yet, none, or a private one): read off the frame.
+  if privateRow(id) or not prefs.pictures: return nil
   if id in pictured:
     pictured.excl id
     shots.del id
@@ -111,7 +112,14 @@ proc startPage*(r: Rect) =
   if full:
     for i, a in m.archive:
       if shut.len < 3 and not a.auto and a.row.url.startsWith("http"): shut.add i
-  let bare = not full or (sites.len == 0 and goOn.len == 0 and reads.len == 0 and shut.len == 0)
+  # (what is open on the person's other devices: the last ones looked at there)
+  var far: seq[(int, int)]
+  if full and prefs.syncOn:
+    syncSoon()
+    for i, d in others:
+      for k in 0 ..< min(3, d.tabs.len):
+        if far.len < 4: far.add (i, k)
+  let bare = not full or (sites.len == 0 and goOn.len == 0 and reads.len == 0 and shut.len == 0 and far.len == 0)
   let st = addr state(idOfLabel("qaws", "startpage"))
   let area = rect(r.x + (r.w - cw) div 2, r.y, cw, r.h)
   pushFrame(area)
@@ -144,6 +152,8 @@ proc startPage*(r: Rect) =
   var goto0 = 0
   var url0 = ""
   var back0 = -1
+  var farUrl = ""
+  var farAt = 0.0
   if full and sites.len > 0:
     discard place(0, dp(22), fill = true)
     let cols = if wide: 8 else: 4
@@ -209,6 +219,13 @@ proc startPage*(r: Rect) =
     say(q.x + dp(36), midY(q), title, pal.ink, w = q.w - dp(56) - dw)
     say(q.x + q.w - dw - dp(8), midY(q, style(size = 0.8)), detail, pal.soft, style(size = 0.8), w = dw + dp(2))
     hh.clicked
+  if far.len > 0:
+    let rh = dp(42)
+    let br = place(0, dp(46) + far.len * rh + dp(4), fill = true)
+    discard title1(br.x, br.y + dp(16), br.w, "On Your Other Devices")
+    for k, (i, t) in far:
+      let x = others[i].tabs[t]
+      if rowOf0(rect(br.x, br.y + dp(42) + k * rh, br.w, rh - dp(2)), "f" & $k, (if x.title.len > 0: x.title else: shown(x.url)), others[i].name, x.url, "", ""): (farUrl, farAt) = (x.url, x.far)
   if reads.len > 0 or shut.len > 0:
     let both = reads.len > 0 and shut.len > 0
     let two = both and wide
@@ -247,6 +264,7 @@ proc startPage*(r: Rect) =
       sitesOf = (-1, "", 0'i64)
       prefsChanged()
   if goto0 > 0: show(goto0)
+  elif farUrl.len > 0: openFar(farUrl, farAt)
   elif url0.len > 0: newTab(url0)
   elif back0 >= 0 and back0 < m.archive.len: show(m.restore(back0))
   # (no page, no bar over it: the sidebar's way back is here)

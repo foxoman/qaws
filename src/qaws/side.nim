@@ -5,9 +5,9 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
-import std/[algorithm, math, strutils, tables]
+import std/[algorithm, math, strutils, tables, sets]
 import retroui, retroui/[system, device, allow, picture]
-import model, omni, engine, state, look, acts, getlist, renew
+import model, omni, engine, state, look, acts, getlist, renew, devices
 
 type
   Spot = object
@@ -43,7 +43,24 @@ var
   wentWay = 0
   listScroll: int
 
-proc rowH(): int = dp(if fingers(): 40 else: 36)
+proc rowH(): int = dp(if prefs.compact: (if fingers(): 34 else: 29) elif fingers(): 40 else: 36)
+
+proc badge(n: int; right, top: int) =
+  ## A count in a small pill, its end at `right`.
+  let st = style(bold = true, size = 0.66)
+  let words = if n > 99: "99+" else: $n
+  let w = max(dp(16), textWidth(words, st) + dp(8))
+  let r = rect(right - w, top, w, dp(16))
+  roundRect(r, dpf(8), pal.accent)
+  text(r.x + (w - textWidth(words, st)) div 2, midY(r, st), words, pal.onAccent, st)
+
+proc markColor(mark: string): Color =
+  ## What became of a request or an issue, as GitHub's own colors say it.
+  case mark
+  of "open": color(46, 160, 67)
+  of "merged": color(137, 87, 229)
+  of "closed": color(218, 54, 51)
+  else: color(140, 146, 158)
 
 template mir(r, whole: Rect): Rect = rtl(r, whole)
 
@@ -120,7 +137,17 @@ proc drawTab(r: Rect; row: Row; sec: Section; shownRow, narrow: bool) =
     # (at its end: closing it, what it plays)
     var room = r.w - pad - icon - dp(10) - dp(8)
     let btn = dp(28)
-    let showClose = not here and not narrow and (shownRow or (h.hover and canHover()))
+    let picking = choosing and not narrow
+    if picking:
+      # (several being chosen: a ring at its end, full when it is one of them)
+      let on = row.id in chosen
+      let cx = r.x + r.w - dp(20)
+      ring(float(cx), float(r.y + r.h div 2), dpf(9), dpf(1.8), if on: pal.accent else: withAlpha(pal.ink, 90))
+      if on:
+        disc(float(cx), float(r.y + r.h div 2), dpf(9), pal.accent)
+        look.icon("check", cx, r.y + r.h div 2, dp(13), pal.onAccent)
+      room -= btn
+    let showClose = not here and not narrow and not picking and (shownRow or (h.hover and canHover()))
     var over = false
     if showClose:
       let cr = mir(rect(r.x + r.w - btn - dp(7), r.y + (r.h - btn) div 2, btn, btn), r)
@@ -130,11 +157,16 @@ proc drawTab(r: Rect; row: Row; sec: Section; shownRow, narrow: bool) =
       elif awake:
         if closeMark(row.id, cr, ink, "minimize-2", "Let Go of the Page"): closeRow(row.id)
       room -= btn
-    if l != nil and l.media.playing:
+    if l != nil and l.media.playing and not picking:
       let cr = mir(rect(r.x + r.w - btn * (if showClose: 2 else: 1) - dp(7), r.y + (r.h - btn) div 2, btn, btn), r)
       over = over or mouseIn(cr)
       if closeMark(-row.id, cr, pal.accent, "volume-2", "Pause"): tell(row.id, "media", "pause")
       room -= btn
+    if row.mark.len > 0 and not narrow:
+      # (a request of a live folder's: how it stands)
+      let (mx, my) = (float(ir.x + icon) + dpf(1), float(ir.y + icon) - dpf(1))
+      disc(mx, my, dpf(5.5), if shownRow: pal.active else: pal.ground)
+      disc(mx, my, dpf(4), markColor(row.mark))
     if renameId == row.id and not narrow:
       pushFrame(rect((ir.x + icon + dp(6)), r.y + dp(3), room, r.h - dp(6)))
       discard edit(renameText, w = room, h = r.h - dp(6))
@@ -146,12 +178,20 @@ proc drawTab(r: Rect; row: Row; sec: Section; shownRow, narrow: bool) =
     else:
       let tx = ir.x + icon + dp(10)
       say(tx, midY(r), row.label, if awake or sec == scToday: ink else: withAlpha(ink, 200), w = room)
-      # (a pinned tab away from its home: its way back)
-      if sec != scToday and awake and row.home.len > 0 and shownRow and hostOf(row.url) != hostOf(row.home): discard
+      # (how far it is read, for a page that is long)
+      if prefs.progress and l != nil and l.long and l.far > 0.01 and awake:
+        let pr = rect(tx, r.y + r.h - dp(5), room, dp(2))
+        roundRect(pr, dpf(1), withAlpha(ink, 26))
+        roundRect(rtl(rect(pr.x, pr.y, int(float(room) * l.far), pr.h), pr), dpf(1), withAlpha(pal.accent, 200))
     if press(row.id, r, h, false) and not over and renameId != row.id:
-      if siteCard: siteCard = false
-      show(row.id)
-      sideFloat = false
+      if picking or CtrlPressed in ui.mods:
+        choosing = true
+        if row.id in chosen: chosen.excl row.id else: chosen.incl row.id
+        ui.redraw = true
+      else:
+        if siteCard: siteCard = false
+        show(row.id)
+        sideFloat = false
 
 proc addSpot(r: Rect; sec: Section; at, depth: int; folder: RowId = 0; line = Rect()) =
   spotsNext.add Spot(r: r, sec: sec, at: at, depth: depth, folder: folder, line: line)
@@ -181,6 +221,12 @@ proc drawFolder(r: Rect; row: Row; i: int; space: int) =
       discard popFrame()
     else:
       say(ir.x + icon + dp(10), midY(r), row.label, pal.ink, style(bold = true), w = room)
+    if row.feed.len > 0 and not row.open:
+      # (shut: how many of its requests are open)
+      var n = 0
+      for k in i + 1 ..< blockEnd(m.spaces[space].pinned, i):
+        if m.spaces[space].pinned[k].mark in ["open", "draft"]: inc n
+      if n > 0: badge(n, r.x + r.w - dp(10), r.y + (r.h - dp(16)) div 2)
     if press(row.id, r, h, true) and renameId != row.id:
       m.spaces[space].pinned[i].open = not row.open
       changed()
@@ -373,6 +419,8 @@ proc favorites(area: Rect): int =
       if on and l0 != nil and l0.loading: spin(r.x + r.w div 2, r.y + r.h div 2, dp(20), pal.accent)
       else: drawRowIcon(row, rect(r.x + (r.w - s) div 2, r.y + (r.h - s) div 2, s, s))
       if awake and not on: disc(float(r.x + r.w div 2), float(r.y + r.h - dp(6)), dpf(1.8), withAlpha(pal.ink, 120))
+      let n = if prefs.counts and row.name.len == 0: countIn(row.title) else: 0
+      if n > 0: badge(n, r.x + r.w - dp(3), r.y + dp(3))
       if press(row.id, r, hit, false):
         show(row.id)
         sideFloat = false
@@ -568,9 +616,100 @@ proc findDrop() =
       dropOn = s
       return
 
+proc chosenRows(): seq[Row] =
+  for f in m.favs:
+    if f.row.id in chosen: result.add f.row
+  for s in m.spaces:
+    for r in s.pinned & s.today:
+      if r.id in chosen and not r.folder: result.add r
+
+proc doneChoosing() =
+  choosing = false
+  chosen.clear()
+
+proc moveChosen(sec: Section; space: int; folder = "") =
+  ## All the tabs chosen moved: to today's or the kept ones of a space, or into a new folder there.
+  let l = chosenRows()
+  if l.len == 0: return
+  undoPoint("Move")
+  var at = 0
+  var deep = 0
+  if folder.len > 0:
+    let f = m.addFolder(space, folder)
+    withRow(m, f, r): r.open = true
+    at = m.find(f).i + 1
+    deep = 1
+  elif sec == scPinned: at = m.spaces[space].pinned.len
+  for x in l:
+    m.leaveSplit(x.id)
+    let was = m.find(x.id).space
+    m.move(x.id, (if folder.len > 0: scPinned else: sec), space, at, deep)
+    if folder.len > 0 or sec == scPinned: at = m.find(x.id).i + 1
+    if was >= 0 and was != space and m.spaces[was].active == x.id: m.spaces[was].active = 0
+  doneChoosing()
+  tell2(trn(l.len, "{n} tab moved", "{n} tabs moved"), proc () = undoSide())
+  changed()
+
+proc shareRows*(l: seq[Row]; name = "") =
+  ## Tabs given away as a list: their names and addresses.
+  var t = if name.len > 0: name & "\n\n" else: ""
+  for r in l:
+    let u = if r.url.len > 0: r.url else: r.home
+    if not r.folder and u.len > 0: t.add r.label & "\n" & u & "\n\n"
+  discard share(text = t.strip)
+
+proc chooseBar(r: Rect) =
+  ## What can be done with the tabs chosen, over the sidebar's foot.
+  roundRect(r, dpf(14), onGround(18))
+  let st = style(bold = true, size = 0.92)
+  let n = chosen.len
+  let nr = rtl(rect(r.x + dp(12), r.y, dp(74), r.h), r)
+  say(nr.x, midY(nr, st), if n == 0 and r.w > dp(310): tr("Choose") else: $n, pal.ink, st, w = nr.w)
+  let b = dp(36)
+  var x = r.x + r.w - dp(6)
+  var did = ""
+  var moveAt = Rect()
+  template btn(key, glyph, tip: string; on: bool) =
+    x -= b
+    let q = rtl(rect(x, r.y + (r.h - b) div 2, b, b), r)
+    if key == "move": moveAt = q
+    if iconButton("choose" & key, glyph, tip, q, ink = pal.ink, enabled = on, size = 17).clicked: did = key
+  btn("x", "x", "Done", true)
+  btn("close", "archive", "Close Tabs", n > 0)
+  btn("share", "share-2", "Share as a List", n > 0)
+  if r.w > dp(262): btn("split", "columns-2", "Split View", n in 2 .. 4)
+  btn("folder", "folder-plus", "New Folder With Them", n > 0)
+  btn("move", "layers", "Move to Space", n > 0)
+  case did
+  of "x": doneChoosing()
+  of "close":
+    undoPoint("Close Tabs")
+    for x in chosenRows(): closeRow(x.id, quiet = true)
+    tell2(trn(n, "{n} tab closed", "{n} tabs closed"), proc () = undoSide())
+    doneChoosing()
+  of "share":
+    shareRows(chosenRows())
+    doneChoosing()
+  of "split":
+    let l = chosenRows()
+    doneChoosing()
+    show(l[0].id)
+    for k in 1 .. l.high: askSplit(l[k - 1].id, l[k].id)
+  of "folder": moveChosen(scPinned, m.at, tr("New Folder"))
+  of "move": openPopupMenu("qaws:choose", moveAt.x, moveAt.y)
+  else: discard
+
 proc endDrag() =
   let id = drag.id
   drag = Drag()
+  if id in chosen and chosen.len > 1 and (dropSpace in 0 .. m.spaces.high or (dropOn.r.w > 0 and dropSide == 0 and dropOn.sec != scFavorites)):
+    # (one of several chosen: they all go)
+    if dropSpace >= 0: moveChosen(m.find(id).section, dropSpace) else: moveChosen(dropOn.sec, m.at)
+    dropSide = 0
+    dropSpace = -1
+    dropOn = Spot()
+    return
+  if dropSpace >= 0 or dropSide > 0 or dropOn.r.w > 0: undoPoint("Move")
   if dropSpace >= 0 and dropSpace < m.spaces.len:
     let w = m.find(id)
     if w.i >= 0 and (w.section == scFavorites or w.space != dropSpace):
@@ -637,6 +776,7 @@ proc sideWants*(w: int): int =
     if not hidden(sp.pinned, i) and not sp.folded: inc n
   if sp.pinned.len == 0: result += dp(4)
   n += sp.today.len + 1
+  if choosing: result += dp(52)
   result += dp(42) + (if prefs.tools.len > 0: dp(38) else: 0) + dp(34 + 26 + 4) + max(n, 1) * (rowH() + dp(2)) + dp(74) + dp(46)
   if prefs.spaceNames and m.spaces.len > 1: result += dp(StripHigh + 4)
   let p = playing()
@@ -691,6 +831,9 @@ proc drawSide*(r: Rect; float0 = false; bare = false) =
   let dockH = dp(46)
   let named = namesNow(r.h)
   var foot = r.y + r.h - dockH - (if named: dp(StripHigh + 4) else: 0)
+  if choosing:
+    foot -= dp(52)
+    chooseBar(rect(x, foot + dp(2), w, dp(46)))
   let ph = nowPlaying(rect(x, y, w, foot - y))
   foot -= ph
   # the space's list -- and, drawn in by a finger, the next one's
@@ -840,10 +983,8 @@ proc sideMenus*() =
         if menuItem("New Folder Inside"):
           startRename(m.addFolder(w.space, tr("New Folder"), at = w.i + 1, depth = min(5, row.depth + 1)))
           m.spaces[w.space].pinned[w.i].open = true
-        if menuItem("Open All"):
-          for k in w.i + 1 ..< blockEnd(m.spaces[w.space].pinned, w.i):
-            let r = m.spaces[w.space].pinned[k]
-            if not r.folder: wake(r.id)
+        if menuItem("Open All"): openFolder(id)
+        if menuItem("Share as a List"): shareRows(m.spaces[w.space].pinned[w.i + 1 ..< blockEnd(m.spaces[w.space].pinned, w.i)], row.label)
         menuSeparator()
         if menuItem("Delete Folder"): dropRow(id)
       else:
@@ -858,6 +999,7 @@ proc sideMenus*() =
           for i in 0 ..< m.spaces.len:
             if i != w.space or w.section == scFavorites:
               if menuItem(m.spaces[i].name):
+                undoPoint("Move")
                 m.move(id, if w.section == scToday: scToday else: scPinned, i, 0)
                 changed()
         menuSeparator()
@@ -869,6 +1011,17 @@ proc sideMenus*() =
             changed()
         if menuItem("Duplicate Tab"): newTab(row.url, under = id)
         if menuItem("Copy Link"): copyLink(id)
+        if menuItem("Keep Awake", checked = row.awake): keepAwake(id)
+        if menuItem("Choose Several Tabs"):
+          choosing = true
+          chosen.incl id
+        if prefs.syncOn and others.len > 0 and not privateRow(id):
+          submenu "Send Tab to a Device":
+            for d in others:
+              if menuItem(d.name):
+                let l0 = live(id)
+                sendTab(d, rowUrl(id), rowTitle(id), if l0 != nil: l0.far else: 0.0)
+                tell2(tr("Sent to") & " " & d.name)
         if w.section != scToday and row.home != row.url and row.url.len > 0:
           if menuItem("Back to Its Pinned Page"):
             m.row(w).url = row.home
@@ -882,6 +1035,7 @@ proc sideMenus*() =
           if menuItem("Close Tab"): closeRow(id)
           if menuItem("Close Tabs Below"):
             let l = m.spaces[w.space].today
+            undoPoint("Close Tabs Below")
             for k in countdown(l.high, w.i + 1): closeRow(l[k].id, quiet = true)
         else:
           if live(id) != nil and menuItem("Let Go of the Page"): closeRow(id)
@@ -908,7 +1062,22 @@ proc sideMenus*() =
     if menuItem("Clear Today's Tabs", enabled = m.spaces[i].today.len > 0):
       goSpace(i)
       clearTabs()
+    if not m.spaces[i].private:
+      submenu "Archive Its Tabs After":
+        for (h, words) in [(-1, "As in the Settings"), (0, "Never"), (12, "12 h"), (24, "1 day"), (168, "7 days"), (720, "30 days")]:
+          if menuItem(words, checked = m.spaces[i].keeps == h):
+            m.spaces[i].keeps = h
+            changed()
+      menuSeparator()
+      if menuItem("Share as a List"): shareRows(m.spaces[i].pinned & m.spaces[i].today, m.spaces[i].name)
+      if menuItem("As a File...") and onGive != nil: onGive(i)
+      menuSeparator()
     if menuItem(if m.spaces[i].private: "Close Private Space" else: "Delete Space", enabled = m.spaces.len > 1): dropSpaceAt(i)
+  popupMenu "qaws:choose":
+    for i in 0 ..< m.spaces.len:
+      if menuItem(m.spaces[i].name): moveChosen(scToday, i)
+    menuSeparator()
+    if menuItem("Pin Here"): moveChosen(scPinned, m.at)
   popupMenu "qaws:split":
     let sp = m.splitOf(activeId())
     if sp >= 0:
@@ -940,6 +1109,11 @@ proc sideMenus*() =
     if menuItem("New Live Folder"): act(acLive)
     if menuItem("New Note"): act(acNewNote)
     if menuItem("New Easel"): act(acEasel)
+    menuSeparator()
+    if canUndoSide() and menuItem("Undo in the Sidebar"): act(acUndo)
+    if menuItem("Choose Several Tabs"): act(acSelect)
+    if prefs.syncOn and menuItem("Tabs on Your Other Devices"): act(acDevices)
+    if menuItem("What Is Awake"): act(acAwake)
     menuSeparator()
     if menuItem("Add-ons"): act(acAddons)
     if menuItem("Settings", keysFor("Ctrl+,")): act(acSettings)

@@ -5,7 +5,7 @@
 
 import std/[json, tables, strutils, times, sets, hashes, math, os, uri, algorithm]
 import retroui, retroui/[jobs, system, device, allow, mediasession, memwatch, notify]
-import model, omni, engine, state, look
+import model, omni, answers, engine, state, look, devices
 
 type
   Peek* = object
@@ -190,14 +190,66 @@ proc endPip*() =
   pip = (0, 0, 0)
   ui.redraw = true
 
+# ---- the tabs as they were gone to ------------------------------------------------------------------
+
+var
+  recentTabs*: seq[int]            ## the tabs gone to, the last one first
+  trail: seq[int]                  # (... in the order they were, for back and forward through them)
+  trailAt = -1
+  trailing = false
+  whySlept*: Table[int, string]    ## why a tab was put to sleep, for the list of what is awake
+
+proc noteShown(id: int) =
+  let i = recentTabs.find(id)
+  if i == 0: return
+  if i > 0: recentTabs.delete(i)
+  recentTabs.insert(id, 0)
+  if recentTabs.len > 60: recentTabs.setLen(60)
+  if trailing: return
+  if trailAt < trail.high: trail.setLen(trailAt + 1)
+  trail.add id
+  if trail.len > 100: trail.delete(0)
+  trailAt = trail.high
+
+proc recentNow*(most: int): seq[int] =
+  ## The tabs last used, the one on the screen first; after a start, by when they were last looked at.
+  proc hidden(id: int): bool =
+    # (a private space's are its own affair: not told of in another)
+    let w = m.find(id)
+    w.i < 0 or (w.section != scFavorites and w.space != m.at and m.spaces[w.space].private)
+  if activeId() > 0: result.add activeId()
+  for id in recentTabs:
+    if id notin result and result.len < most and not hidden(id): result.add id
+  if result.len >= most: return
+  var l: seq[(int64, int)]
+  template more(r: Row) =
+    if not r.folder and r.used > 0 and r.id notin result: l.add (-r.used, r.id)
+  for s in m.spaces:
+    if s.private and s.id != m.cur.id: continue
+    for r in s.today: more(r)
+    for r in s.pinned: more(r)
+  for f in m.favs: more(f.row)
+  l.sort()
+  for (_, id) in l:
+    if result.len < most: result.add id
+
+proc sheltered*(i: int): bool
+  ## (below: a private space that is locked)
+
 proc show*(id: int) =
   ## Tab `id` on the screen.
   if id <= 0: return
   let onScreen = onTop == pnNone and id in panes()
   let w = m.find(id)
   if w.i < 0: return
-  # (a video that plays goes on in the small window as its tab is left; back in its tab, it is the page's)
+  if w.section != scFavorites and sheltered(w.space): return
   let was = activeId()
+  if was > 0 and was != id:
+    # (looked at until now: the one a start opened on, too)
+    withRow(m, was, r): r.used = nowSec()
+    if recentTabs.len == 0: noteShown(was)
+  noteShown(id)
+  # (a video that plays goes on in the small window as its tab is left; back in its tab, it is the page's)
   let l = live(was)
   if was > 0 and was != id and pip.id == 0 and popAsked.id == 0 and prefs.follow and l != nil and l.media.playing and
      not l.full and id notin panes():
@@ -271,6 +323,97 @@ proc ownAhead(id: int; url: string; s: Space): bool =
   tell(id, "tell", """{"t":"look"}""")
   true
 
+proc throughTabs*(d: int) =
+  ## The tab one was in before this one (-1), or after it (1): as Back and Forward, but through the tabs.
+  var i = trailAt + d
+  while i in 0 .. trail.high and (not m.has(trail[i]) or trail[i] == activeId()): i += d
+  if i notin 0 .. trail.high:
+    tell2(if d < 0: "This is the first tab you were in" else: "This is the last tab you were in")
+    return
+  trailAt = i
+  trailing = true
+  show(trail[i])
+  trailing = false
+
+# ---- what was done to the sidebar, undone --------------------------------------------------------------
+
+type Before = object
+  name: string
+  spaces: seq[Space]
+  favs: seq[Fav]
+  splits: seq[Split]
+  at: int
+
+var befores: seq[Before]
+
+proc undoPoint*(name: string) =
+  ## The sidebar as it is now kept, before `name` changes it.
+  befores.add Before(name: name, spaces: m.spaces, favs: m.favs, splits: m.splits, at: m.at)
+  if befores.len > 24: befores.delete(0)
+
+proc canUndoSide*(): bool = befores.len > 0
+
+proc undoSide*() =
+  ## The last thing done to the sidebar taken back: a tab moved, closed, renamed, a folder deleted. What was
+  ## opened since stays.
+  if befores.len == 0:
+    tell2("Nothing to undo")
+    return
+  let b = befores.pop
+  let shown = activeId()
+  var had, there: HashSet[int]         # (the rows of then; the spaces of then)
+  for x in b.spaces:
+    there.incl x.id
+    for l in [x.pinned, x.today]:
+      for r in l: had.incl r.id
+  for f in b.favs: had.incl f.row.id
+  # (what each tab shows now is newer than what was kept; how a space looks now is as the person has it)
+  var now: Table[int, Row]
+  for x in m.spaces:
+    for l in [x.pinned, x.today]:
+      for r in l: now[r.id] = r
+  for f in m.favs: now[f.row.id] = f.row
+  template fresh(r: var Row) =
+    if now.hasKey(r.id):
+      let n = now[r.id]
+      (r.url, r.title, r.icon, r.used) = (n.url, n.title, n.icon, n.used)
+  var here: HashSet[int]
+  for x in m.spaces.mitems:
+    here.incl x.id
+    if x.id notin there: continue
+    var late: seq[Row]                 # (tabs opened since stay)
+    for l in [x.today, x.pinned]:
+      for r in l:
+        if r.id notin had and not r.folder: late.add r
+    for y in b.spaces:
+      if y.id != x.id: continue
+      x.pinned = y.pinned
+      x.today = y.today
+    for k in countdown(late.high, 0):
+      late[k].depth = 0
+      x.today.insert(late[k], 0)
+  # (a space deleted since is there again -- a private one never)
+  for k, y in b.spaces:
+    if y.id notin here and not y.private: m.spaces.insert(y, min(k, m.spaces.len))
+  m.favs = b.favs
+  m.splits = b.splits
+  for x in m.spaces.mitems:
+    for r in x.pinned.mitems: fresh(r)
+    for r in x.today.mitems: fresh(r)
+  for f in m.favs.mitems: fresh(f.row)
+  for x in m.spaces.mitems:
+    if x.active > 0 and not m.has(x.active): x.active = 0
+  # (what was archived by it is a tab again)
+  for i in countdown(min(60, m.archive.high), 0):
+    if m.has(m.archive[i].row.id): m.archive.delete(i)
+  for k, x in m.spaces:
+    if k < b.spaces.len and x.id == b.spaces[clamp(b.at, 0, b.spaces.high)].id: m.at = k
+  m.at = clamp(m.at, 0, m.spaces.high)
+  if m.has(shown): show(shown)
+  elif activeId() > 0: wake(activeId())
+  tell2(tr("Undone:") & " " & tr(b.name))
+  changed()
+
 proc newTab*(url: string; space = -1; front = true; under = 0): int {.discardable.} =
   let s = if space >= 0: space else: m.at
   result = m.addTab(url, space = s, front = front, under = under)
@@ -302,6 +445,7 @@ proc closeRow*(id: int; quiet = false) =
   let w = m.find(id)
   if w.i < 0: return
   let today = w.section == scToday
+  if not quiet: undoPoint("Close Tab")
   if pip.id == id: pip = (0, 0, 0)
   let back = if activeId() == id: openers.getOrDefault(id) else: 0
   openers.del id
@@ -325,6 +469,7 @@ proc reopen*() =
   tell2("Nothing was closed")
 
 proc dropRow*(id: int) =
+  undoPoint("Delete")
   for r in [id]:
     let w = m.find(r)
     if w.i < 0: continue
@@ -343,6 +488,7 @@ proc pin*(id: int) =
   ## Tab `id` pinned, or taken back to today's.
   let w = m.find(id)
   if w.i < 0: return
+  undoPoint("Pin Tab")
   if w.section == scToday: m.move(id, scPinned, w.space, m.spaces[w.space].pinned.len)
   else: m.move(id, scToday, m.at, 0)
   tell(id, "holdout", (if w.section == scToday and prefs.peek: siteOf(hostOf(rowUrl(id))) else: ""))
@@ -351,13 +497,59 @@ proc pin*(id: int) =
 proc favorite*(id: int) =
   let w = m.find(id)
   if w.i < 0: return
+  undoPoint("Add to Favorites")
   if w.section == scFavorites: m.move(id, scPinned, m.at, 0)
   else: m.move(id, scFavorites, m.at, m.favs.len)
   changed()
 
+# ---- a private space behind the device's lock -----------------------------------------------------------
+
+var
+  lockedPrivate* = true            ## (till it is opened once with the finger, the face or the code)
+  lockWants = -1                   # (the space that waits for it)
+  lockAsked = false
+
+proc sheltered*(i: int): bool =
+  ## Whether space `i` cannot be shown before the person says who they are: asked for now.
+  if i notin 0 .. m.spaces.high or not m.spaces[i].private or not prefs.lockPrivate or not lockedPrivate or not canUnlock(): return false
+  lockWants = m.spaces[i].id
+  if not lockAsked:
+    askUnlock(tr("Open your private space"))
+    lockAsked = true
+  true
+
+proc behindLock*(i: int): bool =
+  ## Space `i` is a private one, and shut now: nothing of it is shown.
+  i in 0 .. m.spaces.high and m.spaces[i].private and prefs.lockPrivate and lockedPrivate and canUnlock()
+
+proc goSpace*(i: int)
+
+proc lockTend*() =
+  ## (once a frame: the answer to it)
+  if not lockAsked: return
+  case unlockAnswer()
+  of laOk:
+    lockAsked = false
+    lockedPrivate = false
+    for i in 0 ..< m.spaces.len:
+      if m.spaces[i].id == lockWants: goSpace(i)
+  of laFailed: lockAsked = false
+  else: wakeIn(200)
+
+proc lockNow*() =
+  ## The app went away: a private space is behind the lock again, and out of sight.
+  if not prefs.lockPrivate or not canUnlock(): return
+  lockedPrivate = true
+  if m.cur.private:
+    for i in 0 ..< m.spaces.len:
+      if not m.spaces[i].private:
+        m.at = i
+        break
+
 proc goSpace*(i: int) =
   ## Another space on the screen, at the tab it was left at.
   if i notin 0 .. m.spaces.high or i == m.at: return
+  if sheltered(i): return
   m.at = i
   spaceCame = ui.now
   sel.on = false
@@ -380,6 +572,7 @@ proc newPrivate*() =
       barText = ""
       barFor = 0
       return
+  lockedPrivate = false
   let i = m.newSpace(tr("Private"), "venetian-mask", -1)
   m.spaces[i].private = true
   m.spaces[i].profile = "private" & $m.spaces[i].id
@@ -393,6 +586,7 @@ proc dropSpaceAt*(i: int) =
   if m.spaces.len < 2: return
   let private = m.spaces[i].private
   let prof = m.spaces[i].profile
+  if not private: undoPoint("Delete Space")
   for id in m.dropSpace(i):
     closeTab(id)
     forgetState(id)
@@ -438,8 +632,14 @@ proc openPeek*(url: string; from0 = 0; quick = false) =
 proc keepPeek*(space = -1; split = false) =
   ## The peek made a tab, its page as it is.
   if not peeked.open: return
-  let s = if space >= 0: space else: m.at
+  var s = if space >= 0: space else: m.at
   let u = peeked.url
+  if space < 0 and peeked.quick:
+    # (kept from another app's link: where its rule says, else in the space used last)
+    let r = m.ruleFor(u)
+    if r >= 0 and m.routes[r].to == 0:
+      for i in 0 ..< m.spaces.len:
+        if m.spaces[i].id == m.routes[r].space: s = i
   let t = peeked.title
   let l = lives.getOrDefault(peeked.id)
   let p = peeked
@@ -457,14 +657,35 @@ proc keepPeek*(space = -1; split = false) =
   else: show(id)
   changed()
 
+proc spaceUsedLast*(): int =
+  ## The space whose tabs were looked at last, a private one left out.
+  result = m.at
+  var at = 0'i64
+  for i, s in m.spaces:
+    if s.private: continue
+    for l in [s.today, s.pinned]:
+      for r in l:
+        if r.used > at: (at, result) = (r.used, i)
+
 proc openLink*(url: string; quick = false) =
   ## A link from outside the pages: to the space its site is kept in, else where the person wants
   ## other apps' links.
   let u = toUrl(url)
-  let r = m.spaceFor(hostOf(u))
+  let r = m.ruleFor(u)
   if r >= 0:
-    m.at = r
-    newTab(u, space = r)
+    let x = m.routes[r]
+    var at = m.at
+    case x.to
+    of 0:
+      for i in 0 ..< m.spaces.len:
+        if m.spaces[i].id == x.space: at = i
+    of 1: at = spaceUsedLast()
+    of 2:
+      openPeek(u, quick = true)
+      return
+    else: discard
+    m.at = at
+    newTab(u, space = at)
   elif quick and prefs.links == 0: openPeek(u, quick = true)
   else: newTab(u)
 
@@ -473,6 +694,10 @@ proc startBar*(text = ""; forTab = 0) =
   barFresh = true
   barText = text
   barFor = forTab
+  if forTab > 0:
+    # (a page of answers: its words are changed, not its long address)
+    let w = searched(text)
+    if w.len > 0: barText = w
   sideFloat = false
   sel.on = false
   takeKeys()
@@ -484,6 +709,14 @@ var
   captureAsked*: bool              ## a picture of the page was asked for, to draw on
   liveAsk*: bool                   ## the address of a new live folder is being asked for
   iconFor*: int                    ## the row whose icon is being chosen
+
+  partOn*: bool                    ## a part of the page is a picture now: what to do with it is asked
+  partFile*: string
+  partSize*: (int, int)
+  partAsked*: int
+  partWords*: bool                 ## (it is a picture of words chosen on the page)
+
+proc partPath*(): string = dataDir() / "part.png"
 
 proc capturePath*(): string = dataDir() / "capture.jpg"
 
@@ -563,6 +796,11 @@ proc endStyle*() =
   tellStyles()
   styleFor = ""
   changed()
+
+proc openFar*(url: string; far = 0.0) =
+  ## A page that is open on another device, where it is read there.
+  let id = newTab(url)
+  if far > 0.03: tell(id, "tell", $(%*{"t": "farto", "f": far}))
 
 proc copyLink*(id: int) =
   putClipboardText(rowUrl(id))
@@ -662,12 +900,21 @@ proc refreshFeed*(folder: int; url = ""; tries = 0) =
   feedsAsked.incl folder
   var j: Job[HttpResponse]
   let at = u
+  let forge = forgeAt(u)             # (a project's page at GitHub or GitLab: its requests, its issues, and how each stands)
+  let ask0 = if forge.len > 0: forge else: at
   j = job(proc (): HttpResponse {.gcsafe.} =
-      try: httpRequest("GET", at, timeoutSec = 15) except CatchableError: HttpResponse(),
+      try: httpRequest("GET", ask0, [("User-Agent", "Qaws"), ("Accept", "application/json, application/atom+xml, application/rss+xml, text/html, */*")], timeoutSec = 15) except CatchableError: HttpResponse(),
     onDone = proc () =
       feedsAsked.excl folder
       if not m.has(folder): return
-      let items = if j.value.status == 200: feedOf(j.value.body, 12) else: @[]
+      var items: seq[FeedItem]
+      var marks: Table[string, string]
+      if j.value.status == 200:
+        if forge.len > 0 and not forge.endsWith(".atom"):
+          for x in forgeOf(j.value.body):
+            items.add (x.title, x.url)
+            marks[x.url] = x.mark
+        else: items = feedOf(j.value.body, 12)
       if items.len > 0:
         for id in m.fill(folder, items):
           closeTab(id)
@@ -675,26 +922,45 @@ proc refreshFeed*(folder: int; url = ""; tries = 0) =
         withRow(m, folder, r):
           r.feed = at
           r.fed = nowSec()
+        if marks.len > 0:
+          let w = m.find(folder)
+          for k in w.i + 1 ..< blockEnd(m.spaces[w.space].pinned, w.i): m.spaces[w.space].pinned[k].mark = marks.getOrDefault(m.spaces[w.space].pinned[k].home)
         changed()
       elif tries == 0 and j.value.status == 200 and feedIn(j.value.body, at).len > 0: refreshFeed(folder, feedIn(j.value.body, at), 1)
       else:
         withRow(m, folder, r):
-          if r.fed == 0: tell2("No feed was found at that address")
+          if r.fed == 0: tell2(if j.value.status in [403, 429]: "That site asks to wait a while" elif j.value.status == 404: "There is nothing at that address" else: "No feed was found at that address")
           r.fed = nowSec())
 
 proc newLive*(address: string) =
   ## A live folder: the newest pages of a site, always there.
   let u = toUrl(address)
   if hostOf(u).len == 0: return
-  let id = m.addFolder(m.at, siteOf(hostOf(u)))
+  let forge = forgeAt(u)
+  let id = m.addFolder(m.at, if forge.len > 0: u.split("://")[^1].split({'?', '#'}, 1)[0].split('/')[2] & (if "/issues" in forge: " " & tr("Issues") elif ".atom" in forge: " " & tr("Releases") else: " " & tr("Requests")) else: siteOf(hostOf(u)))
   withRow(m, id, r):
     r.feed = u
     r.open = true
   changed()
   refreshFeed(id)
 
+proc openFolder*(id: int) =
+  ## A folder's tabs opened: the first few now -- a page each at once would only be slower --, the rest as each
+  ## is gone to.
+  let w = m.find(id)
+  if w.i < 0 or w.section != scPinned: return
+  var n, left = 0
+  m.spaces[w.space].pinned[w.i].open = true
+  for k in w.i + 1 ..< blockEnd(m.spaces[w.space].pinned, w.i):
+    let r = m.spaces[w.space].pinned[k]
+    if r.folder: continue
+    if n < 5: (wake(r.id); setActive(r.id, false); inc n) else: inc left
+  if left > 0: tell2(trn(left, "{n} more opens when you go to it", "{n} more open when you go to them"))
+  changed()
+
 proc tidyTabs*() =
   ## Today's tabs put by their sites, the ones open twice closed.
+  undoPoint("Tidy Today's Tabs")
   let was = m.cur.today
   let (same) = m.tidy(m.at)
   for id in same: closeRow(id, quiet = true)
@@ -791,6 +1057,7 @@ proc addToNote*(text: string) =
   ui.redraw = true
 
 proc clearTabs*() =
+  undoPoint("Clear Today's Tabs")
   let ids = m.clearToday(m.at)
   if ids.len == 0: return
   for id in ids:
@@ -812,6 +1079,7 @@ proc freeMemory*(but: HashSet[int]): int {.discardable.} =
   for id in l:
     keepState(id)
     sleepTab(id)
+    whySlept[id] = "You freed memory"
     inc result
 
 proc restTabs*() =
@@ -826,8 +1094,12 @@ proc restTabs*() =
     if id > 0 and l.started and not l.asleep and id notin shown and not l.media.playing: awake.add (-l.shownAt, id)
   awake.sort()
   for i in stay ..< awake.len:
+    var held = false
+    withRow(m, awake[i][1], r): held = r.awake
+    if held: continue
     keepState(awake[i][1])
     sleepTab(awake[i][1])
+    whySlept[awake[i][1]] = "Qaws was left"
 
 # ---- the actions, by name ---------------------------------------------------------------------------
 
@@ -836,12 +1108,14 @@ type ActKind* = enum
   acSplitDown, acUnsplit, acReader, acFind, acDesktop, acTranslate, acPip, acShot, acPdf, acPrint, acShare, acCopy, acStyle,
   acBlock, acArchive, acHistory, acDownloads, acNotes, acNewNote, acAddons, acGetAddons, acSettings, acNewSpace, acNewFolder,
   acClear, acSleepAll, acDuplicate, acDark, acFull, acZoomIn, acZoomOut, acZoomReset, acPasswords, acDefault, acTop,
-  acLater, acLaterList, acAsk, acTidy, acSpaces, acEasel, acEasels, acLive, acSource, acCapture, acSpeed, acTips, acNextPane
+  acLater, acLaterList, acAsk, acTidy, acSpaces, acEasel, acEasels, acLive, acSource, acCapture, acSpeed, acTips, acNextPane,
+  acRecents, acTabBack, acTabForward, acUndo, acAwake, acRules, acDevices, acSendTo, acOutline, acMarkdown, acLinkMd, acPart, acRepair,
+  acDarkSites, acPlaying, acPauseAll, acGiveSpace, acPasteLinks, acSelect, acDev, acCompact, acKeepAwake, acHear, acCheckSignIn
 
 type Act* = tuple[kind: ActKind, name, icon, keys, also: string]
 
 const Acts*: seq[Act] = @[
-  (acNewTab, "New Tab", "plus", "Ctrl+T", "open"), (acPrivate, "New Private Tab", "venetian-mask", "Ctrl+Shift+N", "incognito"),
+  (acNewTab, "New Tab", "plus", "Ctrl+T", "open"), (acPrivate, "New Private Tab", "venetian-mask", "Ctrl+Shift+N", "incognito space window hidden"),
   (acReopen, "Reopen Closed Tab", "undo-2", "Ctrl+Shift+T", "restore undo"), (acClose, "Close Tab", "x", "Ctrl+W", ""),
   (acPin, "Pin Tab", "pin", "Ctrl+D", "unpin"), (acFavorite, "Add to Favorites", "star", "", "remove"),
   (acDuplicate, "Duplicate Tab", "copy", "", ""), (acReload, "Reload", "rotate-cw", "Ctrl+R", "refresh"),
@@ -869,6 +1143,18 @@ const Acts*: seq[Act] = @[
   (acEasel, "New Easel", "palette", "", "draw sketch whiteboard board"), (acEasels, "Easels", "palette", "", "drawings"),
   (acCapture, "Capture to an Easel", "camera", "", "screenshot draw annotate"), (acSource, "Page Source", "code", "", "html view"),
   (acSpeed, "Speed Test", "gauge", "", "fast slow memory benchmark measure"), (acTips, "Tips and Gestures", "sparkles", "", "help how gestures"),
+  (acRecents, "Recent Tabs", "history", "Ctrl+Alt+Tab", "switcher last used switch"), (acTabBack, "Tab You Were In Before", "undo-2", "Ctrl+Alt+Up", "previous back through tabs"),
+  (acTabForward, "Tab You Were In After", "corner-down-left", "Ctrl+Alt+Down", "next forward through tabs"), (acUndo, "Undo in the Sidebar", "undo-2", "", "back move close rename"),
+  (acAwake, "What Is Awake", "battery-charging", "", "task manager memory sleep tabs"), (acRules, "Rules for Links", "route", "", "air traffic control space routing"),
+  (acDevices, "Tabs on Your Other Devices", "smartphone", "", "sync phone tablet handoff send"), (acSendTo, "Send Tab to a Device", "send", "", "sync phone tablet"),
+  (acOutline, "Page's Contents", "list", "", "outline headings table of contents jump"), (acMarkdown, "Copy Page as Markdown", "clipboard-list", "", "text article"),
+  (acLinkMd, "Copy Link as Markdown", "link", "", "url title"), (acPart, "Picture of a Part", "scan", "", "capture crop region screenshot"),
+  (acRepair, "Repair This Site", "wrench", "", "fix broken reload reset clear"), (acDarkSites, "Dark for Every Site", "moon", "", "adaptive night mode force"),
+  (acPlaying, "What Is Playing", "volume-2", "", "media sound tabs music"), (acPauseAll, "Pause Everything", "pause", "", "stop media mute sound"),
+  (acGiveSpace, "This Space as a File...", "share-2", "", "export share space"), (acPasteLinks, "Open Links From the Clipboard", "clipboard-paste", "", "import list urls"),
+  (acSelect, "Choose Several Tabs", "check-check", "", "select multiple move close share"), (acDev, "For Developers", "code", "", "remote debugging user scripts terminal command qaws mcp"),
+  (acCompact, "Closer Rows in the Sidebar", "rows-3", "", "compact density"), (acKeepAwake, "Keep This Tab Awake", "coffee", "", "never sleep"), (acHear, "Search by Voice", "mic", "", "speak dictate microphone"),
+  (acCheckSignIn, "Sign In to This Network", "wifi", "", "captive portal hotel wifi login"),
   (acDefault, "Make Qaws the Default Browser", "check", "", ""), (acSettings, "Settings", "settings", "Ctrl+,", "preferences options")]
 
 const PageTools*: seq[tuple[kind: ActKind; name, icon: string]] = @[
@@ -876,6 +1162,7 @@ const PageTools*: seq[tuple[kind: ActKind; name, icon: string]] = @[
   (acReader, "Reader", "book-open"), (acNotes, "Notes", "notebook-pen"), (acLater, "Later", "coffee"), (acAsk, "Ask", "sparkles"),
   (acCapture, "Draw", "pen"), (acPip, "Small Video", "picture-in-picture-2"), (acShot, "Picture", "camera"), (acShare, "Share", "share-2"),
   (acFind, "Find", "search"), (acPdf, "PDF", "file-text"), (acPrint, "Print", "printer"), (acSource, "Source", "code"),
+  (acOutline, "Contents", "list"), (acPart, "Part", "scan"), (acMarkdown, "Markdown", "clipboard-list"), (acSendTo, "Send", "send"),
   # (these for the buttons at hand alone)
   (acTranslate, "Translate Page", "languages"), (acSplit, "Split View", "columns-2"), (acDesktop, "Desktop Site", "monitor"), (acSpaces, "Every Space", "layout-grid")]
 
@@ -890,7 +1177,106 @@ proc openLib*(t: LibTab) =
   onTop = pnLibrary
   sideFloat = false
 
-var fullWindow*: bool
+var
+  fullWindow*: bool
+  switchOn*: bool                  ## the recent tabs are shown to choose from
+  recentAt*: int                   ## ... the one chosen (its place)
+  switchPressed*: int              ## `ui.now` a key last moved it (0: opened to be pressed on)
+  switchHeld*: bool                ## ... and that key came here, not to a page: Ctrl let go of is seen here
+  choosing*: bool                  ## several tabs are being chosen in the sidebar
+  chosen*: HashSet[int]
+  outlineOn*: bool                 ## the page's headings are shown
+  headings*: seq[tuple[text: string; level, at: int]]
+  outlineFor*: int
+  outlineHere*: int                ## the one that is being read
+  repairOn*: bool                  ## the card that mends a site
+  sendAsk*: bool                   ## which device a tab goes to is being asked
+  onGive*: proc (i: int)           ## (a space as a file: moves.nim)
+  onLinks*: proc (text: string): int
+  onHear*: proc ()
+
+proc switchStep*(d: int) =
+  ## Ctrl+Tab: the next of the tabs last used, shown as long as Ctrl is held.
+  let n = recentNow(8).len
+  if n < 2: return
+  if not switchOn:
+    switchOn = true
+    recentAt = 0
+  recentAt = floorMod(recentAt + d, n)
+  switchPressed = max(1, ui.now)
+  switchHeld = ui.keyUsed and CtrlPressed in ui.mods
+  ui.redraw = true
+
+proc switchGo*() =
+  ## ... and let go: that one.
+  if not switchOn: return
+  let l = recentNow(8)
+  switchOn = false
+  if recentAt in 0 .. l.high: show(l[recentAt])
+
+proc pauseAll*() =
+  var n = 0
+  for id, l in lives:
+    if l.media.playing:
+      tell(id, "media", "pause")
+      inc n
+  tell2(if n == 0: tr("Nothing plays now") else: trn(n, "{n} tab paused", "{n} tabs paused"))
+
+type Film* = object
+  ## A tab's film, as its page says it.
+  rate*, at*, long*: float
+  live*, has*, words*: bool        ## (it has subtitles; they are shown)
+  since*: int                      ## (when this was so)
+  asked*: int
+
+var
+  playingOn*: bool                 ## the list of what plays is open
+  films*: Table[int, Film]
+  owed*: Table[int, proc (j: JsonNode)]   ## what waits for a page's answer (the `qaws` command's)
+
+proc filmNow*(id: int): Film =
+  ## Tab `id`'s film as it last was, asked of again when that was a while ago.
+  if not films.hasKey(id): films[id] = Film(rate: 1)
+  if ui.now - films[id].asked > 5000 or films[id].asked == 0:
+    films[id].asked = max(1, ui.now)
+    tell(id, "tell", """{"t":"film","do":"look"}""")
+  films[id]
+
+proc film*(id: int; what = "look"; to = "") =
+  ## Tab `id`'s film: how it is, or told to go faster, back a little, show its words.
+  tell(id, "tell", $(%*{"t": "film", "do": what, "to": to}))
+
+proc tellDark*() =
+  ## Which light pages are made dark, told to the page's script (`content.js`).
+  ask("inject.set", $(%*{"t": "set", "dark": prefs.darkSites and isDark() and prefs.pageDark != 1, "light": prefs.lightSites, "far": prefs.progress,
+                         "shorts": prefs.ytShorts, "next": prefs.ytNext, "talk": prefs.ytTalk, "amp": prefs.ampOff, "meets": prefs.meets}))
+
+proc keepAwake*(id: int) =
+  ## Tab `id` never put to sleep by itself -- or as the others again.
+  withRow(m, id, r):
+    r.awake = not r.awake
+    tell2(if r.awake: "This tab stays awake" else: "This tab sleeps like the others")
+    changed()
+
+var portalAt = -10_000_000
+
+proc checkSignIn*(asked = false) =
+  ## A hotel's or an airport's Wi-Fi that wants to be signed in to: its page opened. (An address with nothing
+  ## on it, over plain http: such a network answers it with its own page.)
+  if not asked and ui.now - portalAt < 60_000: return
+  portalAt = ui.now
+  var j: Job[HttpResponse]
+  j = job(proc (): HttpResponse {.gcsafe.} =
+      try: httpRequest("GET", "http://detectportal.firefox.com/success.txt?ipv4", timeoutSec = 8) except CatchableError: HttpResponse(),
+    onDone = proc () =
+      let r = j.value
+      if r.status == 200 and r.body.strip == "success":
+        if asked: tell2("This network needs no sign-in: you are online")
+      elif r.status == 0:
+        if asked: tell2("You are offline")
+      else:
+        tell2("This Wi-Fi asks you to sign in", proc () = newTab("http://detectportal.firefox.com/canonical.html"), "Sign In")
+        if asked: newTab("http://detectportal.firefox.com/canonical.html"))
 
 proc act*(k: ActKind) =
   let a = activeId()
@@ -1008,6 +1394,63 @@ proc act*(k: ActKind) =
   of acSpeed: onTop = pnSpeed
   of acTips: onTop = pnTips
   of acSource: tell(a, "source")
+  of acRecents:
+    switchOn = not switchOn
+    recentAt = min(1, recentNow(8).high)
+    switchPressed = 0
+  of acTabBack: throughTabs(-1)
+  of acTabForward: throughTabs(1)
+  of acUndo: undoSide()
+  of acAwake: onTop = pnAwake
+  of acRules: onTop = pnRules
+  of acDevices: onTop = pnDevices
+  of acDev: onTop = pnDev
+  of acSendTo:
+    if not prefs.syncOn: onTop = pnDevices
+    elif a > 0 and not privateRow(a):
+      syncSoon()
+      sendAsk = true
+  of acOutline:
+    if a > 0:
+      outlineOn = not outlineOn
+      headings.setLen(0)
+      outlineFor = a
+      if outlineOn: tell(a, "tell", """{"t":"outline"}""")
+  of acMarkdown: tell(a, "tell", """{"t":"markdown"}""")
+  of acLinkMd:
+    if a > 0:
+      putClipboardText("[" & rowTitle(a).multiReplace(("[", "("), ("]", ")")) & "](" & rowUrl(a) & ")")
+      tell2("Link copied")
+  of acPart:
+    if a > 0:
+      siteCard = false
+      tell(a, "tell", $(%*{"t": "part", "words": tr("Draw round a part, or press a block")}))
+  of acRepair:
+    if a > 0: repairOn = true
+  of acDarkSites:
+    prefs.darkSites = not prefs.darkSites
+    prefsChanged()
+    tellDark()
+    tell2(if prefs.darkSites: "Light sites turn dark while Qaws is dark" else: "Every site has its own colors")
+  of acPlaying: playingOn = true
+  of acPauseAll: pauseAll()
+  of acGiveSpace:
+    if onGive != nil: onGive(m.at)
+  of acPasteLinks:
+    let n = if onLinks != nil: onLinks(getClipboardText()) else: 0
+    if n == 0: tell2("There are no links on the clipboard") elif n > 1: tell2(trn(n, "{n} link in a folder of its own", "{n} links in a folder of their own"))
+  of acSelect:
+    choosing = not choosing
+    chosen.clear()
+    if choosing and (narrowNow or not prefs.side): sideFloat = true
+  of acCompact:
+    prefs.compact = not prefs.compact
+    prefsChanged()
+  of acKeepAwake: keepAwake(a)
+  of acHear:
+    startBar()
+    if onHear != nil: onHear()
+  of acCheckSignIn: checkSignIn(asked = true)
   of acTop: tell(a, "tell", """{"t":"top"}""")
 
 proc nextTab*(d: int) =
@@ -1033,8 +1476,9 @@ proc doKey*(name: string): bool =
   of "F6": act(acNextPane)
   of "F5": act(acReload)
   of "F3": act(acFind)
-  of "Ctrl+Tab": nextTab(1)
-  of "Ctrl+Shift+Tab": nextTab(-1)
+  of "Ctrl+Tab": (if prefs.recents == 0: switchStep(1) else: nextTab(1))
+  of "Ctrl+Shift+Tab": (if prefs.recents == 0: switchStep(-1) else: nextTab(-1))
+  of "CtrlUp": (if switchOn and switchPressed > 0: switchGo())
   of "Alt+Left": act(if arabic: acForward else: acBack)
   of "Alt+Right": act(if arabic: acBack else: acForward)
   of "Ctrl+Alt+Left": goSpace(m.at - (if arabic: -1 else: 1))
@@ -1053,12 +1497,16 @@ proc goBack*(): bool =
   result = true
   let a = activeId()
   let l = live(a)
-  if barOpen: barOpen = false
+  if switchOn: switchOn = false
+  elif barOpen: barOpen = false
   elif asks.len > 0:
     let q = asks[0]
     if q.id > 0: answer(q.id, %*{"ok": false})
     asks.delete(0)
   elif siteCard: siteCard = false
+  elif playingOn: playingOn = false
+  elif outlineOn: outlineOn = false
+  elif choosing: (choosing = false; chosen.clear())
   elif extPopup.id != 0:
     closeTab(extPopup.id)
     extPopup = (0, "", 0)
@@ -1176,6 +1624,63 @@ proc said(event: string; j: JsonNode) =
       else:
         popAsked = (0, 0)
         if not j{"auto"}.getBool: tell2("There is no video to put in a small window here")
+    of "far":
+      let l = live(id)
+      if l != nil:
+        l.far = clamp(j{"f"}.getFloat, 0, 1)
+        l.long = j{"long"}.getBool
+        if outlineOn and outlineFor == id: outlineHere = j{"at"}.getInt(-1)
+        ui.redraw = true
+    of "outline":
+      headings.setLen(0)
+      for x in j{"l"}.getElems: headings.add (x{"t"}.getStr, clamp(x{"h"}.getInt, 1, 6), x{"i"}.getInt)
+      if headings.len == 0 and outlineOn:
+        outlineOn = false
+        tell2("This page has no headings")
+      ui.redraw = true
+    of "markdown":
+      let t = j{"text"}.getStr
+      if t.len > 0:
+        putClipboardText(t)
+        tell2("The page is on the clipboard as Markdown")
+      else: tell2("There is no text on this page")
+    of "film": films[id] = Film(asked: films.getOrDefault(id).asked, rate: j{"rate"}.getFloat(1), live: j{"live"}.getBool, has: j{"has"}.getBool, words: j{"words"}.getBool, at: j{"at"}.getFloat, long: j{"of"}.getFloat, since: ui.now)
+    of "tonote":
+      noteAdds.add (0, j{"text"}.getStr, (if privateRow(id): "" else: rowUrl(id)), j{"title"}.getStr)
+      tell2("Added to your notes", proc () = openNotes(noteHere()), "Show")
+    of "did":
+      let n = j{"n"}.getInt
+      if owed.hasKey(n):
+        let f = owed[n]
+        owed.del n
+        f(j{"out"})
+    of "part":
+      # (a part of the page drawn round with a finger: its picture)
+      if j{"w"}.getInt > 8 and j{"h"}.getInt > 8:
+        let p = spacePalette(m.at)
+        proc hex(c: Color): string = toHex(int(c.r), 2) & toHex(int(c.g), 2) & toHex(int(c.b), 2)
+        partAsked = ui.now
+        partWords = false
+        tell(id, "part", $(%*{"x": j{"x"}, "y": j{"y"}, "w": j{"w"}, "h": j{"h"}, "vw": j{"vw"}, "vh": j{"vh"}, "a": hex(p.ground), "b": hex(if p.last.a > 0: p.last else: mixColor(p.ground, p.accent, 0.45)), "file": partPath()}))
+    of "finds":
+      if prefs.meets and not privateRow(id):
+        let u = j{"url"}.getStr
+        let h = hostOf(u)
+        if "%s" in u and (u.startsWith("https://") or u.startsWith("http://")) and h.len > 0:
+          var had = false
+          var own: seq[Site2]
+          for l in prefs.sites & prefs.quick:
+            let s = site2Of(l)
+            own.add s
+            if hostOf(s.url) == h: had = true
+          for s in KnownSites:
+            if hostOf(s.url) == h: had = true
+          if not had:
+            var name = j{"name"}.getStr.strip
+            if name.len == 0 or name.len > 40 or name.toLowerAscii in ["search", "site search"]: name = siteOf(h)
+            prefs.sites.insert(toLine(Site2(word: wordFor(h, own), name: name.replace("\t", " "), url: u)), 0)
+            if prefs.sites.len > 80: prefs.sites.setLen(80)
+            prefsChanged()
     of "unpopped":
       if pip.id == id:
         layOver(id, false)
@@ -1305,6 +1810,9 @@ proc said(event: string; j: JsonNode) =
         break
   of "key": discard doKey(j{"name"}.getStr)
   of "start":
+    let lf = live(id)
+    if lf != nil: (lf.failed = false; lf.far = 0; lf.long = false)
+    if outlineOn and outlineFor == id: outlineOn = false
     let shut = offerShut.find(id)
     if shut >= 0: offerShut.del(shut)
     if offer.on and offer.tab == id: offer.on = false
@@ -1329,9 +1837,14 @@ proc said(event: string; j: JsonNode) =
     for i in 0 ..< downs.len:
       if downs[i].id == n: at = i
     if at < 0:
+      var had = -1
+      for i, d in downs:
+        if d.url == j{"url"}.getStr and d.url.len > 0 and d.state == "done": had = i
+      let old = if had >= 0: downs[had] else: Down()
       downs.insert(Down(id: n, at: ui.now, since: ui.now, private: privateRow(activeId())), 0)
       at = 0
-      tell2(tr("Downloading") & " " & j{"name"}.getStr, proc () = openLib(ltDownloads), "Show")
+      if had >= 0: tell2("You downloaded this before. It comes once more", proc () = onOpenDown(old), "Open That One")
+      else: tell2(tr("Downloading") & " " & j{"name"}.getStr, proc () = openLib(ltDownloads), "Show")
     template d: untyped = downs[at]
     d.name = j{"name"}.getStr
     d.url = j{"url"}.getStr
@@ -1384,6 +1897,21 @@ proc said(event: string; j: JsonNode) =
     elif captureAsked:
       captureAsked = false
       startEasel(picture = j{"path"}.getStr)
+  of "keyup": discard doKey("CtrlUp")
+  of "parted":
+    partFile = j{"path"}.getStr
+    partSize = (j{"w"}.getInt, j{"h"}.getInt)
+    partOn = partFile.len > 0
+  of "netback":
+    # (the network is there again: the pages that could not come are asked for again)
+    for x in panes():
+      let l = live(x)
+      if l != nil and l.failed: tell(x, "reload", "0")
+  of "nettrouble": checkSignIn()
+  of "error":
+    let l = live(id)
+    if l != nil: l.failed = true
+    if id in panes(): checkSignIn()
   of "shot":
     let u = j{"uri"}.getStr
     tell2("Screenshot saved in Pictures", proc () = ask("dl.open", u, "image/png"), "Open")
@@ -1521,8 +2049,23 @@ var
   tendedAt = 0
   sweptAt = -10_000_000
 
+var
+  powerAt = -10_000_000
+
+proc powerTend() =
+  ## (each half minute: under a fifth of the battery, and not on its cable)
+  if ui.now - powerAt < 30_000: return
+  powerAt = ui.now
+  let b = if prefs.saver == 0: battery() else: Battery(level: 100)
+  let now = prefs.saver == 1 or (prefs.saver == 0 and b.level in 1 .. 20 and not b.charging)
+  if now == lowPower: return
+  lowPower = now
+  tellEngine(isDark())
+  if now and prefs.saver == 0: tell2("The battery is low: Qaws does less in the background")
+
 proc awakeMost*(): int =
   ## How many tabs may be awake: what the person said, else by the device's memory.
+  if lowPower: return 3
   if prefs.awake > 0: return prefs.awake
   let gb = int(deviceMemory() div (1024 * 1024 * 1024))
   if gb <= 0: 6 else: clamp(gb, 3, 14)
@@ -1533,17 +2076,24 @@ proc tend*() =
   if ui.now - tendedAt < 5000: return
   tendedAt = ui.now
   wakeIn(30_000)
+  powerTend()
+  syncTend()
   let shown = panes().toHashSet
   if memoryPressure() == mpCritical:
     freeMemory(shown)
     return
   var awake: seq[(int, int)]
   for id, l in lives:
-    if id > 0 and l.started and not l.asleep and id notin shown and not l.media.playing and not l.loading: awake.add (l.shownAt, id)
+    if id > 0 and l.started and not l.asleep and id notin shown and not l.media.playing and not l.loading:
+      var held = false
+      withRow(m, id, r): held = r.awake
+      if not held: awake.add (l.shownAt, id)
+  let after = if lowPower and prefs.sleep > 0: 2 else: prefs.sleep
   for (at, id) in awake:
-    if prefs.sleep > 0 and ui.now - at > prefs.sleep * 60_000:
+    if after > 0 and ui.now - at > after * 60_000:
       keepState(id)
       sleepTab(id)
+      whySlept[id] = "Not used for a while"
   let most = awakeMost()
   if awake.len + shown.len > most:
     var oldest = high(int)
@@ -1553,8 +2103,9 @@ proc tend*() =
     if which != 0:
       keepState(which)
       sleepTab(which)
+      whySlept[which] = "Others were used after it"
   # (live folders: every half an hour, one at a time)
-  if feedsAsked.len == 0 and not ui.paused:
+  if feedsAsked.len == 0 and not ui.paused and not lowPower:
     let t = nowSec()
     for s in m.spaces:
       for r in s.pinned:

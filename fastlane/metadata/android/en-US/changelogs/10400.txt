@@ -1,0 +1,9 @@
+• Search inside a site from the bar; money, measures and emoji answered there
+• Ctrl+Tab: the tabs you used last, with pictures
+• Your phone's tabs on your tablet, through a folder of your own
+• Rules for where links open
+• Dark for every site; a picture of a part; a page's contents
+• Choose several tabs, undo in the sidebar, see what is awake
+• Video speed and subtitles, all that plays in one place
+• Private spaces open with your finger
+• GitHub projects in live folders, a command for Termux

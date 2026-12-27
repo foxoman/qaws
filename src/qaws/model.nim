@@ -31,6 +31,8 @@ type
     feed*: string            ## (a folder) a live one: the address its newest pages come from
     fed*: int64              ## ... when they last did
     desktop*: bool
+    awake*: bool             ## never put to sleep by itself
+    mark*: string            ## (of a live folder) what became of it: open, draft, merged, closed
   Split* = object
     ## Tabs shown side by side: two to four.
     id*: RowId
@@ -50,6 +52,7 @@ type
     active*: RowId              ## the tab shown (0: none)
     folded*: bool            ## its pinned tabs folded away
     private*: bool           ## nothing of it kept
+    keeps*: int = -1         ## hours a tab of today's stays here (-1: as the settings say, 0: always)
   Archived* = object
     row*: Row
     space*: RowId
@@ -59,9 +62,12 @@ type
     row*: Row
     profile*: string
   Route* = object
-    ## Links of a site always opened in a space.
-    site*: string
+    ## Where links go: those of a site, or whose address has something in it, to a space -- or another way.
+    site*: string            ## "example.com", "example.com/team", or a part of an address
     space*: RowId
+    how*: int                ## `site` is: 0 a site or the beginning of an address, 1 anywhere in it, 2 all of it
+    to*: int                 ## 0 to `space`, 1 the space used last, 2 the quick window, 3 a new tab here
+    off*: bool
   Style* = object
     ## A site's own style (Arc's Boosts).
     site*: string
@@ -365,14 +371,15 @@ proc join*(m: var Model; a, b: RowId; before = false; down = false): bool {.disc
   true
 
 proc sweep*(m: var Model; after: int64; awake: HashSet[RowId]): int {.discardable.} =
-  ## Today's tabs not looked at for `after` seconds put in the archive (0: never), but those playing
-  ## or shown. How many went.
-  if after <= 0: return
+  ## Today's tabs not looked at for `after` seconds put in the archive (0: never), but those playing, shown
+  ## or kept awake. A space may have a time of its own. How many went.
   let t = nowSec()
   for s in 0 ..< m.spaces.len:
+    let most = if m.spaces[s].keeps >= 0: int64(m.spaces[s].keeps) * 3600 else: after
+    if most <= 0: continue
     var gone: seq[RowId]
     for r in m.spaces[s].today:
-      if r.id != m.spaces[s].active and r.id notin awake and t - r.used > after and m.splitOf(r.id) < 0:
+      if r.id != m.spaces[s].active and r.id notin awake and not r.awake and t - r.used > most and m.splitOf(r.id) < 0:
         gone.add r.id
     for id in gone:
       m.close(id, auto = true)
@@ -422,9 +429,45 @@ proc moveSpace*(m: var Model; a, b: int) =
 proc spaceFor*(m: Model; host: string): int =
   ## The space the person wants a site's links in (-1: none said).
   for r in m.routes:
-    if r.site.len > 0 and (host == r.site or host.endsWith("." & r.site)):
+    if r.site.len > 0 and r.how == 0 and r.to == 0 and not r.off and (host == r.site or host.endsWith("." & r.site)):
       for i in 0 ..< m.spaces.len:
         if m.spaces[i].id == r.space: return i
+  -1
+
+proc bareUrl*(url: string): string =
+  ## (an address as rules are written: no "https://", no "www.", small letters in the site's name)
+  let i = url.find("://")
+  result = if i >= 0: url[i + 3 .. ^1] else: url
+  let e = result.find({'/', '?', '#'})
+  let host = (if e < 0: result else: result[0 ..< e]).toLowerAscii
+  result = (if host.startsWith("www."): host[4 .. ^1] else: host) & (if e < 0: "" else: result[e .. ^1])
+
+proc fitsRule*(r: Route; url: string): bool =
+  if r.site.strip.len == 0 or r.off: return
+  let (u, p) = (bareUrl(url), bareUrl(r.site.strip))
+  case r.how
+  of 1: r.site.strip.toLowerAscii in url.toLowerAscii
+  of 2: u.strip(leading = false, chars = {'/'}) == p.strip(leading = false, chars = {'/'})
+  else:
+    # (a site and what is under it, "example.com/team" only that part -- "/team", not "/teams")
+    let host = p.split('/', 1)[0]
+    let at = u.split({'/', '?', '#'}, 1)[0]
+    if at != host and not at.endsWith("." & host): return
+    let path = p[host.len .. ^1].strip(leading = false, chars = {'/'})
+    if path.len == 0: return true
+    let rest = u[at.len .. ^1]
+    rest.startsWith(path) and (rest.len == path.len or rest[path.len] in {'/', '?', '#'})
+
+proc ruleFor*(m: Model; url: string): int =
+  ## The first rule a link follows (-1: none). One whose space is gone is passed over.
+  for i, r in m.routes:
+    if not r.fitsRule(url): continue
+    if r.to == 0:
+      var there = false
+      for s in m.spaces:
+        if s.id == r.space: there = true
+      if not there: continue
+    return i
   -1
 
 # ---- a live folder -------------------------------------------------------------------------------
@@ -494,6 +537,58 @@ proc feedOf*(text: string; most = 12): seq[FeedItem] =
     if url.len == 0: url = part(b, "guid").plain
     let title = part(b, "title").plain
     if url.startsWith("http") and title.len > 0: result.add (title, url)
+
+type ForgeItem* = tuple[title, url, mark: string]
+
+proc forgeAt*(url: string): string =
+  ## A project's page at GitHub or GitLab -- its requests, its issues -- as the address its list is had from
+  ## ("": it is none).
+  let u = bareUrl(url)
+  let p = u.split({'?', '#'}, 1)[0].strip(chars = {'/'}).split('/')
+  template bad(s: string): bool = s.len == 0 or not s.allCharsInSet({'a'..'z', 'A'..'Z', '0'..'9', '-', '_', '.'})
+  if p.len >= 3 and p[0] == "github.com" and p[1] notin ["features", "topics", "orgs", "settings", "marketplace"]:
+    if bad(p[1]) or bad(p[2]): return
+    let of0 = "https://api.github.com/repos/" & p[1] & "/" & p[2]
+    if p.len == 3 or p[3] in ["pulls", "pull"]: return of0 & "/pulls?state=all&sort=updated&direction=desc&per_page=15"
+    if p[3] == "issues": return of0 & "/issues?state=open&sort=updated&per_page=30"
+    if p[3] == "releases": return "https://github.com/" & p[1] & "/" & p[2] & "/releases.atom"
+  elif p.len >= 3 and p[0] == "gitlab.com":
+    var name: seq[string]
+    var what = "merge_requests"
+    for x in p[1 .. ^1]:
+      if x == "-": continue
+      if x in ["merge_requests", "issues"]: (what = x; break)
+      if bad(x): return
+      name.add x
+    if name.len >= 2: return "https://gitlab.com/api/v4/projects/" & name.join("%2F") & "/" & what & "?state=opened&order_by=updated_at&per_page=20"
+
+proc forgeOf*(text: string; most = 15): seq[ForgeItem] =
+  ## The requests or issues told of, and how each stands: open, draft, merged, closed.
+  try:
+    let j = parseJson(text)
+    for x in j.getElems:
+      let u = if x.hasKey("html_url"): x{"html_url"}.getStr else: x{"web_url"}.getStr
+      if not u.startsWith("https://") or result.len >= most: continue
+      # (GitHub counts a request among the issues, too)
+      if "/issues?" notin u and x.hasKey("pull_request"): continue
+      let st = x{"state"}.getStr
+      let mark = if x{"merged_at"}.getStr.len > 0 or st == "merged": "merged" elif x{"draft"}.getBool: "draft" elif st in ["open", "opened"]: "open" else: "closed"
+      let n = if x.hasKey("number"): x{"number"}.getInt else: x{"iid"}.getInt
+      result.add ("#" & $n & " " & x{"title"}.getStr, u, mark)
+  except CatchableError: discard
+
+proc countIn*(title: string): int =
+  ## How many are unread, as a page says it in its title: "(3) Inbox", "Inbox (12) - me", "[2] Chat" (0: it does not).
+  for i, c in title:
+    if c notin {'(', '['} or (i > 0 and title[i - 1] != ' '): continue
+    var n = 0
+    var k = i + 1
+    while k < title.len and title[k] in {'0'..'9'} and k - i < 5: (n = n * 10 + ord(title[k]) - 48; inc k)
+    if k < title.len and title[k] == '+': inc k
+    if k > i + 1 and k < title.len and title[k] in {')', ']'} and n > 0 and n < 10_000:
+      # (a year is no count: "Dune (2021)")
+      if n in 1900 .. 2099 and i > 0: return 0
+      return n
 
 proc feedIn*(html, base: string): string =
   ## The feed a page names for itself ("" for none): <link type="application/rss+xml" href=...>.
@@ -632,13 +727,16 @@ func put(o: var string; r: Row) =
   if r.glyph.len > 0: o.key "glyph", r.glyph
   if r.feed.len > 0: o.key "feed", r.feed
   if r.fed > 0: o.key "fed", r.fed
+  if r.awake: o.key "awake", true
+  if r.mark.len > 0: o.key "mark", r.mark
   o.add '}'
 
 proc rowOf(j: JsonNode): Row =
   Row(id: j{"id"}.getInt, folder: j{"folder"}.getBool, open: j{"open"}.getBool, depth: clamp(j{"depth"}.getInt, 0, 5),
       name: j{"name"}.getStr, title: j{"title"}.getStr, home: j{"home"}.getStr, url: j{"url"}.getStr,
       icon: j{"icon"}.getStr, used: j{"used"}.getBiggestInt, zoom: j{"zoom"}.getInt, desktop: j{"desktop"}.getBool,
-      glyph: j{"glyph"}.getStr, feed: j{"feed"}.getStr, fed: j{"fed"}.getBiggestInt)
+      glyph: j{"glyph"}.getStr, feed: j{"feed"}.getStr, fed: j{"fed"}.getBiggestInt,
+      awake: j{"awake"}.getBool, mark: j{"mark"}.getStr)
 
 proc rowsOf(j: JsonNode): seq[Row] =
   if j != nil and j.kind == JArray:
@@ -685,6 +783,7 @@ proc toText*(m: Model): string =
         o.key "profile", s.profile
         o.key "active", s.active
         o.key "folded", s.folded
+        if s.keeps >= 0: o.key "keeps", s.keeps
         o.key "pinned", s.pinned
         o.key "today", s.today
   o.key "at", at
@@ -715,6 +814,9 @@ proc toText*(m: Model): string =
       each:
         o.key "site", r.site
         o.key "space", r.space
+        if r.how > 0: o.key "how", r.how
+        if r.to > 0: o.key "to", r.to
+        if r.off: o.key "off", true
   list "styles":
     for s in m.styles:
       each:
@@ -780,6 +882,7 @@ proc fromText*(text: string): Model =
       if x.more.len < 2: x.more.add clamp(h.getInt, 0, 359)
     x.source = clamp(s{"source"}.getInt, 0, 4)
     x.tone = clamp(s{"tone"}.getInt, 0, 2)
+    x.keeps = clamp(s{"keeps"}.getInt(-1), -1, 100_000)
     for r in x.pinned.mitems: discard fresh(r)
     for r in x.today.mitems:
       discard fresh(r)
@@ -803,7 +906,8 @@ proc fromText*(text: string): Model =
       result.splits.add x
   for a in j{"archive"}.getElems:
     result.archive.add Archived(row: rowOf(a{"row"}), space: a{"space"}.getInt, at: a{"at"}.getBiggestInt, auto: a{"auto"}.getBool)
-  for r in j{"routes"}.getElems: result.routes.add Route(site: r{"site"}.getStr, space: r{"space"}.getInt)
+  for r in j{"routes"}.getElems: result.routes.add Route(site: r{"site"}.getStr, space: r{"space"}.getInt,
+    how: clamp(r{"how"}.getInt, 0, 2), to: clamp(r{"to"}.getInt, 0, 3), off: r{"off"}.getBool)
   for s in j{"styles"}.getElems:
     var x = Style(site: s{"site"}.getStr, on: s{"on"}.getBool, dark: s{"dark"}.getBool, hue: s{"hue"}.getInt(-1),
                   gray: s{"gray"}.getInt, font: s{"font"}.getStr, size: s{"size"}.getInt, css: s{"css"}.getStr, js: s{"js"}.getStr, flat: s{"flat"}.getBool)

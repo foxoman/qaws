@@ -9,7 +9,7 @@ from retroui/uirelays/services import nil
 import model, omni, engine
 
 const
-  Version* = "1.3.0"
+  Version* = "1.4.0"
   AppId* = "net.foxoman.qaws"
   Home* = "https://github.com/foxoman/qaws"
   PolicyAt* = Home & "/blob/main/PRIVACY.md"
@@ -93,9 +93,38 @@ type
     turns*: bool = true           ## a phone turned on its side for a video that fills it
     apart*: bool = false          ## the graphics card's work in a process of its own: its driver stopped the app once
     addonsIn*: bool = false       ## there are add-ons: they have a process of their own from the next start
+    sites*: seq[string]           ## sites met that can be searched from the command bar (`answers.toLine`)
+    meets*: bool = true           ## ... those one visits are added
+    coin*: string                 ## the person's own money ("": by the device's region)
+    recents*: int = 0             ## Ctrl+Tab: 0 the tabs last used, 1 the list's order
+    compact*: bool = false        ## the sidebar's rows closer together
+    startsWith*: int = 0          ## Qaws opens: 0 on the last tab, 1 on a new one
+    saver*: int = 0               ## less work on a low battery: 0 under a fifth, 1 always, 2 never
+    darkSites*: bool = false      ## light sites made dark while Qaws is dark
+    lightSites*: seq[string]      ## ... but these
+    progress*: bool = false       ## how far a page is read, under its tab's name
+    ampOff*: bool = true          ## a page's own address, not its AMP copy
+    ytShorts*: bool = false       ## YouTube without its Shorts
+    ytNext*: bool = false         ## ... its suggestions
+    ytTalk*: bool = false         ## ... its comments
+    dohBy*: int = 0               ## whose secure DNS (`DnsNames`)
+    dohOwn*: string
+    lists*: seq[string]           ## more block lists, by their addresses
+    ownRules*: string             ## the person's own: a site to keep out a line, @@site to let one be
+    lockPrivate*: bool = false    ## private spaces open with the device's lock
+    renames*: bool = true         ## a download's name made readable
+    counts*: bool = true          ## a tab's unread count, from its title
+    syncOn*: bool = false         ## the tabs open here are seen on the person's other devices
+    syncName*: string             ## ... under this name
+    syncId*: string
+    usbDebug*: bool = false       ## pages looked into from a computer (about:debugging)
+    serve*: bool = false          ## the `qaws` command answers on this device
+    serveKey*: string
+    scripts*: seq[string]         ## the person's own scripts: "on\tname\tsites\tcode" (`toScript`)
 
   Panel* = enum
-    pnNone, pnLibrary, pnSettings, pnAddons, pnReader, pnNote, pnWelcome, pnEasel, pnSpaces, pnSpeed, pnTips
+    pnNone, pnLibrary, pnSettings, pnAddons, pnReader, pnNote, pnWelcome, pnEasel, pnSpaces, pnSpeed, pnTips,
+    pnAwake, pnRules, pnDevices, pnDev
   LibTab* = enum
     ltArchive, ltHistory, ltDownloads, ltLater, ltNotes, ltEasels, ltPasswords
   Down* = object
@@ -148,6 +177,7 @@ var
   arabic*: bool
   listCount*: int                        ## sites on the block list
   smallScreen*: bool                     ## a phone's screen, or a folding phone's shut
+  lowPower*: bool                        ## the battery is low (or the person asks for it): less is done
 
 proc dataDir*(): string =
   let e = getEnv("QAWS_DATA")
@@ -372,7 +402,7 @@ const PageKeys* = ["Ctrl+T", "Ctrl+L", "Ctrl+K", "Ctrl+W", "Ctrl+Shift+T", "Ctrl
   "Ctrl+=", "Ctrl+-", "Ctrl+0", "Ctrl+Shift+C", "Ctrl+Shift+D", "Ctrl+P", "Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5",
   "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9", "Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Alt+7", "Alt+8", "Alt+9",
   "Alt+Left", "Alt+Right", "Ctrl+Alt+Left", "Ctrl+Alt+Right", "Ctrl+Alt+R", "F11", "Ctrl+Shift+E", "Ctrl+Shift+S", "Ctrl+Alt+N",
-  "Ctrl+Shift+A", "Ctrl+Shift+L", "Ctrl+Shift+K", "Ctrl+O", "Back"]
+  "Ctrl+Shift+A", "Ctrl+Shift+L", "Ctrl+Shift+K", "Ctrl+O", "Ctrl+Alt+Tab", "Ctrl+Alt+Up", "Ctrl+Alt+Down", "Back"]
   ## The app's own shortcuts, kept from the pages.
 
 proc speedSettings*(): JsonNode =
@@ -402,7 +432,7 @@ proc speedSettings*(): JsonNode =
     "network.http.max-urgent-start-excessive-connections-per-host": 5, "network.http.request.max-start-delay": 5,
     "network.http.pacing.requests.enabled": false,
     "network.dnsCacheExpiration": 3600, "network.ssl_tokens_cache_capacity": 10240, "network.ssl_tokens_cache_persistence": true,
-    "network.http.speculative-parallel-limit": (if prefs.ahead: 20 else: 0),
+    "network.http.speculative-parallel-limit": (if prefs.ahead and not lowPower: 20 else: 0),
     "network.dns.disablePrefetch": not prefs.ahead, "network.dns.disablePrefetchFromHTTPS": not prefs.ahead, "network.prefetch-next": prefs.ahead,
     "network.http.http3.enable": true, "network.http.http3.enable_0rtt": true, "security.tls.enable_0rtt_data": true,
     # (Android's own resolver is also asked for each site's HTTPS record, and waited for up to 20 seconds:
@@ -455,6 +485,17 @@ proc setAsComputer*(host: string; on: bool) =
   if on != computerNow():
     if on: prefs.asLaptop.add s else: prefs.asTablet.add s
 
+const DnsNames* = [("Cloudflare", "https://mozilla.cloudflare-dns.com/dns-query"), ("Quad9", "https://dns.quad9.net/dns-query"),
+  ("AdGuard", "https://dns.adguard-dns.com/dns-query"), ("Mullvad", "https://dns.mullvad.net/dns-query"), ("Google", "https://dns.google/dns-query"),
+  ("NextDNS", "https://dns.nextdns.io/"), ("Your Own", "")]
+  ## Who looks names up in secret, for those who want that (the last: an address the person gives).
+
+proc dnsUrl*(): string =
+  let i = clamp(prefs.dohBy, 0, DnsNames.high)
+  if i == DnsNames.high and prefs.dohOwn.startsWith("https://"): prefs.dohOwn
+  elif i == DnsNames.high: DnsNames[0][1]
+  else: DnsNames[i][1]
+
 proc tellEngine*(dark: bool) =
   ## The engine's settings from the person's (told as it starts, and when they change).
   var ks = newJArray()
@@ -465,7 +506,7 @@ proc tellEngine*(dark: bool) =
     "stripparams": prefs.strip, "js": prefs.js, "webfonts": prefs.webfonts, "logins": prefs.logins, "drm": prefs.drm,
     "roots": prefs.roots,
     "pull": prefs.pull == 1 or (prefs.pull == 0 and smallScreen),
-    "autoplay": prefs.autoplay, "doh": prefs.doh, "computer": computerNow(), "addons": prefs.addonsIn, "tablet": prefs.asTablet, "laptop": prefs.asLaptop, "smooth": prefs.smooth, "helpers": prefs.helpers, "zygote": true, "slow": defined(qawsLog), "alwayszoom": prefs.alwaysZoom, "fontsize": prefs.textSize / 100,
+    "autoplay": prefs.autoplay, "doh": prefs.doh, "dohurl": dnsUrl(), "computer": computerNow(), "addons": prefs.addonsIn, "tablet": prefs.asTablet, "laptop": prefs.asLaptop, "smooth": prefs.smooth and not lowPower, "debug": prefs.usbDebug, "neatnames": prefs.renames, "helpers": prefs.helpers, "zygote": true, "slow": defined(qawsLog), "alwayszoom": prefs.alwaysZoom, "fontsize": prefs.textSize / 100,
     "scheme": (if prefs.pageDark == 1: 1 elif prefs.pageDark == 2: 2 elif dark: 2 else: 1),
     "keys": ks, "prefs": speedSettings(), "locales": (if arabic: %*["ar", "en-US"] else: %*["en-US", "ar"]),
     "errors": {"dir": (if arabic: "rtl" else: "ltr"), "again": tr("Try again"), "anyway": tr("Continue anyway"),
@@ -507,9 +548,39 @@ const CookieNotices = "#onetrust-consent-sdk,#onetrust-banner-sdk,#CybotCookiebo
   "#cookie-notice,#gdpr-cookie-message,.evidon-banner,#consent_blackbar,#axeptio_overlay,.termly-styles-root{display:none!important}"
   ## The notices of the services most sites use for them (hidden: neither accepted nor refused).
 
+type Script* = object
+  ## A script of the person's own, run on the sites it is for.
+  on*: bool
+  name*, sites*, code*: string     ## (sites: "example.com other.test", or "*")
+
+proc scriptOf*(line: string): Script =
+  try:
+    let j = parseJson(line)
+    Script(on: j{"on"}.getBool, name: j{"name"}.getStr, sites: j{"sites"}.getStr, code: j{"code"}.getStr)
+  except CatchableError: Script()
+
+proc toLine*(s: Script): string = $(%*{"on": s.on, "name": s.name, "sites": s.sites, "code": s.code})
+
+const
+  NoShorts = "ytd-reel-shelf-renderer,ytd-rich-shelf-renderer[is-shorts],ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts]),grid-shelf-view-model:has(ytm-shorts-lockup-view-model)," &
+    "ytd-guide-entry-renderer:has(a[title=\"Shorts\"]),ytd-mini-guide-entry-renderer:has(a[title=\"Shorts\"]),ytm-reel-shelf-renderer,ytm-rich-section-renderer:has(ytm-shorts-lockup-view-model)," &
+    "ytm-pivot-bar-item-renderer:has(.pivot-shorts),yt-tab-shape[tab-title=\"Shorts\"],ytd-video-renderer:has(a[href^=\"/shorts/\"]){display:none!important}"
+  NoNext = "#related,#secondary #related,ytd-watch-next-secondary-results-renderer,ytm-item-section-renderer[section-identifier=\"related-items\"],ytm-single-column-watch-next-results-renderer ytm-item-section-renderer:has(ytm-video-with-context-renderer)," &
+    ".ytp-endscreen-content,.ytp-ce-element,ytd-browse[page-subtype=\"home\"] ytd-rich-grid-renderer{display:none!important}"
+  NoTalk = "ytd-comments,#comments,ytm-comments-entry-point-header-renderer,ytm-comment-section-renderer,ytm-item-section-renderer[section-identifier=\"comments-entry-point\"]{display:none!important}"
+
 proc tellStyles*() =
   ## Every site's own style told to the engine: in each page from its first moment.
   var items = newJArray()
+  let yt = (if prefs.ytShorts: NoShorts else: "") & (if prefs.ytNext: NoNext else: "") & (if prefs.ytTalk: NoTalk else: "")
+  if yt.len > 0: items.add %*{"site": "youtube.com", "css": yt}
+  for l in prefs.scripts:
+    let x = scriptOf(l)
+    if not x.on or x.code.strip.len == 0: continue
+    for w in x.sites.split({' ', ',', ';', '\n'}):
+      let h = w.strip
+      if h == "*": items.add %*{"site": "*", "js": x.code}
+      elif h.len > 2: items.add %*{"site": (if "://" in h: hostOf(h) else: h.split('/')[0].replace("*.", "")), "js": x.code}
   if prefs.notices: items.add %*{"site": "*", "css": CookieNotices}
   for s in m.styles:
     if s.on and (dragStyle(s).len > 0 or s.js.strip.len > 0 or s.flat):
@@ -529,29 +600,53 @@ const
       if l.len > 0 and l[0] != '#': inc n
     n
 
+proc ownRules*(): tuple[keepOut, letBe: seq[string]] =
+  ## The person's own lines: a site to keep out, "@@site" one to let be.
+  for l in prefs.ownRules.splitLines:
+    var s = l.strip
+    if s.len == 0 or s[0] in {'#', '!'}: continue
+    let free = s.startsWith("@@")
+    if free: s = s[2 .. ^1]
+    let h = hostsOf(if s.startsWith("||"): s else: "0.0.0.0 " & (if "://" in s: hostOf(s) else: s.split('/')[0].strip(chars = {'*', '.', ' '})))
+    if h.len == 1: (if free: result.letBe.add h[0] else: result.keepOut.add h[0])
+
 proc listStamp(): string =
-  ## Which list there is: the one fetched, else the app's own.
+  ## Which list there is: the one fetched, else the app's own -- with the person's own lines.
   let f = listFile()
+  let own = if prefs.ownRules.strip.len > 0: "+" & $hash(prefs.ownRules) else: ""
   try:
-    if fileExists(f): return "got" & $getFileSize(f) & "-" & $getLastModificationTime(f).toUnix
+    if fileExists(f): return "got" & $getFileSize(f) & "-" & $getLastModificationTime(f).toUnix & own
   except CatchableError: discard
-  StartStamp
+  StartStamp & own
+
+proc letBeAll(): seq[string] = prefs.spared & ownRules().letBe
 
 proc tellBlock*() =
   ## Which sites are kept out told to the engine's own part. It has the list itself from the last time;
   ## where it does not, it asks (`sendHosts`).
   listCount = if fileExists(listFile()): prefs.listSites else: StartCount
-  ask("block", $(%*{"t": "block", "on": prefs.ads, "spared": prefs.spared, "stamp": listStamp()}))
+  ask("block", $(%*{"t": "block", "on": prefs.ads, "spared": letBeAll(), "stamp": listStamp()}))
 
 proc sendHosts*() =
   ## The whole list handed over, read and written off the frame, nothing of it kept here.
   let f = listFile()
   let begin = StartHosts
-  let head = $(%*{"t": "block", "on": prefs.ads, "spared": prefs.spared, "stamp": listStamp()})
+  let own = ownRules()
+  let head = $(%*{"t": "block", "on": prefs.ads, "spared": letBeAll(), "stamp": listStamp()})
   var j: Job[(string, int)]
   j = job(proc (): (string, int) {.gcsafe.} =
-    let l = try: (if fileExists(f): hostsOf(readFile(f)) else: hostsOf(begin))
+    var l = try: (if fileExists(f): hostsOf(readFile(f)) else: hostsOf(begin))
             except CatchableError: hostsOf(begin)
+    if own.letBe.len > 0 or own.keepOut.len > 0:
+      # (a site let be is not on the list, nor is what it is a part of)
+      var free: HashSet[string]
+      for h in own.letBe: free.incl h
+      var out0 = newSeqOfCap[string](l.len + own.keepOut.len)
+      for h in l:
+        if h notin free: out0.add h
+      for h in own.keepOut:
+        if h notin out0: out0.add h
+      l = out0
     var s = newStringOfCap(l.len * 22 + head.len)
     s.add head[0 ..< head.high]
     s.add ",\"hosts\":["

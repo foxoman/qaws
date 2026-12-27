@@ -723,6 +723,7 @@ public final class Qaws {
     s.setEnterpriseRootsEnabled(cfg("roots", false));
     s.setGlobalPrivacyControl(cfg("gpc", true));
     s.setLoginAutofillEnabled(cfg("logins", true));
+    s.setRemoteDebuggingEnabled(cfg("debug", false));
     s.setForceUserScalableEnabled(cfg("alwayszoom", true));
     s.setFontSizeFactor((float) config.optDouble("fontsize", 1.0));
     int doh = config.optInt("doh", 0);
@@ -781,6 +782,8 @@ public final class Qaws {
       ui.post(new Runnable() { public void run() { QawsService.set(a.getApplicationContext(), key, words, far); } });
       return "1";
     }
+    if (what.equals("zone")) return java.util.TimeZone.getDefault().getID();
+    if (what.equals("hears")) return QawsVoice.here(a) ? "1" : "";
     if (what.equals("wallpaper")) return QawsScreen.wallpaper(a);
     if (what.equals("small")) {
       // (asked as the window's size changes -- a phone unfolded has another screen, with rates of its own)
@@ -804,6 +807,24 @@ public final class Qaws {
   static final Runnable rest = new Runnable() { public void run() {
     try { if (act != null) act.getApplication().onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE); } catch (Throwable x) { }
   }};
+
+  /** What is no tab's: a picture made of a part of a page or of words, the voice, the command's other end. */
+  static void extra(Activity a, String what, String key, String arg) throws Exception {
+    switch (what) {
+      case "part": {
+        Tab t = tabs.get(key);
+        if (t != null) QawsCards.part(t, new JSONObject(arg));
+        return;
+      }
+      case "quote": QawsCards.quote(new JSONObject(key)); return;
+      case "savepic": QawsCards.save(a, key); return;
+      case "hear": if (key.equals("1")) QawsVoice.listen(a, arg); else QawsVoice.stop(); return;
+      case "serve": QawsServe.set(key); return;
+      case "secret": QawsScreen.secret(a, key.equals("1"), arg.equals("1")); return;
+      case "netwatch": QawsScreen.network(a); return;
+      default: return;
+    }
+  }
 
   static org.mozilla.geckoview.GeckoWebExecutor warmer;
   static String warmed = "";
@@ -835,7 +856,8 @@ public final class Qaws {
         if (q != null) q.answer(new JSONObject(arg.length() == 0 ? "{}" : arg));
         return;
       }
-      case "block": case "inject":
+      case "part": case "quote": case "savepic": case "hear": case "serve": case "secret": case "netwatch": extra(a, what, key, arg); return;
+      case "block": case "inject": case "inject.set":
         synchronized (kept) { kept.put(what, key); }
         tellBack(key);
         return;

@@ -13,7 +13,7 @@ import retroui, retroui/[system, device, allow, notify, gpubackend]
 from retroui/uirelays/services import nil
 from retroui/typeset import systemFontsAsync, systemGlyph
 from retroui/uirelays/screen import windowRelays, getWindowLayout, ScreenLayout
-import qaws/[model, omni, engine, state, look, acts, side, bar, prompts, pages, panels, phone, easel, notes, tips, speed, getlist, backup, setlist, renew, photos, words]
+import qaws/[model, omni, engine, state, look, acts, side, bar, prompts, pages, panels, phone, easel, notes, tips, speed, getlist, backup, setlist, renew, photos, words, cards, more, moves, serve, devices]
 
 var
   ready = false
@@ -34,6 +34,8 @@ var
   shapeWas = (0, 0)                # the window's size the screen was last asked about for
   turned = ""                      # how the screen was turned for a video
   barsAway = false                 # the system's bars are off the screen, for a film
+  sentTab = 0                      # the tab another device sent last
+  secretTold = false               # the screen is a private space's: Android was told not to keep a picture of it
 
 proc language() =
   ## The interface in the person's language: Arabic is mirrored.
@@ -101,12 +103,41 @@ proc begin() =
       thumbs[j{"uri"}.getStr] = j{"path"}.getStr
       return true
     of "title": return probeTold(id, j{"title"}.getStr)
+    of "heard":
+      heard(j)
+      return true
+    of "serve":
+      let n = j{"id"}.getInt
+      serve.serve(j{"body"}.getStr, proc (t: string) = answer(n, %*{"text": t}))
+      return true
+    of "served":
+      prefs.serve = false
+      tell2("The qaws command could not begin: something else uses its place")
+      return true
+    of "snap": return snapped(j{"path"}.getStr)
     else: discard
   tellEngine(isDark())
   darkWas = ord(isDark())
   startEngine()
   tellBlock()
   tellStyles()
+  tellDark()
+  ask("netwatch")
+  if prefs.serve: serveNow()
+  onSent = proc (url, title, frm: string; far: float) =
+    # (a tab the person sent from another of their devices)
+    let n = newTab(url, space = (if m.cur.private: spaceUsedLast() else: m.at), front = false)
+    sentTab = n
+    withRow(m, n, r): (if r.title.len == 0: r.title = title)
+    if far > 0.03: tell(n, "tell", $(%*{"t": "farto", "f": far}))
+    if ui.paused: discard notify(tr("Tab from") & " " & frm, title, tag = "sent")
+    tell2(tr("Tab from") & " " & frm & ": " & title, proc () = show(n), "Open")
+  onGive = giveSpace
+  onLinks = proc (text: string): int = bringLinks(text, tr("Links"))
+  onHear = hear
+  if prefs.startsWith == 1:
+    # (the tab one was in stays in the list; what is shown is a new one)
+    m.cur.active = 0
   sweepStates()
   sweepPhotos()
   ask("ext.list")
@@ -154,6 +185,8 @@ proc fromOutside() =
       try: ask("answer", a.tag[4 .. ^1], """{"ok":true}""")
       except CatchableError: discard
     elif a.tag == "download": openLib(ltDownloads)
+    elif a.tag == "sent":
+      if sentTab > 0 and m.has(sentTab): show(sentTab)
     elif a.tag == "shortcut":
       case a.action
       of "new": startBar()
@@ -165,6 +198,8 @@ pauseHooks.add proc () {.nimcall.} =
   if not ready: return
   for id in panes(): keepState(id)
   restTabs()
+  if prefs.syncOn: look()
+  lockNow()
   keepNow(wait = true)
   # (nothing plays: the engine gives back what it can in a moment -- in one that spends memory to be fast, later)
   var plays = false
@@ -202,6 +237,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
   if ord(isDark()) != darkWas:
     darkWas = ord(isDark())
     tellEngine(isDark())
+    tellDark()
   when not defined(android): fakeStep()
   fromOutside()
   if freshStart:
@@ -209,6 +245,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
     let was = m.cur.active
     if was > 0 and m.has(was) and live(was) == nil: wake(was)
   settle()
+  lockTend()
   let a = activeId()
   let l = live(a)
   if onTop == pnNone and l != nil and l.tone.a > 0: pageTone = l.tone
@@ -220,6 +257,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
   let whole = rect(0, 0, ui.w, ui.h)
 
   # ---- keys ----
+  if ui.focus == 0 and not barOpen and hotkeyPressed("Ctrl+Z"): act(acUndo)
   if not barOpen and asks.len == 0:
     for k in PageKeys:
       if k != "Back" and hotkeyPressed(k):
@@ -234,7 +272,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
   # ---- where things stand ----
   # (a phone's window; a small tablet's or half a screen, with no room for the sidebar beside the page;
   # a folding phone half open: a half of the window each side of its hinge)
-  let phone = ui.w < dp(600) or ui.h < dp(480)
+  let phone = phoneWindow()
   let narrow = phone or ui.w < dp(820)
   let fold = foldState()
   let (halfA, halfB) = foldHalves()
@@ -309,7 +347,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
   let seen = rect(area.x, area.y, area.w, area.h - pageFoot)
   covered = ui.popup != 0 or barOpen or asks.len > 0 or peeked.open or siteCard or extPopup.id != 0 or sideFloat or
             spaceEdit >= 0 or onTop != pnNone or drag.on or finding or styleFor.len > 0 or sel.on or toastTill > ui.now or sheetAt.w > 0 or
-            (t0 > 0 and t0 < 1) or pip.id != 0 or ui.curDialog != 0 or tipOpen() or downsOpen
+            (t0 > 0 and t0 < 1) or pip.id != 0 or ui.curDialog != 0 or tipOpen() or downsOpen or cardOpen()
 
   # ---- the page, or what lies in its place ----
   if full:
@@ -339,6 +377,10 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
     of pnSpaces: spacesPanel(area)
     of pnSpeed: speedPanel(area)
     of pnTips: tipsPanel(area)
+    of pnAwake: awakePanel(area)
+    of pnRules: rulesPanel(area)
+    of pnDevices: devicesPanel(area)
+    of pnDev: devPanel(area)
     of pnNone: discard
 
   if onTop != pnReader: readerGone()
@@ -432,9 +474,13 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
     aboveKeys: noteMenus()
     footMenus()
     spaceCard()
-    ownDialogs()
-    backupDialogs()
-    photoDialogs()
+    dialogRoom:
+      ownDialogs()
+      backupDialogs()
+      photoDialogs()
+      moveDialogs()
+    devicesTend()
+    if not full: drawCards()
     drawBar()
     drawAsks()
     drawToast()
@@ -449,6 +495,11 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
   if turn != turned:
     turned = turn
     ask("turn", turn)
+  # (a private space is not to be seen among the recent apps)
+  let hidden0 = m.cur.private
+  if hidden0 != secretTold:
+    secretTold = hidden0
+    ask("secret", (if hidden0: "1" else: "0"), (if prefs.lockPrivate: "1" else: "0"))
   # ---- the engine kept with what is on the screen ----
   var on: seq[int]
   for (id, r) in pageRects: on.add id

@@ -172,3 +172,45 @@ block colors:
   doAssert n.easels[0].title == "Plan" and n.later[0].words == 9 and n.nextId >= m.nextId
 
 echo "test_model: ok"
+
+# ---- where links go ----
+block:
+  var m = start()
+  let a = m.newSpace("Work", "briefcase", 20)
+  template rule(s: string; h = 0; t = 0) = m.routes.add Route(site: s, space: m.spaces[a].id, how: h, to: t)
+  rule "github.com/foxoman"; rule "docs.google.com"; rule("invoice", 1, 2); rule("https://www.exact.test/a?b=1", 2, 3); rule("gone.test"); m.routes[^1].space = 999
+  doAssert m.ruleFor("https://github.com/foxoman/qaws") == 0 and m.ruleFor("https://github.com/foxomanx") == -1 and m.ruleFor("https://GitHub.com/foxoman") == 0
+  doAssert m.ruleFor("https://docs.google.com/document/d/1") == 1 and m.ruleFor("https://google.com/") == -1
+  doAssert m.ruleFor("http://x.test/Invoice/7") == 2 and m.ruleFor("https://exact.test/a?b=1") == 3 and m.ruleFor("https://exact.test/a") == -1
+  doAssert m.ruleFor("https://gone.test/") == -1
+  doAssert m.spaceFor("docs.google.com") == a and m.spaceFor("x.test") == -1
+  m.routes[1].off = true
+  m.spaces[a].keeps = 0
+  let b = fromText(m.toText)
+  doAssert b.routes == m.routes and b.spaces[a].keeps == 0 and b.spaces[0].keeps == -1
+  doAssert b.ruleFor("https://docs.google.com/x") == -1
+
+# ---- a space with a time of its own; a tab kept awake ----
+block:
+  var m = start()
+  let a = m.newSpace("Slow", "leaf", 20)
+  m.spaces[a].keeps = 0
+  let x = m.addTab("https://a.test/", space = 0)
+  let y = m.addTab("https://b.test/", space = a, front = false)
+  let z = m.addTab("https://c.test/", space = 0, front = false)
+  for id in [x, y, z]: withRow(m, id, r): r.used = 1
+  withRow(m, z, r): r.awake = true
+  m.spaces[0].active = 0; m.spaces[a].active = 0
+  doAssert m.sweep(3600, initHashSet[RowId]()) == 1 and not m.has(x) and m.has(y) and m.has(z)
+  doAssert fromText(m.toText).spaces[0].today[0].awake
+
+# ---- projects at GitHub and GitLab; unread counts ----
+block:
+  doAssert forgeAt("https://github.com/foxoman/retroui") == forgeAt("https://github.com/foxoman/retroui/pulls") and forgeAt("https://github.com/foxoman") == ""
+  doAssert "/issues?" in forgeAt("https://github.com/nim-lang/Nim/issues?q=x") and forgeAt("https://gitlab.com/a/b/c/-/issues") == "https://gitlab.com/api/v4/projects/a%2Fb%2Fc/issues?state=opened&order_by=updated_at&per_page=20"
+  let l = forgeOf("""[{"number":3,"title":"One","html_url":"https://github.com/a/b/pull/3","state":"open","draft":true,"merged_at":null},
+    {"number":2,"title":"Two","html_url":"https://github.com/a/b/pull/2","state":"closed","merged_at":"2026-01-01"},{"iid":9,"title":"L","web_url":"https://gitlab.com/a/b/-/issues/9","state":"opened"},{"title":"bad","html_url":"javascript:1"}]""")
+  doAssert l.len == 3 and l[0].mark == "draft" and l[1].mark == "merged" and l[2] == ("#9 L", "https://gitlab.com/a/b/-/issues/9", "open")
+  doAssert forgeOf("{}").len == 0 and forgeOf("rubbish").len == 0
+  doAssert countIn("(3) Inbox") == 3 and countIn("Inbox (12) - me@x") == 12 and countIn("[2] Chat") == 2 and countIn("Dune (2021)") == 0 and countIn("f(3)") == 0 and countIn("(99+) X") == 99 and countIn("Inbox") == 0
+echo "test_model, 1.4: ok"

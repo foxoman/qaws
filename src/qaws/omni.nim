@@ -10,7 +10,9 @@ type
     name*, key*: string      ## `key` and a space first: this engine, this once
     url*, hints*: string     ## "%s" where the words go; `hints`: its suggestions (OpenSearch's JSON)
   FoundKind* = enum
-    fkGo, fkSearch, fkTab, fkFav, fkPinned, fkHistory, fkHint, fkAction, fkSpace, fkArchive, fkCalc, fkNote, fkSetting
+    fkGo, fkSearch, fkTab, fkFav, fkPinned, fkHistory, fkHint, fkAction, fkSpace, fkArchive, fkCalc, fkNote, fkSetting,
+    fkSite,                   ## a site to be searched: `detail` is its line
+    fkEmoji, fkFar             ## an emoji; a tab open on another device
   Found* = object
     kind*: FoundKind
     title*, detail*, icon*: string
@@ -323,10 +325,10 @@ proc quickTo*(q: string; words: openArray[string]): (string, string) =
   let rest = if i < 0: "" else: q[i + 1 .. ^1].strip
   for x in words:
     let p = x.split('\t')
-    if p.len != 2 or p[0].toLowerAscii != first: continue
-    if "%s" in p[1]:
-      if rest.len > 0: return (p[1].replace("%s", encodeUrl(rest, usePlus = false)), rest)
-    elif rest.len == 0: return (p[1], p[0])
+    if p.len notin 2 .. 3 or p[0].toLowerAscii != first: continue
+    if "%s" in p[^1]:
+      if rest.len > 0: return (p[^1].replace("%s", encodeUrl(rest, usePlus = false)), rest)
+    elif rest.len == 0: return (p[^1], p[0])
 
 proc rank*(l: var seq[Found]; most: int) =
   l.sort(proc (a, b: Found): int = cmp(b.score, a.score))

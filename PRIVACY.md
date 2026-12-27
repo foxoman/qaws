@@ -1,6 +1,6 @@
 # Qaws and your privacy
 
-*Sultan Al Isaiee, 27 December 2026. For Qaws 1.3.0 and newer.*
+*Sultan Al Isaiee, 27 December 2026. For Qaws 1.4.0 and newer.*
 
 **I get nothing.** Qaws has no account, no advertising, no analytics and no crash reports. I run no server for it.
 I do not know who uses it, or what for.
@@ -31,11 +31,15 @@ A browser talks to the sites you open, and to what those sites use. Beyond that,
 | You search, or press Ask | the search engine or the assistant you chose | what you searched or asked | |
 | A page opens | Google's list of dangerous sites, by the engine's Safe Browsing | the lists are fetched whole; now and then a few letters of a scrambled address, never the address | Settings, Privacy, Warn of Dangerous Sites |
 | You put an add-on in, or it is renewed | addons.mozilla.org | which add-on | put none in |
-| You turn on Secure DNS | Mozilla's service at Cloudflare | the names of the sites you open | Settings, Privacy, Secure DNS. It is off at first |
+| You turn on Secure DNS | the service you choose there: Cloudflare at first | the names of the sites you open | Settings, Privacy, Secure DNS. It is off at first |
+| You type an amount of money in the bar | cdn.jsdelivr.net, twice a day at most | the question for the day's rates, not the amount | |
+| You press the microphone in the bar | your device's own speech service, Google's on most | what you say | do not press it. Not every device has one |
+| A page does not open, or the Wi-Fi asks for a sign-in | detectportal.firefox.com | the question whether the network lets it through | |
+| You turn on Your Other Devices | the folder or the WebDAV address you give | this device's tabs, sealed with your words. Whoever carries the file cannot read it | turn it off there: the file is taken out |
 | A page is translated | Mozilla, once for each language | which language is needed. The page is translated on the device | do not translate |
 | A paid film plays | Google, once | the engine fetches the Widevine module | Settings, Privacy, Protected Video |
-| You press Update the Ad List | github.com | nothing but the question | do not press it |
-| You made a live folder | the site it follows | the question for its newest pages | delete the folder |
+| You press Update the Ad List | github.com, and the lists you added | nothing but the question | do not press it |
+| You made a live folder | the site it follows; GitHub or GitLab for a project | the question for its newest pages | delete the folder |
 | Once a day | github.com | the question for the newest version of Qaws | Settings, About, Look for New Versions. A copy from an app store never asks |
 
 The engine is Mozilla's GeckoView. Its telemetry and its crash reporter are off in Qaws. It asks Mozilla for lists it
@@ -43,11 +47,16 @@ needs to be safe, such as certificates that are no longer good and add-ons that 
 
 As with every request on the internet, whoever is asked sees the device's network address.
 
+## The qaws command
+
+Off until you turn it on. It then lets programs on the same device, and nobody else, ask Qaws for your open tabs and the
+page on the screen, if they have the key you gave them. Private spaces and password boxes are out of its reach.
+
 ## What Qaws may ask Android for
 
 | | |
 |---|---|
-| Camera, microphone, place | only for a site that asks, and only after you say yes to that site |
+| Camera, microphone, place | only for a site that asks, and only after you say yes to that site. The microphone also when you search by voice |
 | Notifications | downloads, sound that plays on, and sites you allowed |
 | Installing apps | only to open an app package you downloaded, and to renew Qaws. Not in a copy from an app store |
 
@@ -74,7 +83,8 @@ This page changes with Qaws, and its history is public with the code:
 المساحة الخاصة لا تحتفظ بشيء بعد إغلاقها.
 
 **ما يخرج منه:** المواقع التي تفتحها، ومحرك البحث الذي اخترته حين تبحث، وقائمة المواقع الخطرة من غوغل، وموقع إضافات
-موزيلا حين تثبت إضافة، وصفحة قوس على GitHub مرة في اليوم للسؤال عن إصدار جديد. الجدول أعلاه يذكر كل واحدة وكيف توقفها.
+موزيلا حين تثبت إضافة، وصفحة قوس على GitHub مرة في اليوم للسؤال عن إصدار جديد، وأسعار العملات حين تكتب مبلغًا، ومجلدك أنت
+إن فعّلت «أجهزتك الأخرى»، بملف مقفل بكلماتك. الجدول أعلاه يذكر كل واحدة وكيف توقفها.
 
 للأسئلة: sultan@foxoman.net
 

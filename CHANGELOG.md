@@ -1,5 +1,75 @@
 # Changelog
 
+## 1.4.0
+
+One bar that answers
+
+- Search inside a site: type its name or its short word, press Tab or its button, and what you type is looked for
+  there. Dozens of sites are known, the ones you visit are added when they say how they are searched, and `!yt cats`
+  works anywhere.
+- Money by the day's rates, lengths, weights, temperatures and the rest, in English and in Arabic: `100 usd`,
+  `5 كم بالميل`. Emoji by name: `:fire`. Enter copies.
+- New Google Doc, New Word Document, New Gist and a dozen more, a few letters away. Search by voice.
+- What looks like a password, an e-mail, a card's or a phone's number is never sent for suggestions.
+- On a page of answers the address is what you searched for, and that is what you change.
+
+Your tabs, in order
+
+- `Ctrl+Tab` shows the tabs you used last, with their pictures. `Ctrl+Alt+↑` and `↓` go back and forward through the
+  tabs you were in.
+- Choose several tabs: move them, share them as a list, put them in a folder, close them.
+- Undo in the sidebar: a tab moved, closed or renamed, a folder deleted.
+- What Is Awake says which tabs are, and why. Keep one awake, put one to sleep. On a low battery Qaws does less.
+- A space can have its own time after which its tabs are archived, and another space's sign-ins.
+- Closer rows, unread counts on favorites, a line for how far a page is read.
+
+Links go where they belong
+
+- Rules: a site, a part of a site or anything in an address, to a space, to the one used last, to the quick window
+  or to a new tab. The first that fits is followed, and you can try an address on them.
+
+Tabs on your other devices
+
+- See what is open on your phone, open it where you were reading, send a tab over. There is no account and no server
+  of mine: each device writes one file into a folder of yours, locked with words only you know. Or a WebDAV address.
+- A space as a file, to give away or to take along: what it holds is shown first, addresses with a key in them stay
+  out, scripts do not go with it. Any text with links in it can be brought in.
+
+More from a page
+
+- Dark for every site: light ones turn dark while Qaws is, with their pictures and colors as they were.
+- A picture of a part: draw round it or press a block. Copy it, share it, draw on it. Chosen words become a card.
+- A page's contents, to jump between its headings. The page, or a link, as Markdown.
+- Markdown and JSON files are shown as what they are: with a list of headings, as a tree that folds.
+- An address in plain words can be opened, or peeked at.
+- Repair This Site: what can be tried on a page that does not work, the mildest first.
+
+Sound and video
+
+- What plays, in every tab, in one place. The small video goes at the speed you like, ten seconds back or on, with its
+  subtitles.
+- YouTube without Shorts, suggestions or comments, each by itself.
+
+Quieter
+
+- Private spaces behind your finger, your face or your code, and out of the list of recent apps.
+- More block lists, and rules of your own. A choice of who your secure DNS is, or your own.
+- The history of the last hour or of today forgotten in one press. Google's AMP copies skipped.
+- A hotel's Wi-Fi that wants to be signed in to: Qaws says so and opens its page. A page that did not come loads
+  again when the network is back.
+
+For developers
+
+- A live folder follows a GitHub or GitLab project: its pull requests or issues, each with how it stands.
+- Your own scripts for the sites you name. Remote debugging from Firefox on a computer.
+- The `qaws` command for Termux: list, open and close tabs, read a page as Markdown, take its picture. `qaws mcp`
+  speaks MCP. Off until you turn it on, only for this device, only with its key, and never a private space.
+
+Also
+
+- A download's name is made readable, and Qaws says when you have the file already.
+- A phone's dialogs have room at their edges.
+
 ## 1.3.0
 
 Words chosen in a page do what you ask

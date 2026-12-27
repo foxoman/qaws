@@ -23,7 +23,14 @@ const Tips: seq[Tip] = @[
   ("archive", "archive", "Where Old Tabs Go", "Tabs you have not used for a while move to the Archive, in the Library. Pinned tabs stay.", true, true),
   ("bar", "search", "More From the Command Bar", "Type a sum, the name of a tab, or a setting such as dark or passwords.", true, true),
   ("notes", "notebook-pen", "Notes Beside the Page", "Select text in a page and press Add to Note. It is kept with the page's address.", true, true),
-  ("away", "panel-left", "More Room for the Page", "The first button hides the sidebar and leaves small icons. Press it again to bring the sidebar back.", false, true)]
+  ("away", "panel-left", "More Room for the Page", "The first button hides the sidebar and leaves small icons. Press it again to bring the sidebar back.", false, true),
+  ("sitesearch", "search", "Search Inside a Site", "In the command bar type a site's name, press its button, and search there: YouTube, Maps, or a site you visit.", true, true),
+  ("answers", "sparkles", "Answers in the Command Bar", "Try 100 usd, 5 km, 72 f, or :fire for an emoji. Enter copies the answer.", true, true),
+  ("recent", "history", "The Tabs You Used Last", "Ctrl+Tab shows them with their pictures. With no keyboard: Recent Tabs, in the command bar.", false, true),
+  ("part", "scan", "A Picture of a Part", "On the site's card press Part, then draw round what you want. Copy it, share it or draw on it.", true, true),
+  ("contents", "list", "A Long Page's Contents", "On the site's card press Contents: the page's headings, to jump between them.", true, true),
+  ("several", "check-check", "Several Tabs at Once", "Hold a tab and press Choose Several Tabs: move, share or close them together.", true, true),
+  ("devices", "smartphone", "Your Tabs on Your Phone", "Turn on Your Other Devices in the settings: see each one's tabs, and send a tab over.", true, true)]
 
 const
   First = when defined(android): 45_000 else: 3000       # (not before one has settled in)
@@ -54,6 +61,13 @@ proc due(key: string): bool =
   of "bar": barsOpened >= 4
   of "notes": l != nil and l.article and history.len >= 25
   of "away": prefs.side and history.len >= 30 and not railNow
+  of "sitesearch": barsOpened >= 7
+  of "answers": barsOpened >= 11
+  of "recent": m.cur.today.len >= 4 and history.len >= 40
+  of "part": l != nil and l.painted and history.len >= 60
+  of "contents": l != nil and l.article and l.long and history.len >= 35
+  of "several": m.cur.today.len >= 7
+  of "devices": not prefs.syncOn and history.len >= 90
   else: false
 
 proc said0(key: string) =

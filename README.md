@@ -39,7 +39,17 @@ as a tab. The page in use has a ring, and a button in the address bar swaps the 
 ![Two pages side by side, and notes beside a page](docs/qaws-split.png)
 
 **The command bar.** `Ctrl+T`: tabs, history, commands, settings, sums and searches in one place. The page you most
-likely mean begins before you press Enter.
+likely mean begins before you press Enter. Type a site and press Tab to search inside it. `100 usd`, `5 km`, `:fire`
+are answered there, and `!yt cats` goes where it says.
+
+**The tabs you used last.** `Ctrl+Tab` shows them with their pictures. Choose several to move, share or close together,
+and undo what you did to the sidebar. What Is Awake says which tabs hold memory, and why.
+
+**On your other devices.** The tabs open on your phone, here, where you left off reading; or a tab sent over. Through a
+folder of your own, locked with your words: no account, no server of mine.
+
+**Links with rules.** Your team's repositories in Work, the news in the quick window: links from other apps go where you
+say.
 
 **At once.** A tab that slept, or the page you left yesterday, is there as you last saw it while the real one comes.
 Settings, Speed Test says how long things take on your device, and what would help.
@@ -51,7 +61,11 @@ settings shows them; a file and its folder are a press away.
 in a page and press Copy or Add to Note. Each note knows the page it is about. Easels are for drawing, on a
 blank sheet or on a picture of the page.
 
-**Later, and live.** Read Later keeps an article on the device. A live folder has a site's newest pages.
+**Later, and live.** Read Later keeps an article on the device. A live folder has a site's newest pages, or a GitHub
+project's pull requests and how each stands.
+
+**Dark, everywhere.** Light sites turn dark while Qaws is dark, if you like. Pages have a list of their contents, a part of
+one can be a picture, and Markdown and JSON are shown as what they are.
 
 **Firefox's add-ons.** Those made for Android, from Mozilla's own site: uBlock Origin, Dark Reader,
 SingleFile, and the rest. Qaws says what each one asks for before it is put in.
@@ -73,7 +87,8 @@ Qaws and it is Android's own.
 |---|---|
 | `Ctrl+T`, `Ctrl+L` | the command bar; this page's address |
 | `Ctrl+W`, `Ctrl+Shift+T` | close; bring back |
-| `Ctrl+Tab`, `Alt+1` … `9` | next tab; that tab |
+| `Ctrl+Tab`, `Alt+1` … `9` | the tabs used last; that tab |
+| `Ctrl+Alt+↑` `↓` | the tab you were in before; after |
 | `Ctrl+1` … `9`, `Ctrl+Alt+←` `→` | that space; the one beside |
 | `Ctrl+D` | pin |
 | `Ctrl+\`, `Ctrl+Shift+\` | a page beside this one; one under it |
@@ -84,6 +99,21 @@ Qaws and it is Android's own.
 | `Ctrl+O` | keep a peek as a tab |
 | `Ctrl+F`, `Ctrl+Alt+R` | find on page; the reader |
 | `Ctrl+Shift+N`, `Ctrl+J`, `Ctrl+H`, `Ctrl+,` | private; downloads; history; settings |
+
+## From a terminal
+
+Settings, About, For Developers has the `qaws` command for Termux:
+
+```sh
+qaws tabs
+qaws open nim-lang.org
+qaws text > page.md
+qaws shot page.jpg
+qaws mcp            # for a program that speaks MCP
+```
+
+It is off until you turn it on. Only programs on the same device are answered, only with the key in the command, and
+never about a private space.
 
 ## What it does not have
 

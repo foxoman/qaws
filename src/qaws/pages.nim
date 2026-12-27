@@ -6,7 +6,7 @@
 
 import std/[json, strutils, tables, math]
 import retroui, retroui/[system, device, allow, picture]
-import model, omni, engine, state, look, acts, side, start
+import model, omni, answers, engine, state, look, acts, side, start, cards
 
 var
   covered* = false                 ## something of the app's lies over the page now
@@ -37,6 +37,13 @@ proc corners(r: Rect; radius: float) =
 
 proc toneOf(l: ptr Live): Color =
   if l != nil and l.tone.a > 0: l.tone else: pal.card
+
+proc wallOf(l: ptr Live): Color =
+  ## What a page is waited for on: its own color, unless that is a site's bright bar -- nobody wants a whole
+  ## screen of it for a moment.
+  result = toneOf(l)
+  let spread = max(result.r, max(result.g, result.b)).int - min(result.r, min(result.g, result.b)).int
+  if spread > 48 and luma(result) > 0.12: result = pal.card
 
 proc pageBar(r: Rect; id: int; single: bool; focused = true) =
   ## The bar over a page, in the page's own color. `focused`: of a split's pages the one that is typed in,
@@ -152,7 +159,7 @@ proc page(r: Rect; id: int; focused, single, bar: bool; clear: bool) =
     if much > 0 and l.pic.w > 0 and abs(l.pic.w * pr.h - l.pic.h * pr.w) * 4 < l.pic.w * pr.h:
       # (as it was last seen, till it is there again: as wide as the page, from its top. One of another shape --
       # the screen turned since -- would show it as it is not)
-      if much == 255: fill(pr, toneOf(l))
+      if much == 255: fill(pr, wallOf(l))
       pushClip(pr)
       drawBitmapFaded(rect(pr.x, pr.y, pr.w, pr.w * l.pic.h div l.pic.w), l.pic, much)
       popClip()
@@ -160,13 +167,13 @@ proc page(r: Rect; id: int; focused, single, bar: bool; clear: bool) =
         let p = animated(float(max(8, l.progress)) / 100, 300, "qaws:waking" & $id)
         fill(rect(pr.x, pr.y, int(float(pr.w) * p), dp(2)), pal.accent)
     elif blankNow(id):
-      fill(pr, toneOf(l))
+      fill(pr, wallOf(l))
       wakeIn(16)
     elif not l.painted:
       # (its first picture not there yet: the page's own color, not a flash of black)
-      fill(pr, toneOf(l))
+      fill(pr, wallOf(l))
       if l.loading and ui.now - l.shownAt >= 0:
-        spin(pr.x + pr.w div 2, pr.y + pr.h div 2, dp(28), withAlpha(if luma(toneOf(l)) > 0.4: color(0, 0, 0) else: color(255, 255, 255), 120))
+        spin(pr.x + pr.w div 2, pr.y + pr.h div 2, dp(28), withAlpha(if luma(wallOf(l)) > 0.4: color(0, 0, 0) else: color(255, 255, 255), 120))
   # (a phone's page goes to the screen's edges: rounded where the bar begins, and under the status bar)
   corners(if pageFoot > 0 and single: rect(r.x, r.y, r.w, r.h - pageFoot) else: r, rad)
   if not focused and not single:
@@ -330,10 +337,17 @@ proc drawSelection*() =
   add0("COPY", "Copy")
   add0("PASTE", "Paste")
   add0("SELECT_ALL", "Select All")
-  if sel.text.strip.len > 0 and not sel.editable:
-    items.add ("search", "Search")
+  let words = sel.text.strip
+  # (an address written in plain words is as good as a link)
+  let isUrl = words.len < 2000 and looksLikeUrl(words.strip(leading = false, chars = {'.', ',', ';', ')'})) and '.' in words
+  if isUrl:
+    items.add ("open", "Open")
+    items.add ("peek", "Peek")
+  if words.len > 0 and not sel.editable:
+    if not isUrl: items.add ("search", "Search")
     items.add ("note", "Add to Note")
     items.add ("ask", "Ask")
+    if words.len >= 12: items.add ("quote", "Picture")
     items.add ("share", "Share")
   if items.len == 0: return
   let st = style(bold = true, size = 0.95)
@@ -369,6 +383,15 @@ proc drawSelection*() =
     text(x + dp(13), midY(br, st), s, pal.ink, st)
     if hit.clicked or hit.held:           # (a slow finger means the same as a quick one)
       case a
+      of "open":
+        newTab(toUrl(words.strip(leading = false, chars = {'.', ',', ';', ')'})), under = max(0, sel.id))
+        sel.on = false
+      of "peek":
+        openPeek(toUrl(words.strip(leading = false, chars = {'.', ',', ';', ')'})), from0 = max(0, sel.id))
+        sel.on = false
+      of "quote":
+        quoteCard(sel.text)
+        sel.on = false
       of "search":
         newTab(searchUrl(Engines[prefs.engine], sel.text), under = max(0, sel.id))
         sel.on = false
@@ -518,6 +541,9 @@ proc pageMenus*() =
         putClipboardText(l)
         tell2("Link copied")
       if menuFor.text.len > 0 and menuItem("Copy the Link's Words"): putClipboardText(menuFor.text)
+      if menuItem("Copy Link as Markdown"):
+        putClipboardText("[" & (if menuFor.text.len > 0: menuFor.text.multiReplace(("[", "("), ("]", ")"), ("\n", " ")) else: hostOf(l)) & "](" & l & ")")
+        tell2("Link copied")
       if menuItem("Share Link"): discard share(url = l)
       if menuItem("Download Link"): ask("fetch", l, if m.cur.private: "1" else: "0")
     if menuFor.src.len > 0:
@@ -626,13 +652,13 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
     let zh = control(idOfLabel("qaws:site", "zoom"), rect(zr.x + bw, zr.y, zr.w - 2 * bw, zr.h), arButton, "Zoom to 100%", focusable = false)
     say(zr.x + bw, midY(zr), $z & "%", pal.ink, w = zr.w - 2 * bw, align = 1)
     if zh.clicked: zoomBy(0, 100)
-  # what can be done with the page: twelve things, a press each
+  # what can be done with the page: sixteen things, a press each
   block:
     let th = dp(62)
-    let q = place(0, 3 * th + dp(6), fill = true)
+    let q = place(0, 4 * th + dp(6), fill = true)
     let tw = q.w div 4
     let st = style(size = 0.84)
-    for i in 0 ..< 12:
+    for i in 0 ..< 16:
       let (k, name, glyph) = PageTools[i]
       let c = rtl(rect(q.x + (i mod 4) * tw, q.y + dp(4) + (i div 4) * th, tw, th), q)
       let hit = control(idOfLabel("qaws:tile", name), c, arButton, name, focusable = false)
@@ -675,10 +701,18 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
     if rowSwitch("Keep Ads and Trackers Out", on and (prefs.ads or prefs.tracking > 0), "ads", if on: "shield-check" else: "shield-off"): spare(host, on)
     if on and l.kept > 0: label(trn(l.kept, "{n} kept out of this page", "{n} kept out of this page"), color = pal.soft)
   if host.len > 0 and rowSwitch("Desktop Site", isDesktop(a), "desk", "monitor"): setDesktop(a, not isDesktop(a))
+  if host.len > 0 and prefs.darkSites and isDark():
+    # (light sites are made dark: this one, too?)
+    let s = siteOf(host)
+    if rowSwitch("Made Dark", s notin prefs.lightSites, "madedark", "moon"):
+      let i = prefs.lightSites.find(s)
+      if i >= 0: prefs.lightSites.delete(i) else: prefs.lightSites.add s
+      prefsChanged()
+      tellDark()
   let si = styleOf(host)
   let styled0 = si >= 0 and m.styles[si].on and dragStyle(m.styles[si]).len > 0
   if host.len > 0:
-    if rowSwitch("Dark Page", m.styles[si].on and m.styles[si].dark, "dark", "moon"):
+    if not (prefs.darkSites and isDark()) and rowSwitch("Dark Page", m.styles[si].on and m.styles[si].dark, "dark", "moon"):
       # (turning a dark page's colors round would make it light)
       if not m.styles[si].dark and l.tone.a > 0 and luma(l.tone) < 0.3: tell2("This page is dark already")
       else:
@@ -710,7 +744,7 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
         if c == to: at = i
       if combo(names, at, w = w - dp(24)): transTo = langs[at][0]
   if host.len > 0:
-    if rowPress("Always Open Here", "route", "route", if m.spaceFor(host) >= 0: m.spaces[m.spaceFor(host)].name else: ""):
+    if not m.cur.private and rowPress("Always Open Here", "route", "route", if m.spaceFor(host) >= 0: m.spaces[m.spaceFor(host)].name else: ""):
       let site = siteOf(host)
       var had = -1
       for i, x in m.routes:
@@ -721,6 +755,9 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
         m.routes.add Route(site: site, space: m.cur.id)
         tell2(tr("Links to it open in") & " " & m.cur.name)
       changed()
+    if rowPress("Repair This Site", "wrench", "repair"):
+      siteCard = false
+      repairOn = true
     if rowPress("Clear What It Keeps Here", "trash-2", "clear"):
       ask("clearsite", siteOf(host))
       siteCard = false
@@ -913,6 +950,33 @@ proc drawPip*(area: Rect) =
     roundRect(q, dpf(26), color(0, 0, 0, int(150 * show0)))
     if iconButton("pipplay", if l.media.playing: "pause" else: "play", "Play or Pause", q, ink = color(255, 255, 255), size = 22, radius = 26).clicked:
       tell(pip.id, "media", if l.media.playing: "pause" else: "play")
+  if pip.id != 0 and r.w >= dp(210):
+    # (its foot: ten seconds back and on, how fast, its words)
+    let f = filmNow(pip.id)
+    let y = r.y + r.h - b - dp(8)
+    var x = r.x + dp(8)
+    template small(key, glyph, tip: string; on = false): bool =
+      let q = rect(x, y, b, b)
+      x += b + dp(6)
+      roundRect(q, dpf(19), if on: withAlpha(pal.accent, int(210 * show0)) else: color(0, 0, 0, int(150 * show0)))
+      iconButton("pipf" & key, glyph, tip, q, ink = color(255, 255, 255), size = 16, radius = 19).clicked
+    let id1 = pip.id
+    if small("back", "rotate-ccw", "10 Seconds Back"): film(id1, "by", "-10")
+    if small("on", "rotate-cw", "10 Seconds On"): film(id1, "by", "10")
+    if f.has and small("words", "captions", "Subtitles", f.words): film(id1, "words")
+    let q = rect(x, y, dp(50), b)
+    roundRect(q, dpf(19), color(0, 0, 0, int(150 * show0)))
+    let rh = control(idOfLabel("qaws", "piprate"), q, arButton, "Speed", focusable = false)
+    let st = style(bold = true, size = 0.84)
+    say(q.x, midY(q, st), (if f.live: tr("Live") else: formatFloat(f.rate, ffDecimal, 2).strip(leading = false, chars = {'0'}).strip(leading = false, chars = {'.'}) & "x"), color(255, 255, 255), st, w = q.w, align = 1)
+    if rh.clicked:
+      if f.live: film(id1, "live")
+      else:
+        const steps = [1.0, 1.25, 1.5, 2.0, 0.5, 0.75]
+        var i = 0
+        for k, v in steps:
+          if abs(v - f.rate) < 0.01: i = k
+        film(id1, "rate", $steps[(i + 1) mod steps.len])
   if canHover() and h.hover and ui.mx > r.x + r.w - dp(44) and ui.my > r.y + r.h - dp(44): ui.cursor = curSizeNWSE
   endFloating()
 

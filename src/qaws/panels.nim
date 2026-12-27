@@ -6,7 +6,7 @@
 
 import std/[json, strutils, times, tables, math, os, algorithm]
 import retroui, retroui/[system, device, allow, picture, jobs, gpubackend, memwatch, speedlog, systemfiles]
-import model, omni, engine, state, look, acts, side, prompts, easel, speed, tips, getlist, backup, setlist, renew, photos
+import model, omni, answers, engine, state, look, acts, side, prompts, easel, speed, tips, getlist, backup, setlist, renew, photos, moves
 
 var
   libFind = ""
@@ -33,10 +33,10 @@ var
   liveUrl = ""
   hueAt = 0                        # (which of a space's colors the strip changes)
 
-proc frame0(r: Rect) =
+proc frame0*(r: Rect) =
   roundRect(r, dpf(12), pal.card)
 
-proc title0(r: Rect; s: string; glyph = ""): Rect =
+proc title0*(r: Rect; s: string; glyph = ""): Rect =
   ## A panel's title and its way out; what is left under them.
   let edge = dp(if phoneNow: 14 else: 22)
   let bar = rect(r.x + edge, r.y + dp(if phoneNow: 4 else: 10), r.w - 2 * edge, dp(48))
@@ -374,7 +374,7 @@ proc addonsPanel*(r: Rect) =
 
 # ---- the settings --------------------------------------------------------------------------------------
 
-proc spot(title: string) =
+proc spot*(title: string) =
   ## (the setting that was looked for is the next one: brought into sight, and marked for a moment)
   if setTo != title: return
   let age = ui.now - setToAt
@@ -387,7 +387,7 @@ proc spot(title: string) =
   roundRect(r, dpf(10), withAlpha(pal.accent, int(70 * t)))
   wakeIn(30)
 
-proc pick(title: string; v: var int; names: openArray[string]; glyph = ""): bool =
+proc pick*(title: string; v: var int; names: openArray[string]; glyph = ""): bool =
   ## A setting of a few, its choices beside its name.
   spot(title)
   let r = place(0, dp(54), fill = true)
@@ -427,10 +427,11 @@ proc pick(title: string; v: var int; names: openArray[string]; glyph = ""): bool
   if result: v = k[][]
   discard popFrame()
 
-proc sw(title: string; v: var bool; glyph = ""; about = ""): bool =
+proc sw*(title: string; v: var bool; glyph = ""; about = ""): bool =
   spot(title)
-  if about.len == 0 or not phoneNow: return tableSwitch(title, v, subtitle = (if about.len > 0: tr(about) else: ""))
-  # (a phone: what it is about in as many lines as it takes)
+  if about.len == 0 or (not phoneNow and textWidth(tr(about)) < layoutWidth() - dp(100)):
+    return tableSwitch(title, v, subtitle = (if about.len > 0: tr(about) else: ""))
+  # (more than fits beside the switch: what it is about in as many lines as it takes)
   result = tableSwitch(title, v)
   let st = addr state(idOfLabel("qaws:about", title))
   let r = place(0, max(dp(20), st.aux), fill = true)
@@ -443,7 +444,7 @@ proc sw(title: string; v: var bool; glyph = ""; about = ""): bool =
     st.aux = used
     ui.redraw = true
 
-template inGroup(h: int; body: untyped) =
+template inGroup*(h: int; body: untyped) =
   ## (a field or a slider in a group's box, with the room its rows have)
   block:
     let r = place(0, h, fill = true)
@@ -451,12 +452,12 @@ template inGroup(h: int; body: untyped) =
     body
     discard popFrame()
 
-proc go0(title: string; detail = ""; subtitle = ""; key = ""): bool =
+proc go0*(title: string; detail = ""; subtitle = ""; key = ""): bool =
   ## A row that is pressed.
   spot(title)
   tableRow(tr(title), detail = detail, subtitle = subtitle, accessory = taChevron, key = (if key.len > 0: key else: title)).clicked
 
-proc told(changed0: bool) =
+proc told*(changed0: bool) =
   if changed0:
     prefsChanged()
     tellEngine(isDark())
@@ -486,20 +487,54 @@ proc diagnostics*(): string =
   let log = speedLogText()
   if log.len > 0: result.add "\n" & log
 
+const MoreLists* = [
+  ("Ads and Trackers (the app's own)", "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"),
+  ("AdGuard DNS", "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt"),
+  ("OISD Small", "https://small.oisd.nl/"),
+  ("Dangerous Sites (URLhaus)", "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-hosts.txt"),
+  ("Social Media Buttons", "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/social-only/hosts")]
+  ## Lists one may add: each a hosts file, or an ad blocker's of whole sites.
+
 proc updateList() =
-  let u = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
-  tell2("Getting the newest list")
-  listJob = fetch(u, timeoutSec = 60, onDone = proc () =
-    let a = listJob.value
-    if a.status == 200 and a.body.len > 100_000:
-      try:
-        keep(listFile(), a.body)
-        prefs.listAt = nowSec()
-        prefsChanged()
-        tellBlock()
-        tell2("The list is new")
-      except CatchableError as e: tell2(tr("Not kept:") & " " & e.msg)
-    else: tell2("The list did not come"))
+  let us = @[MoreLists[0][1]] & prefs.lists
+  tell2(if us.len > 1: "Getting the newest lists" else: "Getting the newest list")
+  listJob = job(proc (): HttpResponse {.gcsafe.} =
+      # (one after the other, all in one file; the app's own must come, the others may fail)
+      for i, u in us:
+        let a = try: httpRequest("GET", u, timeoutSec = 60) except CatchableError: HttpResponse()
+        if i == 0:
+          result = a
+          if a.status != 200: return
+        elif a.status == 200 and a.body.len < 30_000_000: result.body.add("\n" & hostsOf(a.body).join("\n")),
+    onDone = proc () =
+      let a = listJob.value
+      if a.status == 200 and a.body.len > 100_000:
+        try:
+          keep(listFile(), a.body)
+          prefs.listAt = nowSec()
+          prefsChanged()
+          tellBlock()
+          tell2("The list is new")
+        except CatchableError as e: tell2(tr("Not kept:") & " " & e.msg)
+      else: tell2("The list did not come"))
+
+var
+  sitesOpen = false
+  rulesOpen = false
+  rulesText = ""
+  listsNew = false
+
+proc forgetSince(sec: int) =
+  ## The pages seen in the last while taken out of the history.
+  let t = nowSec() - sec
+  let was = history
+  var left: seq[Visit]
+  for v in history:
+    if v.at < t: left.add v
+  let n = was.len - left.len
+  history = left
+  dirtyHistory = max(1, ui.now)
+  tell2(trn(n, "{n} page forgotten", "{n} pages forgotten"), proc () = (history = was; dirtyHistory = max(1, ui.now)))
 
 var defaultAsked = -100_000
 var defaultIs = false
@@ -570,7 +605,8 @@ proc settingsPanel*(r: Rect) =
     of 0:
       tableGroup "Look":
         told pick("Colors", prefs.theme, ["As the Device", "Light", "Dark"], "sun")
-        told pick("Pages", prefs.pageDark, ["As Qaws", "Light", "Dark"], "file-text")
+        if pick("Pages", prefs.pageDark, ["As Qaws", "Light", "Dark"], "file-text"): (told(true); tellDark())
+        if sw("Dark for Every Site", prefs.darkSites, about = "While Qaws is dark, light sites are made dark too. One site: Made Dark, on its card."): (prefsChanged(); tellDark())
         if pick("Window's Color", prefs.colorFrom, ["Each Space's", "The Page's", "The Wallpaper's", "None"], "palette"):
           prefsChanged()
           if prefs.colorFrom == 2:
@@ -580,6 +616,7 @@ proc settingsPanel*(r: Rect) =
       if not phoneNow: tableGroup("Sidebar", "Its button puts it away and brings it back, and so does Ctrl+S. Hidden, it can be drawn in from the edge too."):
         if pick("When Hidden, Show", prefs.away, ["Small Icons", "Nothing"], "panel-left"): prefsChanged()
         var side0 = ord(prefs.right)
+        if sw("Closer Rows", prefs.compact, about = "More tabs in the same height."): prefsChanged()
         if pick("Side of the Window", side0, (if arabic: ["Right", "Left"] else: ["Left", "Right"]), "columns-2"):
           prefs.right = side0 == 1
           prefsChanged()
@@ -607,6 +644,7 @@ proc settingsPanel*(r: Rect) =
       tableGroup "":
         if pick("Pull Down to Reload", prefs.pull, ["On a Phone", "Always", "Never"], "rotate-cw"): told(true)
         if sw("Show Sites You Visit on the Start Page", prefs.startSites, about = "And the pages you had open. Never in a private space."): prefsChanged()
+        if pick("Qaws Opens On", prefs.startsWith, ["The Last Tab", "A New Tab"], "house"): prefsChanged()
         if sw("Tips", prefs.tips, about = "Short hints, each shown once when it is useful."): prefsChanged()
       tableGroup "Text in Pages":
         inGroup(dp(50)):
@@ -636,32 +674,52 @@ proc settingsPanel*(r: Rect) =
           var names: seq[string]
           for (n, _) in Helpers: names.add n
           if combo(names, prefs.helper, w = min(dp(300), body0.w - dp(40))): prefsChanged()
-      tableGroup("Your Shortcuts in the Command Bar", "\"yt\" and a space, then what you look for. %s in the address is where it goes."):
+      tableGroup("Search Inside a Site", "In the command bar type a site or its short word and press Tab, or its button: then what you type is looked for there. \"yt\" and a space, or !yt anywhere, do the same. Dozens of sites are known already."):
         var gone = -1
         for i, q in prefs.quick:
-          let p = q.split('\t')
-          if p.len == 2 and tableRow(p[0], detail = shown(p[1]), key = "quick" & $i).clicked: gone = i
+          let s = site2Of(q)
+          if s.url.len > 0 and tableRow(s.word, detail = s.name, subtitle = shown(s.url), key = "quick" & $i).clicked: gone = i
         if gone >= 0:
+          let was = prefs.quick[gone]
           prefs.quick.delete(gone)
           prefsChanged()
+          tell2("Taken out", proc () = (prefs.quick.add was; prefsChanged()))
+        told sw("Learn the Sites You Visit", prefs.meets, about = "A site that says how it is searched is added. Never in a private space.")
+        if prefs.sites.len > 0:
+          if go0("Sites Learned", detail = $prefs.sites.len): sitesOpen = true
         inGroup(dp(54)):
           ui.m.gap = dp(8)
           row([dp(110), -1, 0]):
             discard edit(quickWord, hint = tr("Word"), h = dp(42))
             discard edit(quickTo, hint = "https://example.com/?q=%s", h = dp(42))
             if button("Add", enabled = quickWord.strip.len > 0 and quickTo.strip.len > 3, h = dp(42)):
-              prefs.quick.add quickWord.strip.toLowerAscii & "\t" & toUrl(quickTo)
+              let u = toUrl(quickTo)
+              prefs.quick.add toLine(Site2(word: quickWord.strip.toLowerAscii, name: hostOf(u).replace("www.", ""), url: u))
               quickWord = ""
               quickTo = ""
               prefsChanged()
       tableGroup "Default Browser":
         if tableRow(if isDefaultNow(): tr("Qaws opens your links") else: tr("Make Qaws the Default Browser"), accessory = taChevron).clicked: ask("default")
         if pick("Links From Other Apps", prefs.links, ["Quick Window", "New Tab"], "external-link"): prefsChanged()
+        if go0("Rules for Links", detail = (if m.routes.len > 0: $m.routes.len else: "")): act(acRules)
+      tableGroup("Money and Measures", "Type 100 usd, 5 km in miles or 72 f in the command bar. The day's rates come from a free public list."):
+        var names = @[tr("As the Device")]
+        const some = ["omr", "aed", "sar", "qar", "kwd", "bhd", "usd", "eur", "gbp", "inr", "pkr", "bdt", "php", "egp", "jod", "try"]
+        for c in some: names.add c.toUpperAscii
+        let at = addr keptCopy(prefs.coin, some.find(prefs.coin) + 1)
+        inGroup(dp(54)):
+          if combo(names, at[], w = min(dp(300), body0.w - dp(40))):
+            prefs.coin = if at[] == 0: "" else: some[at[] - 1]
+            prefsChanged()
+      tableGroup("Your Other Devices", "The tabs open on each, on all of them, through a folder of yours and locked with your words."):
+        if go0("Tabs on Your Other Devices", detail = (if prefs.syncOn: tr("On") else: tr("Off"))): act(acDevices)
       tableGroup("Backup", "Spaces, tabs, notes, drawings, history and settings in one file. Sign-ins and passwords are not in it."):
         if go0("Back Up Everything..."): backUp()
         if go0("Restore a Backup..."): takeBack()
-      tableGroup("Bring In, Take Out", "A bookmarks file of any browser, or Arc's StorableSidebar.json."):
+      tableGroup("Bring In, Take Out", "A bookmarks file of any browser, Arc's StorableSidebar.json, a space's file, or any text with links in it."):
         if go0("Import Bookmarks or Arc's Sidebar..."): importOpen = true
+        if go0("Open Links From the Clipboard"): act(acPasteLinks)
+        if go0("This Space as a File..."): act(acGiveSpace)
         if go0("Export Pinned Tabs as Bookmarks..."):
           exportPath = "qaws-bookmarks.html"
           exportOpen = true
@@ -704,6 +762,8 @@ proc settingsPanel*(r: Rect) =
           prefs.awake = [0, 3, 6, 10, 20][w]
           prefsChanged()
         if go0("Free Memory Now"): act(acSleepAll)
+        if go0("What Is Awake"): act(acAwake)
+        if pick("Battery Saver", prefs.saver, ["Under 20%", "Always", "Never"], "battery-charging"): prefsChanged()
     of 2:
       tableGroup "What Is Kept Out":
         told pick("Trackers", prefs.tracking, ["Off", "Standard", "Strict"], "shield")
@@ -711,6 +771,9 @@ proc settingsPanel*(r: Rect) =
           prefsChanged()
           tellBlock()
         if go0("Update the Ad List", detail = $listCount & " " & tr("sites")): updateList()
+        if go0("Your Own Lists and Rules...", detail = (if prefs.lists.len > 0 or prefs.ownRules.strip.len > 0: tr("On") else: "")):
+          rulesText = prefs.ownRules
+          rulesOpen = true
         if prefs.spared.len > 0:
           for s in prefs.spared:
             if tableRow(s, detail = tr("let be"), accessory = taNone, key = "spare" & s).clicked:
@@ -719,16 +782,29 @@ proc settingsPanel*(r: Rect) =
       tableGroup "Connections":
         told pick("HTTPS Only", prefs.https, ["Off", "Private", "Always"], "lock")
         told pick("Secure DNS", prefs.doh, ["Off", "On", "Only"], "globe")
+        if prefs.doh > 0:
+          inGroup(if prefs.dohBy == DnsNames.high: dp(100) else: dp(54)):
+            var names: seq[string]
+            for (n, _) in DnsNames: names.add tr(n)
+            if combo(names, prefs.dohBy, w = min(dp(300), body0.w - dp(40))): told(true)
+            if prefs.dohBy == DnsNames.high and edit(prefs.dohOwn, hint = "https://dns.example.com/dns-query", h = dp(42)): told(true)
         told sw("Warn of Dangerous Sites", prefs.safe)
         told sw("Trust Certificates Added to This Device", prefs.roots, about = "Your company's or home server's, added in Android's settings.")
       tableGroup "What Sites Learn":
         told sw("Ask Sites Not to Sell Your Data", prefs.gpc)
         told sw("Take Tracking Codes Off Links", prefs.strip)
+        if sw("Skip AMP Copies", prefs.ampOff, about = "The site's own page, not Google's copy of it."): (prefsChanged(); tellDark())
         if sw("Hide Cookie Notices", prefs.notices, about = "Hidden, not answered: neither yes nor no."):
           prefsChanged()
           tellStyles()
         told pick("Videos That Play Automatically", prefs.autoplay, ["All", "Silent", "None"], "play")
         told sw("Protected Video (DRM)", prefs.drm, about = "Paid films and series need it.")
+      tableGroup "YouTube":
+        if sw("Without Shorts", prefs.ytShorts): (prefsChanged(); tellStyles())
+        if sw("Without Suggested Videos", prefs.ytNext): (prefsChanged(); tellStyles())
+        if sw("Without Comments", prefs.ytTalk): (prefsChanged(); tellStyles())
+      if canUnlock(): tableGroup "Private Spaces":
+        if sw("Open With the Device's Lock", prefs.lockPrivate, about = "Your finger, your face or your code. Locked again when you leave Qaws."): prefsChanged()
       tableGroup "Passwords":
         told sw("Offer to Keep Passwords", prefs.logins)
         if go0("See Passwords"): openLib(ltPasswords)
@@ -745,6 +821,8 @@ proc settingsPanel*(r: Rect) =
           forgetPictures()
         if go0("Site Permissions"): ask("clear", "64")
         if go0("History"): openLib(ltHistory)
+        if go0("History of the Last Hour"): forgetSince(3600)
+        if go0("History of Today"): forgetSince(86_400)
     of 3:
       tableGroup("Today's Tabs", "Tabs that play, or stand in a split, always stay."):
         var a = [0, 12, 24, 168, 720].find(prefs.archive)
@@ -753,23 +831,18 @@ proc settingsPanel*(r: Rect) =
           prefs.archive = [0, 12, 24, 168, 720][a]
           prefsChanged()
       tableGroup "":
+        if pick("Ctrl+Tab Goes Through", prefs.recents, ["Recent Tabs", "The List"], "history"): prefsChanged()
+        if sw("Unread Counts on Favorites", prefs.counts, about = "The number a site puts in its title."): prefsChanged()
+        if sw("Reading Progress Under Tabs", prefs.progress, about = "A thin line: how far a long page is read."): (prefsChanged(); tellDark())
+        if sw("Readable Names for Downloads", prefs.renames, about = "report_v2%20final.pdf becomes report v2 final.pdf."): prefsChanged()
         told sw("Videos Follow You", prefs.follow, about = "Leave a tab whose video plays, and it goes on in a small window.")
       tableGroup "Pinned Tabs":
         if sw("Open Links to Other Sites in a Peek", prefs.peek, about = "The pinned page stays where it is."):
           prefsChanged()
           for id in lives.keys:
             if id > 0 and m.find(id).section != scToday: tell(id, "holdout", if prefs.peek: siteOf(hostOf(rowUrl(id))) else: "")
-      tableGroup("Links Kept in a Space", "Set it on a site's own card: Always Open Here."):
-        if m.routes.len == 0: (discard tableRow(tr("None yet"), enabled = false, key = "noneroutes"))
-        var gone = -1
-        for i, x in m.routes:
-          var name = ""
-          for s in m.spaces:
-            if s.id == x.space: name = s.name
-          if tableRow(x.site, detail = name, key = "route" & $i).clicked: gone = i
-        if gone >= 0:
-          m.routes.delete(gone)
-          changed()
+      tableGroup("Links Kept in a Space", "Also on a site's own card: Always Open Here."):
+        if go0("Rules for Links", detail = (if m.routes.len > 0: $m.routes.len else: tr("None yet")), key = "rules2"): act(acRules)
       tableGroup "Sites With a Style of Their Own":
         if m.styles.len == 0: (discard tableRow(tr("None yet"), enabled = false, key = "nonestyles"))
         for i in 0 ..< m.styles.len:
@@ -805,6 +878,7 @@ proc settingsPanel*(r: Rect) =
         if go0("Source Code"): newTab(Home)
         if go0("Licences"): newTab("about:license")
         if go0("Every Setting of the Engine"): newTab("about:config")
+        if go0("For Developers"): act(acDev)
       tableGroup("If Something Is Wrong", "Says how the app runs and what went wrong. No address, title or word of yours is in it."):
         if go0("Copy the Diagnostics"):
           putClipboardText(diagnostics())
@@ -1069,10 +1143,22 @@ proc spaceCard*() =
   if not s.private:
     if segmented([tr("Light or dark as the app"), tr("Light"), tr("Dark")], s.tone, w = w - dp(48)): changed()
   space(dp(4))
-  let own = addr keptCopy(s.profile, s.profile.len > 0)
-  if toggle("Its own sign-ins and cookies", own[]):
+  # (whose sign-ins: those most spaces share, its own, or another space's)
+  var jars = @[""]
+  var jarNames = @[tr("Sign-ins: shared with the other spaces"), tr("Sign-ins: its own")]
+  jars.add "space" & $s.id
+  if not s.private:
+    for x in m.spaces:
+      if x.id != s.id and x.profile.len > 0 and not x.private and x.profile notin jars:
+        jars.add x.profile
+        jarNames.add tr("Sign-ins: as") & " " & x.name
+    if s.profile notin jars:
+      jars.add s.profile
+      jarNames.add tr("Sign-ins: its own")
+  let jar = addr keptCopy(s.profile, max(0, jars.find(s.profile)))
+  if not s.private and combo(jarNames, jar[], w = w - dp(48)) and jars[jar[]] != s.profile:
     # (its tabs start afresh in the other jar)
-    s.profile = if own[]: "space" & $s.id else: ""
+    s.profile = jars[jar[]]
     for x in s.pinned & s.today:
       closeTab(x.id)
       forgetState(x.id)
@@ -1190,6 +1276,50 @@ proc styleCard*(area: Rect) =
 
 proc ownDialogs*() =
   ## The dialogs that are the kit's own: a site's CSS and script, files in and out.
+  dialog(sitesOpen, "Sites Learned", 500):
+    label("Pressed, a site is taken out.", color = pal.soft)
+    var gone = -1
+    let l = min(prefs.sites.len, 40)
+    beginScroll(min(ui.h div 2, dp(12) + l * dp(48)), "qaws:sitesmet", framed = false)
+    for i in 0 ..< l:
+      let s = site2Of(prefs.sites[i])
+      if tableRow(s.name, detail = s.word, subtitle = shown(s.url), key = "met" & $i).clicked: gone = i
+    endScroll()
+    if gone >= 0:
+      prefs.sites.delete(gone)
+      prefsChanged()
+    row:
+      if button("Forget Them All"):
+        prefs.sites.setLen(0)
+        prefsChanged()
+        sitesOpen = false
+      spring()
+      if button("Done", isDefault = true, accent = true): sitesOpen = false
+  dialog(rulesOpen, "Your Own Lists and Rules", 560):
+    label("More lists of ads and trackers", bold = true)
+    for i in 1 .. MoreLists.high:
+      let v = addr keptCopy(prefs.lists, MoreLists[i][1] in prefs.lists)
+      if toggle(MoreLists[i][0], v[]):
+        if v[]: prefs.lists.add MoreLists[i][1]
+        else:
+          let k = prefs.lists.find(MoreLists[i][1])
+          if k >= 0: prefs.lists.delete(k)
+        prefsChanged()
+        listsNew = true
+    label("Your own rules", bold = true)
+    label("A site a line is kept out: ads.example.com. With @@ before it, it is let be: @@good.example.com", color = pal.soft)
+    discard editArea(rulesText, lines = 6, wrap = false)
+    row:
+      spring()
+      if button("Cancel"): rulesOpen = false
+      if button("Keep", isDefault = true, accent = true):
+        rulesOpen = false
+        if rulesText != prefs.ownRules:
+          prefs.ownRules = rulesText
+          prefsChanged()
+          tellBlock()
+        if listsNew: updateList()
+        listsNew = false
   dialog(ownOpen, "Your Own CSS and Script", 560):
     label("CSS")
     discard editArea(ownCss, lines = 8, wrap = false)
@@ -1209,7 +1339,7 @@ proc ownDialogs*() =
         changed()
         tell(activeId(), "reload", "0")
   dialog(liveAsk, "New Live Folder", 460):
-    label("The address of a site or of its feed. Its newest pages stand in the folder, looked up twice an hour.", color = pal.soft)
+    label("The address of a site, of its feed, or of a project at GitHub or GitLab: its pull requests, or its issues. The newest stand in the folder, looked up twice an hour.", color = pal.soft)
     if liveUrl.len == 0 and activeId() > 0 and rowUrl(activeId()).startsWith("http"): liveUrl = rowUrl(activeId())
     discard edit(liveUrl, hint = "https://", h = dp(42))
     row:
@@ -1250,10 +1380,12 @@ proc ownDialogs*() =
         changed()
         iconOpen = false
   if not iconOpen: iconFor = 0
-  if filePicker(importOpen, importPath, fmOpen, ["*.html", "*.htm", "*.json", "*"], "Import"):
+  if filePicker(importOpen, importPath, fmOpen, ["*.html", "*.htm", "*.json", "*.qaws", "*.txt", "*.md", "*"], "Import"):
     try:
       let text = readFile(importPath)
-      let n = if text.strip.startsWith("{"): m.fromArc(text) else: m.fromBookmarks(text, m.at)
+      if takeSpace(text): return
+      undoPoint("Import")
+      let n = if text.strip.startsWith("{"): m.fromArc(text) elif text.toLowerAscii.contains("<a "): m.fromBookmarks(text, m.at) else: bringLinks(text, tr("Links"))
       changed()
       tell2(if n > 0: trn(n, "{n} tab brought in", "{n} tabs brought in") else: tr("Nothing in that file could be brought in"))
       if n > 0: onTop = pnNone
@@ -1295,6 +1427,7 @@ proc spacesPanel*(r: Rect) =
   pushClip(rect(area.x, top, area.w, h))
   for i in 0 ..< n:
     let x = area.x + i * (cw + gap) - st.aux
+    if behindLock(i): continue
     if x > area.x + area.w or x + cw < area.x: continue
     let c = rect(x, top, cw, h)
     let p = spacePalette(i)

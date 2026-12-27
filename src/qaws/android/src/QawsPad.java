@@ -127,7 +127,14 @@ final class QawsPad extends View {
   // Back -- the app says which it takes in its settings; the rest are the page's)
   static final int CTRL = 1, ALT = 2, SHIFT = 4, META = 8;
 
+  static boolean tabbed;                 // (Ctrl+Tab was pressed: the app is told as Ctrl is let go of)
+
   static boolean appKey(int code, KeyEvent e, boolean down) {
+    if (!down && tabbed && (code == KeyEvent.KEYCODE_CTRL_LEFT || code == KeyEvent.KEYCODE_CTRL_RIGHT)) {
+      tabbed = false;
+      Qaws.post("keyup", Qaws.j("name", "Ctrl"));
+      return false;
+    }
     int m = (e.isCtrlPressed() ? CTRL : 0) | (e.isAltPressed() ? ALT : 0) | (e.isShiftPressed() ? SHIFT : 0) |
             (e.isMetaPressed() ? META : 0);
     org.json.JSONArray ks = Qaws.config.optJSONArray("keys");
@@ -135,7 +142,8 @@ final class QawsPad extends View {
     for (int i = 0; i < ks.length(); i++) {
       org.json.JSONArray k = ks.optJSONArray(i);
       if (k != null && k.optInt(0) == code && k.optInt(1) == m) {
-        if (down && e.getRepeatCount() == 0) Qaws.post("key", Qaws.j("name", k.optString(2)));
+        if (down && code == KeyEvent.KEYCODE_TAB && (m & CTRL) != 0) tabbed = true;
+        if (down && (e.getRepeatCount() == 0 || code == KeyEvent.KEYCODE_TAB)) Qaws.post("key", Qaws.j("name", k.optString(2)));
         return true;
       }
     }

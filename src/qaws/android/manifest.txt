@@ -5,3 +5,7 @@ provider android:name=net.foxoman.qaws.QawsStart android:authorities=net.foxoman
 service android:name=org.mozilla.gecko.crashhelper.CrashHelper android:enabled=false tools:replace=android:enabled
 # (what holds Qaws awake with the app away: a page's sound that plays on (2), a download on its way (1))
 service android:name=net.foxoman.qaws.QawsService android:exported=false android:foregroundServiceType=0x3
+# (the device's own speech recognizer, for a search by voice: not seen by an app that does not say so, Android 11)
+queries
+  intent
+    action android:name=android.speech.RecognitionService

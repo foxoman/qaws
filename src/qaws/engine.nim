@@ -57,6 +57,9 @@ type
     deep: bool               ## (it was scrolled down: its place comes back after its first picture)
     holdTill*: int           ## its picture goes from then on (0: with the page's own)
     goneAt: int              ## (the picture began to go)
+    far*: float              ## how far down it is read (0 .. 1), where it is long enough to be read down
+    long*: bool
+    failed*: bool            ## its page did not come
     title*, url*, icon*: string   ## what it said of itself: for a page loaded before it was asked for
     lookedAt*: int           ## `ui.now` the person went to it (0: it is there)
     woken*: bool             ## ... and it had to be loaded for that
@@ -185,6 +188,23 @@ else:
       if o{"t"}.getStr == "reader":
         later("page", %*{"k": a(0), "t": "reader", "title": fakeTitle(fakes.getOrDefault(a(0)).url), "by": "A Writer", "site": hostOf(fakes.getOrDefault(a(0)).url),
           "html": "<p>" & "A calm page to read, with nothing beside it. ".repeat(12) & "</p><h2>A second part</h2><p>" & "More of the same, in the same quiet way. ".repeat(14) & "</p>", "words": 260, "rtl": false})
+      elif o{"t"}.getStr == "outline":
+        var l = newJArray()
+        for i, (h, t) in [(1, "The Whole of It"), (2, "How It Began"), (3, "The First Year"), (3, "The Second Year, Which Was Longer Than Anyone Had Thought It Would Be"), (2, "What Came of It"), (2, "See Also")]:
+          l.add %*{"t": t, "h": h, "i": i}
+        later("page", %*{"k": a(0), "t": "outline", "l": l})
+        later("page", %*{"k": a(0), "t": "far", "f": 0.4, "long": true, "at": 1})
+      elif o{"t"}.getStr == "film": later("page", %*{"k": a(0), "t": "film", "rate": (if o{"do"}.getStr == "rate": parseFloat(o{"to"}.getStr) else: 1.0), "live": false, "has": true, "words": o{"do"}.getStr == "words"})
+      elif o{"t"}.getStr == "markdown": later("page", %*{"k": a(0), "t": "markdown", "text": "# " & fakeTitle(fakes.getOrDefault(a(0)).url)})
+      elif o{"t"}.getStr == "part": later("page", %*{"k": a(0), "t": "part", "x": 10, "y": 10, "w": 300, "h": 200, "vw": 800, "vh": 600})
+    of "part", "quote":
+      let o = parseJson(if what == "part": a(1) else: a(0))
+      let f = o{"file"}.getStr
+      if fileExists("docs/qaws.png"):
+        copyFile("docs/qaws.png", f)
+        copyFile("docs/qaws.png", f.replace(".png", "-framed.png"))
+        owed.add ("parted", %*{"path": f, "w": 300, "h": 200})
+        wakeIn(30)
     of "langs": later("langs", %*{"to": [["ar", "Arabic"], ["en", "English"], ["fr", "French"], ["hi", "Hindi"]]})
     of "ext.list": later("addons", %*{"list": [
       {"id": "ublock", "name": "uBlock Origin", "version": "1.71.0", "on": true, "about": "An efficient content blocker. Easy on CPU and memory.", "by": "Raymond Hill", "options": "moz-extension://x/", "perms": ["storage", "tabs", "webRequest"], "sites": ["<all_urls>"], "icon": ""},
