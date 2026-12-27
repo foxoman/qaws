@@ -6,7 +6,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
-import std/[algorithm, json, os, strutils, times, sequtils, sets]
+import std/[strbasics, algorithm, json, os, strutils, times, sequtils, sets]
 
 type
   RowId* = int                  ## a row's own number, never used twice
@@ -574,22 +574,65 @@ proc tidy*(m: var Model; space: int): tuple[same: seq[RowId]] =
 
 # ---- kept -----------------------------------------------------------------------------------------
 
-proc `%`(r: Row): JsonNode =
-  result = %*{"id": r.id}
-  if r.folder: result["folder"] = %true
-  if r.open: result["open"] = %true
-  if r.depth > 0: result["depth"] = %r.depth
-  if r.name.len > 0: result["name"] = %r.name
-  if r.title.len > 0: result["title"] = %r.title
-  if r.home.len > 0: result["home"] = %r.home
-  if r.url.len > 0: result["url"] = %r.url
-  if r.icon.len > 0: result["icon"] = %r.icon
-  if r.used > 0: result["used"] = %r.used
-  if r.zoom > 0 and r.zoom != 100: result["zoom"] = %r.zoom
-  if r.desktop: result["desktop"] = %true
-  if r.glyph.len > 0: result["glyph"] = %r.glyph
-  if r.feed.len > 0: result["feed"] = %r.feed
-  if r.fed > 0: result["fed"] = %r.fed
+# (written straight into the text: a tree of nodes first cost eight times as much, twice a second while tabs
+# load, and all of it was thrown away)
+
+func put(o: var string; s: string) =
+  ## `s` in quotes; the stretches with nothing to escape -- nearly all of it -- are copied whole.
+  o.add '"'
+  var a = 0
+  for i in 0 ..< s.len:
+    let c = s[i]
+    if c >= ' ' and c != '"' and c != '\\': continue
+    if i > a: o.add s.toOpenArray(a, i - 1)
+    a = i + 1
+    case c
+    of '"': o.add "\\\""
+    of '\\': o.add "\\\\"
+    of '\n': o.add "\\n"
+    of '\t': o.add "\\t"
+    of '\r': o.add "\\r"
+    else:
+      o.add "\\u00"
+      o.add "0123456789abcdef"[ord(c) shr 4]
+      o.add "0123456789abcdef"[ord(c) and 15]
+  if a < s.len: o.add s.toOpenArray(a, s.len - 1)
+  o.add '"'
+func put(o: var string; v: bool) = o.add (if v: "true" else: "false")
+func put(o: var string; v: SomeInteger) = o.addInt v
+func put(o: var string; v: float) = o.addFloat v
+func put[T](o: var string; l: seq[T]) =
+  o.add '['
+  for i, x in l:
+    if i > 0: o.add ','
+    o.put x
+  o.add ']'
+
+template key(o: var string; name: static string) =
+  when name.len > 0: o.add (if o[^1] == '{': "\"" & name & "\":" else: ",\"" & name & "\":")
+template key[T](o: var string; name: static string; v: T) =
+  o.key name
+  o.put v
+
+func put(o: var string; r: Row) =
+  ## (what is as it is by itself is left out)
+  o.add '{'
+  o.key "id", r.id
+  if r.folder: o.key "folder", true
+  if r.open: o.key "open", true
+  if r.depth > 0: o.key "depth", r.depth
+  if r.name.len > 0: o.key "name", r.name
+  if r.title.len > 0: o.key "title", r.title
+  if r.home.len > 0: o.key "home", r.home
+  if r.url.len > 0: o.key "url", r.url
+  if r.icon.len > 0: o.key "icon", r.icon
+  if r.used > 0: o.key "used", r.used
+  if r.zoom > 0 and r.zoom != 100: o.key "zoom", r.zoom
+  if r.desktop: o.key "desktop", true
+  if r.glyph.len > 0: o.key "glyph", r.glyph
+  if r.feed.len > 0: o.key "feed", r.feed
+  if r.fed > 0: o.key "fed", r.fed
+  o.add '}'
 
 proc rowOf(j: JsonNode): Row =
   Row(id: j{"id"}.getInt, folder: j{"folder"}.getBool, open: j{"open"}.getBool, depth: clamp(j{"depth"}.getInt, 0, 5),
@@ -597,61 +640,126 @@ proc rowOf(j: JsonNode): Row =
       icon: j{"icon"}.getStr, used: j{"used"}.getBiggestInt, zoom: j{"zoom"}.getInt, desktop: j{"desktop"}.getBool,
       glyph: j{"glyph"}.getStr, feed: j{"feed"}.getStr, fed: j{"fed"}.getBiggestInt)
 
-proc rows(l: openArray[Row]): JsonNode =
-  result = newJArray()
-  for r in l: result.add %r
-
 proc rowsOf(j: JsonNode): seq[Row] =
   if j != nil and j.kind == JArray:
     for x in j: result.add rowOf(x)
 
+var lastLong = 4096              # (how long the text was: the next one is given that room at once)
+
 proc toText*(m: Model): string =
   ## The whole model as JSON -- what a private space holds left out.
-  var j = %*{"format": 1, "at": 0, "next": m.nextId}
+  result = newStringOfCap(lastLong + lastLong div 8)
+  template o: untyped = result
+  template list(name: static string; body: untyped) =
+    o.key name
+    o.add '['
+    body
+    o.add ']'
+  template each(body: untyped) =
+    if o[^1] != '[': o.add ','
+    o.add '{'
+    body
+    o.add '}'
   var private: HashSet[RowId]
-  var spaces = newJArray()
-  for i in 0 ..< m.spaces.len:
-    let s = m.spaces[i]
-    if s.private:
-      for r in s.pinned & s.today: private.incl r.id
-      continue
-    if i == m.at: j["at"] = %spaces.len
-    spaces.add %*{"id": s.id, "name": s.name, "icon": s.icon, "hue": s.hue, "much": s.depthOfColor,
-                  "more": s.more, "source": s.source, "tone": s.tone,
-                  "profile": s.profile, "active": s.active, "folded": s.folded, "pinned": rows(s.pinned), "today": rows(s.today)}
-  j["spaces"] = spaces
-  var l = newJArray()
-  for f in m.favs: l.add %*{"row": %f.row, "profile": f.profile}
-  j["favorites"] = l
-  l = newJArray()
-  for s in m.splits:
-    var mine = true
-    for p in s.panes:
-      if p in private: mine = false
-    if mine: l.add %*{"id": s.id, "panes": s.panes, "parts": s.parts, "down": s.down}
-  j["splits"] = l
-  l = newJArray()
-  for a in m.archive: l.add %*{"row": %a.row, "space": a.space, "at": a.at, "auto": a.auto}
-  j["archive"] = l
-  l = newJArray()
-  for r in m.routes: l.add %*{"site": r.site, "space": r.space}
-  j["routes"] = l
-  l = newJArray()
-  for s in m.styles:
-    l.add %*{"site": s.site, "on": s.on, "dark": s.dark, "hue": s.hue, "gray": s.gray, "font": s.font, "size": s.size,
-             "hidden": s.hidden, "css": s.css, "js": s.js, "flat": s.flat}
-  j["styles"] = l
-  l = newJArray()
-  for n in m.notes: l.add %*{"id": n.id, "title": n.title, "text": n.text, "html": n.html, "url": n.url, "site": n.site, "pics": n.pics, "pinned": n.pinned, "at": n.at}
-  j["notes"] = l
-  l = newJArray()
-  for e in m.easels: l.add %*{"id": e.id, "title": e.title, "at": e.at}
-  j["easels"] = l
-  l = newJArray()
-  for r in m.later:
-    l.add %*{"id": r.id, "url": r.url, "title": r.title, "site": r.site, "words": r.words, "at": r.at, "seen": r.seen, "rtl": r.rtl}
-  j["later"] = l
-  $j
+  var at, n = 0
+  o.add '{'
+  o.key "format", 1
+  o.key "next", m.nextId
+  list "spaces":
+    for i, s in m.spaces:
+      if s.private:
+        for r in s.pinned: private.incl r.id
+        for r in s.today: private.incl r.id
+        continue
+      if i == m.at: at = n
+      inc n
+      each:
+        o.key "id", s.id
+        o.key "name", s.name
+        o.key "icon", s.icon
+        o.key "hue", s.hue
+        o.key "much", s.depthOfColor
+        o.key "more", s.more
+        o.key "source", s.source
+        o.key "tone", s.tone
+        o.key "profile", s.profile
+        o.key "active", s.active
+        o.key "folded", s.folded
+        o.key "pinned", s.pinned
+        o.key "today", s.today
+  o.key "at", at
+  list "favorites":
+    for f in m.favs:
+      each:
+        o.key "row", f.row
+        o.key "profile", f.profile
+  list "splits":
+    for s in m.splits:
+      block one:
+        for p in s.panes:
+          if p in private: break one
+        each:
+          o.key "id", s.id
+          o.key "panes", s.panes
+          o.key "parts", s.parts
+          o.key "down", s.down
+  list "archive":
+    for a in m.archive:
+      each:
+        o.key "row", a.row
+        o.key "space", a.space
+        o.key "at", a.at
+        o.key "auto", a.auto
+  list "routes":
+    for r in m.routes:
+      each:
+        o.key "site", r.site
+        o.key "space", r.space
+  list "styles":
+    for s in m.styles:
+      each:
+        o.key "site", s.site
+        o.key "on", s.on
+        o.key "dark", s.dark
+        o.key "hue", s.hue
+        o.key "gray", s.gray
+        o.key "font", s.font
+        o.key "size", s.size
+        o.key "hidden", s.hidden
+        o.key "css", s.css
+        o.key "js", s.js
+        o.key "flat", s.flat
+  list "notes":
+    for n in m.notes:
+      each:
+        o.key "id", n.id
+        o.key "title", n.title
+        o.key "text", n.text
+        o.key "html", n.html
+        o.key "url", n.url
+        o.key "site", n.site
+        o.key "pics", n.pics
+        o.key "pinned", n.pinned
+        o.key "at", n.at
+  list "easels":
+    for e in m.easels:
+      each:
+        o.key "id", e.id
+        o.key "title", e.title
+        o.key "at", e.at
+  list "later":
+    for r in m.later:
+      each:
+        o.key "id", r.id
+        o.key "url", r.url
+        o.key "title", r.title
+        o.key "site", r.site
+        o.key "words", r.words
+        o.key "at", r.at
+        o.key "seen", r.seen
+        o.key "rtl", r.rtl
+  o.add '}'
+  lastLong = result.len
 
 proc fromText*(text: string): Model =
   ## The model kept; a part that cannot be right is left out, never the rest with it.

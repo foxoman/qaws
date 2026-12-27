@@ -1,4 +1,4 @@
-version       = "1.2.0"
+version       = "1.3.0"
 author        = "Sultan Al Isaiee (@foxoman)"
 description   = "Qaws: a browser for Android tablets, phones and folding phones in the manner of Arc, on Firefox's engine"
 license       = "MIT"
@@ -14,3 +14,8 @@ task apk, "the APK":
 task test, "the tests with no window":
   exec "nim r --hints:off tests/test_model.nim"
   exec "nim r --hints:off tests/test_omni.nim"
+  exec "nim r --hints:off tests/test_versions.nim"
+  exec "nim r --hints:off tests/test_setlist.nim"
+  exec "nim r --hints:off --warnings:off -d:retroFonts=none tests/test_backup.nim"
+task speed, "how long the parts between two frames take":
+  exec "nim r --hints:off -d:release -d:useMalloc tests/speed.nim"

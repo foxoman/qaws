@@ -1,0 +1,177 @@
+# Builds Qaws, and releases it.
+#
+#   every push, every pull request    the tests, and the APK among the run's files
+#   a version's tag (v1.3.0)          ... and a release at GitHub with it: Qaws on the devices finds it there
+#                                     within a day, fetches it and offers to install it
+#
+# `git push origin main --tags` is all of it: the version in src/qaws/state.nim, tagged on the commit that has it.
+# By hand: Actions > Build > Run workflow.
+#
+# An update installs only over an app signed with the same key. It is in two of the repository's secrets
+# (Settings > Secrets and variables > Actions), as docs/BUILDING.md says: ANDROID_KEY_PEM and ANDROID_CERT_DER.
+# No release is made without them, nor with another key than the one the releases have (SIGNER).
+#
+# Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# (a commit and its tag pushed together start two runs: the second waits, and finds the release made)
+concurrency:
+  group: build-${{ github.sha }}
+
+env:
+  KIT: v0.99.51                       # the kit it is built with
+  SIGNER: 730772104c304486c83d253ae72935d20200695a0414ef1109bd6777199fced5      # its certificate's SHA-256
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.look.outputs.version }}
+      release: ${{ steps.look.outputs.release }}
+      build: ${{ steps.look.outputs.build }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^  Version\* = "\(.*\)"/\1/p' src/qaws/state.nim)
+          release=false
+          build=true
+          if [ "$GITHUB_EVENT_NAME" != pull_request ] && git tag --points-at HEAD | grep -qx "v$version"; then
+            release=true
+            if gh release view "v$version" >/dev/null 2>&1; then
+              echo "v$version is released already"
+              release=false
+              build=false
+            fi
+          fi
+          if [ "${GITHUB_REF_TYPE}" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::notice::the tag $GITHUB_REF_NAME is not this version ($version): nothing is released"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: qaws
+      - uses: actions/checkout@v5
+        with:
+          repository: foxoman/retroui
+          ref: ${{ env.KIT }}
+          path: retroui
+      - uses: ./retroui/.github/actions/nim
+      - name: The rules, with no window
+        working-directory: qaws
+        run: |
+          nimble test -y
+          for f in src/qaws/android/assets/qaws/*.js; do node --check "$f"; done
+          python3 tools/release.py --check
+
+  apk:
+    needs: [plan, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write                 # (the release)
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: qaws
+      - uses: actions/checkout@v5
+        with:
+          repository: foxoman/retroui
+          ref: ${{ env.KIT }}
+          path: retroui
+      - uses: ./retroui/.github/actions/nim
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/retroui/maven
+          key: maven-${{ hashFiles('qaws/src/qaws/android/GECKOVIEW') }}
+
+      - name: The signing key
+        env:
+          KEY_PEM: ${{ secrets.ANDROID_KEY_PEM }}
+          CERT_DER: ${{ secrets.ANDROID_CERT_DER }}
+          RELEASE: ${{ needs.plan.outputs.release }}
+        run: |
+          if [ -z "$KEY_PEM" ] || [ -z "$CERT_DER" ]; then
+            if [ "$RELEASE" = true ]; then
+              echo "::error::A release needs the secrets ANDROID_KEY_PEM and ANDROID_CERT_DER (docs/BUILDING.md)"
+              exit 1
+            fi
+            echo "no key in the secrets: this APK has one of its own, and does not install over a released one"
+            exit 0
+          fi
+          umask 077
+          mkdir -p "$RUNNER_TEMP/key"
+          printf %s "$KEY_PEM" | base64 -d > "$RUNNER_TEMP/key/key.pem"
+          printf %s "$CERT_DER" | base64 -d > "$RUNNER_TEMP/key/cert.der"
+          is=$(sha256sum "$RUNNER_TEMP/key/cert.der" | cut -d' ' -f1)
+          if [ "$is" != "$SIGNER" ]; then
+            echo "::error::The key in the secrets is not the one Qaws is signed with ($is)"
+            exit 1
+          fi
+          echo "KEY=$RUNNER_TEMP/key/key.pem" >> "$GITHUB_ENV"
+          echo "CERT=$RUNNER_TEMP/key/cert.der" >> "$GITHUB_ENV"
+
+      - name: The kit's packager
+        working-directory: retroui
+        run: nim c -d:release --hints:off -o:build/retroapk src/retroapk.nim
+
+      - name: The APK
+        working-directory: qaws
+        run: |
+          pip install --quiet deflate || true          # (a little smaller with it, no need of it)
+          RETROAPK=$PWD/../retroui/build/retroapk sh tools/build-apk.sh
+
+      - name: The bundle for Google Play
+        if: needs.plan.outputs.release == 'true'
+        working-directory: qaws
+        run: STORE=1 RETROAPK=$PWD/../retroui/build/retroapk sh tools/build-apk.sh
+
+      - name: What a release holds
+        working-directory: qaws
+        run: |
+          python3 tools/release.py dist
+          rm -rf "$RUNNER_TEMP/key"
+          cat dist/notes.md
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: qaws-${{ needs.plan.outputs.version }}
+          path: qaws/dist/
+
+      - name: The release
+        if: needs.plan.outputs.release == 'true'
+        working-directory: qaws
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.plan.outputs.version }}
+        run: |
+          # (put together out of sight, then shown whole: no device finds half of it)
+          gh release create "$TAG" --draft --verify-tag --title "Qaws ${TAG#v}" --notes-file dist/notes.md $(ls dist/* | grep -v 'notes.md$')
+          gh release edit "$TAG" --draft=false --latest

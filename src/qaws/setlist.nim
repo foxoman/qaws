@@ -1,0 +1,57 @@
+## Every setting by its name, with the words one may look for it by: what the settings' own search and the
+## command bar find, and where each is. (tests/test_setlist.nim: each is on its page still.)
+##
+## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
+
+import retroui
+import model, omni, state
+
+type Setting* = tuple[tab: int; title, also: string]
+
+const SetTabs* = ["General", "Speed", "Privacy", "Tabs", "Spaces", "About"]
+
+const AllSettings*: seq[Setting] = @[
+  (0, "Colors", "theme dark light night mode"), (0, "Pages", "dark websites night"), (0, "Window's Color", "wallpaper palette accent"),
+  (0, "Language", "arabic english"), (0, "When Hidden, Show", "sidebar hide icons compact"), (0, "Side of the Window", "sidebar left right"),
+  (0, "Pull Down to Reload", "pull refresh reload"),
+  (0, "Show Sites You Visit on the Start Page", "new tab home favorites"), (0, "Tips", "help hints"),
+  (0, "Sites as on a Computer", "desktop mobile user agent"), (0, "Bar Over the Page", "address toolbar"),
+  (0, "Hide the Bar as You Scroll", "phone toolbar hide"), (0, "Turn the Screen for a Video", "rotate landscape full screen"),
+  (0, "Suggestions as You Type", "search engine google duckduckgo"), (0, "Make Qaws the Default Browser", "links open"),
+  (0, "Links From Other Apps", "quick window"), (0, "Back Up Everything...", "backup export save transfer move device"),
+  (0, "Restore a Backup...", "import bring back"), (0, "Import Bookmarks or Arc's Sidebar...", "chrome firefox html"),
+  (0, "Export Pinned Tabs as Bookmarks...", "html"),
+  (1, "Speed Test", "benchmark fast slow memory frames"), (1, "Draw With", "vulkan opengl graphics gpu"), (1, "Fastest Screen Rate", "120 hz smooth battery"),
+  (1, "Instant Taps", "double tap zoom delay"), (1, "Screen Readers", "talkback accessibility"), (1, "Direct Touch", "scroll finger"),
+  (1, "Smooth Scrolling and Motion", "animation"), (1, "Look Up Links Ahead", "preload preconnect"), (1, "Preload Sites You Visit Often", "preload prerender"),
+  (1, "Keep Ads and Trackers Out", "adblock block"), (1, "Load Pictures", "images data"), (1, "Load Sites' Own Fonts", "web fonts"),
+  (1, "Run JavaScript", "js scripts"), (1, "The Engine", "memory balanced fastest"), (1, "Show a Tab's Last Picture While It Loads", "snapshot picture thumbnail"),
+  (1, "Put Unused Tabs to Sleep After", "suspend memory"), (1, "Most Tabs Awake at Once", "tabs memory"), (1, "Free Memory Now", "sleep ram"),
+  (2, "Trackers", "tracking protection strict"), (2, "Ads", "adblock blocker"), (2, "Update the Ad List", "blocklist hosts"),
+  (2, "HTTPS Only", "secure connections http"), (2, "Secure DNS", "doh dns over https"), (2, "Warn of Dangerous Sites", "safe browsing phishing"),
+  (2, "Trust Certificates Added to This Device", "certificate ca root company homelab"),
+  (2, "Ask Sites Not to Sell Your Data", "gpc do not track"), (2, "Take Tracking Codes Off Links", "utm parameters"),
+  (2, "Hide Cookie Notices", "banner consent gdpr"), (2, "Videos That Play Automatically", "autoplay sound"), (2, "Protected Video (DRM)", "netflix widevine"),
+  (2, "Offer to Keep Passwords", "login save"), (2, "See Passwords", "login"), (2, "Cookies and Sign-ins", "clear delete log out"),
+  (2, "Pictures and Pages Kept for Speed", "cache clear"), (2, "Site Permissions", "permissions camera location"), (2, "History", "clear delete"),
+  (3, "Archived After", "close old tabs"), (3, "Videos Follow You", "picture in picture small window"),
+  (3, "Open Links to Other Sites in a Peek", "pinned"), (4, "Names Under the Spaces", "sidebar labels"), (4, "New Space", "add"),
+  (5, "Look for New Versions", "update upgrade"), (5, "Copy the Diagnostics", "bug report problem"), (5, "Tips and Gestures", "help"),
+  (5, "Every Setting of the Engine", "about:config"), (5, "Privacy Policy", "data")]
+
+var
+  setTab* = 0
+  setTo* = ""                       ## the setting to bring into sight and mark
+  setToAt* = 0
+
+proc openSetting*(i: int) =
+  ## The settings' page with setting `i` on it, brought into sight and marked for a moment.
+  let s = AllSettings[i]
+  onTop = pnSettings
+  setTab = s.tab
+  setTo = s.title
+  setToAt = ui.now
+
+proc settingFits*(q: Sought; s: Setting): float =
+  ## How well setting `s` answers `q`, in the interface's language or in English.
+  max(fits(q, tr(s.title)), max(fits(q, s.title), fits(q, s.also) * 0.75))

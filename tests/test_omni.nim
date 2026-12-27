@@ -34,3 +34,41 @@ doAssert historyOf(historyText(h)) == h
 doAssert hostsOf("# x\n0.0.0.0 ads.test # c\n||trk.test^\n||x.test^$third-party\n||y.test/path\n@@||ok.test^\nplain.test\n||z.test^$script") ==
   @["ads.test", "trk.test", "x.test", "plain.test"]
 echo "test_omni: ok"
+
+# ---- the history, and what was seen after it was written ----
+block:
+  var h: seq[Visit]
+  h.visit("https://a.test/", "A\tpage\nof two lines", 100)
+  h.visit("https://b.test/x", "", 200)
+  h.visit("https://a.test/", "A", 400)
+  doAssert h.len == 2 and h[0].url == "https://a.test/" and h[0].count == 2 and h[0].title == "A"
+  let t = historyText(h)
+  doAssert historyOf(t) == h
+  doAssert historyOf(t.replace("\n", "\r\n")) == h
+  # (what is not a line of it is passed over)
+  doAssert historyOf("\nrubbish\n1\t2\n-5\t1\thttps://n.test/\tn\n1\t1\t\tno address\n" & t) == h
+  # (lines added since: the last word for a page is the true one, the newest first)
+  var late = ""
+  h.visit("https://c.test/", "C", 500)
+  h[0].line(late)
+  h.visit("https://b.test/x", "B at last", 600)
+  h[0].line(late)
+  h.visit("https://c.test/", "C again", 700)
+  h[0].line(late)
+  doAssert historyOf(t, late) == h
+  doAssert historyOf("", late).len == 2
+  doAssert historyOf(t, late, most = 2) == h[0 .. 1]
+# ---- looking for words, thousands of times ----
+block:
+  doAssert fits("so", "Sohar") > fits("so", "Also")
+  doAssert fits("rates sohar", "Sohar rates") > 0
+  doAssert fits("sohar x", "Sohar rates") == 0
+  doAssert fits("شمس", "نور الشمس") > 0
+  doAssert fits("", "a") == 0.01 and fits("a", "") == 0
+  for u in ["https://www.a.test/", "http://a.test/b/", "https://a.test", "a.test/", "https://www.", "https://", "", "/", "https://www.a.test/x"]:
+    doAssert fitsUrl(sought("a"), u) == fits("a", shown(u)), u
+  doAssert shown("https://www.a.test/") == "a.test" and shown("https://a.test/b/") == "a.test/b/" and shown("") == ""
+  # (passed over by its letters only when it cannot fit)
+  for (q, s) in [("so", "Sohar"), ("ÉT", "été ÉT"), ("شمس", "نور الشمس"), ("4.5", "v4.5")]:
+    if fits(q, s) > 0: doAssert (sought(q).marks and not marksOf(s)) == 0
+echo "history and search: ok"

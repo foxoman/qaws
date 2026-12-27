@@ -10,7 +10,7 @@ type
     name*, key*: string      ## `key` and a space first: this engine, this once
     url*, hints*: string     ## "%s" where the words go; `hints`: its suggestions (OpenSearch's JSON)
   FoundKind* = enum
-    fkGo, fkSearch, fkTab, fkFav, fkPinned, fkHistory, fkHint, fkAction, fkSpace, fkArchive, fkCalc, fkNote
+    fkGo, fkSearch, fkTab, fkFav, fkPinned, fkHistory, fkHint, fkAction, fkSpace, fkArchive, fkCalc, fkNote, fkSetting
   Found* = object
     kind*: FoundKind
     title*, detail*, icon*: string
@@ -20,6 +20,7 @@ type
     url*, title*: string
     at*: int64
     count*: int
+    marks*: uint64                  ## (the letters in both: most pages are passed over by a look at this)
 
 const Engines* = [
   Engine(name: "Google", key: "g", url: "https://www.google.com/search?q=%s",
@@ -60,14 +61,6 @@ proc siteOf*(host: string): string =
   if p.len <= 2 or host.allCharsInSet({'0'..'9', '.'}) or ':' in host: return host
   let last = p[^2] & "." & p[^1]
   if last in TwoPart: p[^3] & "." & last else: last
-
-proc shown*(url: string): string =
-  ## An address as the bar shows it: no "https://", no "www.", no "/" alone at its end.
-  result = url
-  for s in ["https://", "http://"]:
-    if result.startsWith(s): result = result[s.len .. ^1]
-  if result.startsWith("www."): result = result[4 .. ^1]
-  if result.endsWith("/") and result.count('/') == 1: result.setLen(result.len - 1)
 
 proc looksLikeUrl*(s: string): bool =
   ## What is typed is an address, not words to search for.
@@ -132,26 +125,74 @@ proc go*(s: string; engine: int; custom = ""): string =
 
 # ---- how well a thing answers ---------------------------------------------------------------------
 
-proc fits*(q, s: string): float =
-  ## How well `q` is found in `s` (0: not): a word's start before its middle, all its words before
-  ## some, a short text before a long one. Letters are compared without their case.
-  if q.len == 0: return 0.01
-  if s.len == 0: return 0
-  let low = s.toLowerAscii
-  var sum = 0.0
-  var n = 0
+type Sought* = object
+  ## What is typed, made ready once to be looked for in thousands of texts.
+  words: seq[string]                ## (in small letters)
+  marks*: uint64                    ## (which letters there are in it at all)
+
+func lower(c: char): char {.inline.} = (if c in 'A'..'Z': char(ord(c) + 32) else: c)
+
+func mark(c: char): uint64 {.inline.} =
+  ## Letters and digits have a bit each, the rest of the bytes share what is left.
+  let c = lower(c)
+  1'u64 shl (if c in 'a'..'z': ord(c) - ord('a') elif c in '0'..'9': 26 + ord(c) - ord('0') else: 36 + ord(c) mod 28)
+
+func marksOf*(s: openArray[char]): uint64 =
+  for c in s: result = result or mark(c)
+
+func sought*(q: string): Sought =
   for w in q.toLowerAscii.splitWhitespace:
-    inc n
-    let i = low.find(w)
-    if i < 0: return 0
-    var best = 1.0
-    var at = i
-    while at >= 0:
-      if at == 0: best = max(best, 4.0)
-      elif low[at - 1] in {' ', '.', '/', '-', '_', ':', '(', '@'}: best = max(best, 3.0)
-      at = low.find(w, at + 1)
+    result.marks = result.marks or marksOf(w)
+    result.words.add w
+
+func any*(q: Sought): bool = q.words.len > 0
+
+func fits*(q: Sought; s: openArray[char]): float =
+  ## How well `q` is found in `s` (0: not): a word's start before its middle, all its words before
+  ## some, a short text before a long one. Letters are compared without their case, and nothing is
+  ## made on the way: thousands of these are asked for at each letter typed.
+  if q.words.len == 0: return 0.01
+  if s.len == 0: return 0
+  var sum = 0.0
+  for w in q.words:
+    var best = 0.0
+    let first = w[0]
+    let last = s.len - w.len
+    for at in 0 .. last:
+      if lower(s[at]) != first: continue
+      var k = 1
+      while k < w.len and lower(s[at + k]) == w[k]: inc k
+      if k < w.len: continue
+      if at == 0: best = 4.0
+      elif s[at - 1] in {' ', '.', '/', '-', '_', ':', '(', '@'}: best = 3.0
+      else: best = max(best, 1.0)
+      if best > 1: break                # (nothing further on is better)
+    if best == 0: return 0
     sum += best + float(w.len) / float(s.len + 4) * 2
-  if n == 0: 0.01 else: sum / float(n)
+  sum / float(q.words.len)
+
+func fits*(q, s: string): float = (if q.len == 0: 0.01 else: fits(sought(q), s))
+
+func bare*(url: string): Slice[int] =
+  ## Which part of an address `shown` shows.
+  var (a, b) = (0, url.len - 1)
+  if url.startsWith("https://"): a = 8
+  elif url.startsWith("http://"): a = 7
+  if url.continuesWith("www.", a): a += 4
+  if b >= a and url[b] == '/':
+    var n = 0
+    for i in a .. b:
+      if url[i] == '/': inc n
+    if n == 1: dec b
+  a .. b
+
+func shown*(url: string): string = url[bare(url)]
+  ## An address as the bar shows it: no "https://", no "www.", no "/" alone at its end.
+
+func fitsUrl*(q: Sought; url: string): float =
+  ## `fits` for an address as it is shown.
+  let p = bare(url)
+  fits(q, url.toOpenArray(p.a, p.b))
 
 proc recent*(at, now: int64; count: int): float =
   ## How likely a page is wanted again: seen often, seen lately.
@@ -301,26 +342,87 @@ proc visit*(h: var seq[Visit]; url, title: string; at: int64; most = 8000) =
       var v = h[i]
       if at - v.at > 20: inc v.count
       v.at = at
-      if title.len > 0: v.title = title
+      if title.len > 0:
+        v.title = title
+        v.marks = marksOf(v.url) or marksOf(title)
       if i > 0:
         h.delete(i)
         h.insert(v, 0)
       else: h[0] = v
       return
-  h.insert(Visit(url: url, title: title, at: at, count: 1), 0)
+  h.insert(Visit(url: url, title: title, at: at, count: 1, marks: marksOf(url) or marksOf(title)), 0)
   if h.len > most: h.setLen(most)
 
-proc clean(s: string): string = s.multiReplace(("\t", " "), ("\n", " "), ("\r", " "))
+func put(o: var string; s: string) =
+  ## (a line's field: what ends one is a space in it)
+  for c in s: o.add (if c in {'\t', '\n', '\r'}: ' ' else: c)
 
-proc historyText*(h: openArray[Visit]): string =
-  for v in h: result.add $v.at & "\t" & $v.count & "\t" & clean(v.url) & "\t" & clean(v.title) & "\n"
+func line*(v: Visit; o: var string) =
+  o.addInt v.at
+  o.add '\t'
+  o.addInt v.count
+  o.add '\t'
+  o.put v.url
+  o.add '\t'
+  o.put v.title
+  o.add '\n'
 
-proc historyOf*(text: string): seq[Visit] =
-  for l in text.splitLines:
-    let p = l.split('\t')
-    if p.len >= 4:
-      try: result.add Visit(at: parseBiggestInt(p[0]), count: parseInt(p[1]), url: p[2], title: p[3])
-      except ValueError: discard
+func historyText*(h: openArray[Visit]): string =
+  var n = 0
+  for v in h: n += v.url.len + v.title.len + 20
+  result = newStringOfCap(n)
+  for v in h: v.line(result)
+
+func visitOf(l: openArray[char]; v: var Visit): bool =
+  ## One line of the kept history.
+  var ends: array[3, int]
+  var n = 0
+  for i, c in l:
+    if c == '\t':
+      ends[n] = i
+      inc n
+      if n == 3: break
+  if n < 3: return false
+  func number(s: openArray[char]): int64 =
+    for c in s:
+      if c notin '0'..'9': return -1
+      if result > 1_000_000_000_000'i64: return -1
+      result = result * 10 + ord(c) - ord('0')
+  template part(a, b: int): untyped = l.toOpenArray(a, b - 1)
+  v.at = number(part(0, ends[0]))
+  v.count = int(number(part(ends[0] + 1, ends[1])))
+  if v.at < 0 or v.count < 0 or ends[1] + 1 >= ends[2]: return false
+  v.url = substr(part(ends[1] + 1, ends[2]))
+  let e = l.len - (if l.len > 0 and l[^1] == '\r': 1 else: 0)
+  v.title = if ends[2] + 1 < e: substr(part(ends[2] + 1, e)) else: ""
+  v.marks = marksOf(v.url) or marksOf(v.title)
+  true
+
+func historyOf*(text: string; more = ""; most = 8000): seq[Visit] =
+  ## The history kept: `text` newest first; `more`, visits written after it, one a line as they were made --
+  ## the oldest first, a page's last line the true one.
+  result = newSeqOfCap[Visit](min(most, text.len div 80 + 16))
+  var had: Table[string, int]
+  template each(text: string; body: untyped) =
+    var a = 0
+    while a < text.len:
+      var b = text.find('\n', a)
+      if b < 0: b = text.len
+      if b > a:
+        template it: untyped = text.toOpenArray(a, b - 1)
+        body
+      a = b + 1
+  if more.len > 0:
+    var late: seq[Visit]
+    each more:
+      var v: Visit
+      if visitOf(it, v): late.add v
+    for i in countdown(late.high, 0):
+      if result.len < most and not had.hasKeyOrPut(late[i].url, 1): result.add late[i]
+  each text:
+    if result.len >= most: break
+    var v: Visit
+    if visitOf(it, v) and (had.len == 0 or v.url notin had): result.add v
 
 proc hostsOf*(text: string): seq[string] =
   ## The sites of a block list: a hosts file's ("0.0.0.0 ads.test"), an ad blocker's ("||ads.test^"),

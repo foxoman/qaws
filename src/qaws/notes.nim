@@ -291,12 +291,12 @@ proc list(r: Rect) =
   row([-1, 0]):
     discard searchBox(find, placeholder = tr("Find in Notes"))
     if button("New Note", accent = true, h = EditH): startNote()
-  let q = find.strip
+  let q = sought(find)
   let here = rowUrl(activeId())
   let host = hostOf(here)
   var l: array[3, seq[int]]
   for i, n in m.notes:
-    if q.len > 0 and fits(q, n.title) == 0 and fits(q, n.text) == 0 and fits(q, n.site) == 0: continue
+    if q.any and fits(q, n.title) == 0 and fits(q, n.text) == 0 and fits(q, n.site) == 0: continue
     if host.len > 0 and hostOf(n.url) == host: l[0].add i
     elif n.pinned: l[1].add i
     else: l[2].add i
@@ -392,7 +392,10 @@ proc tools(r: Rect; i: int) =
       doc.paras[y].level = if k == pkHeading: 0 else: 1
   tool("nbold", "bold", "Bold", s.bold): richBold(doc)
   tool("nlist", "list", "List", k == pkBullet): richList(doc, pkBullet)
-  tool("nquote", "text-quote", "Quote", k == pkQuote): richList(doc, pkQuote)
+  tool("npaste", "clipboard", "Paste", false):
+    # (what was copied in a page or another app: one press, no menu to call up first)
+    let t = getClipboardText().replace("\r", "")
+    if t.len > 0: richInsert(doc, t) else: tell2("Nothing is copied yet")
   tool("nlink", (if s.link.len > 0: "external-link" else: "link"), (if s.link.len > 0: "Open This Link" else: "Link"), s.link.len > 0):
     if s.link.len > 0: newTab(toUrl(s.link)) else: richAskLink(doc)
   if iconButton("nundo", "undo-2", "Undo", at0(), ink = pal.soft, enabled = richCanUndo(doc)).clicked:
@@ -418,7 +421,8 @@ proc write(r: Rect; i: int) =
   # what it is called
   let hint = if m.notes[i].site.len > 0: m.notes[i].site else: tr("Title")
   styled(fieldStyle, flat):
-    if edit(title, w = r.w, h = dp(44), hint = hint, style = style(bold = true, size = 1.3)): touched()
+    aboveKeys:
+      if edit(title, w = r.w, h = dp(44), hint = hint, style = style(bold = true, size = 1.3)): touched()
   # the page it is about
   if m.notes[i].url.len > 0:
     let q = place(0, dp(32), fill = true)
@@ -454,7 +458,8 @@ proc write(r: Rect; i: int) =
     takeKeys()
     focusFirstText()
   if ui.pressed and mouseIn(er) and canInput() and ui.popup == 0: downAt = (ui.mx, ui.my, true, richFocused(doc))
-  let did = richEdit(doc, er.h, key = "qaws:note", placeholder = tr("Write here"))
+  var did = false
+  aboveKeys: did = richEdit(doc, er.h, key = "qaws:note", placeholder = tr("Write here"))
   ui.theme = t0
   # (no box round it: the sheet itself is written on)
   roundFrame(inset(er, -1), dpf(12), dpf(3), pal.card)
@@ -606,6 +611,10 @@ proc noteMenus*() =
       var l: seq[RichPara]
       for t in m.cur.today: l.add RichPara(kind: pkBullet, runs: @[RichRun(text: t.label, style: RichStyle(link: t.url))])
       append(doc, l)
+      touched()
+    if menuItem(if richParaKind(doc) == pkQuote: "Not a Quote" else: "Quote"):
+      richList(doc, pkQuote)
+      dress(doc)
       touched()
     if menuItem("The Date and Time"):
       richInsert(doc, now().format("yyyy-MM-dd HH:mm") & " ")

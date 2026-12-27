@@ -5,7 +5,8 @@ nimble, a JDK 17 or newer, and the Android SDK (`ANDROID_HOME`: a platform and i
 
 ```sh
 nimble desktop                 # the window on a computer, a stand-in for the engine
-nimble test                    # the model and the command bar's rules
+nimble test                    # the model, the command bar, versions, the search of the settings, the backup
+nimble speed                   # how long the parts between two frames take
 nimble apk                     # build/qaws-VERSION-arm64.apk
 ```
 
@@ -15,6 +16,31 @@ Mozilla's Maven.
 **Your signing key.** An update installs over an app only when both are signed with one key.
 `retroapk` makes one the first time, in `~/.retro/android`; keep that folder, or give your own with
 `KEY=key.pem CERT=cert.der`.
+
+**A release at GitHub.** `.github/workflows/build.yml` tests and builds every push. When the commit has its
+version's tag it also makes the release, and every Qaws from 1.3.0 on finds it within a day:
+
+```sh
+# the version in src/qaws/state.nim, qaws.nimble and assets/qaws/manifest.json, its part at the top of CHANGELOG.md
+python3 tools/release.py --check
+git commit -am "Qaws 1.3.1" && git tag v1.3.1
+git push origin main --tags
+```
+
+It signs with two of the repository's secrets (Settings, Secrets and variables, Actions, New repository secret):
+
+| Secret | What is in it |
+|---|---|
+| `ANDROID_KEY_PEM` | `base64 -w0 ~/.retro/android/debug-key.pem` |
+| `ANDROID_CERT_DER` | `base64 -w0 ~/.retro/android/debug-cert.der` |
+
+`SIGNER` in the workflow is that certificate's SHA-256: a release with another key would not install over the ones
+before, so none is made. Keep a copy of the two files somewhere safe, and never in the repository. `tools/release.py`
+writes `update.json`, which the app reads: the version, what is new, the APK's address, its size and SHA-256. Before
+it installs one, the app checks all of them, and that it is signed as the app itself is.
+
+**For the stores.** `STORE=1 sh tools/build-apk.sh` makes the bundle for Google Play, `STORE=apk` an APK for the
+stores that take one. Neither renews itself, and neither asks to install packages. [STORES.md](STORES.md) has the rest.
 
 **Its size.** The build leaves out what nothing uses of the libraries' classes (R8, from the SDK) and packs
 the APK again at the highest level (`tools/pack.py`, `pip install deflate` for a little less still): 96 MB.
@@ -38,10 +64,16 @@ release: most of them close security holes.
 | `src/qaws/phone.nim` | a phone's bar and its sheet of tabs, a film's buttons on a half-folded one |
 | `src/qaws/notes.nim`, `easel.nim` | the notes; the sheets drawn on |
 | `src/qaws/words.nim` | the interface in Arabic (`python3 tools/words.py` says what is missing) |
+| `src/qaws/start.nim`, `tips.nim` | a new tab's page; tips, the name of a space gone to, the pull that loads again |
+| `src/qaws/getlist.nim` | the downloads: their button, their card, their page's rows |
+| `src/qaws/speed.nim` | the speed test, how long starts take, where the memory goes |
+| `src/qaws/backup.nim` | everything in one file, and back |
+| `src/qaws/renew.nim`, `versions.nim` | a newer Qaws: looked for, fetched, installed; which is newer, what is trusted |
+| `src/qaws/setlist.nim` | every setting by its name, for the search |
+| `src/qaws/photos.nim` | a photo as an icon |
 | `src/qaws/state.nim` | settings, and all that is kept on the device |
-| `src/qaws/android/src/*.java` | GeckoView: sessions, prompts, add-ons, media, files |
-| `src/qaws/android/assets/qaws/` | the part inside pages: blocking, the reader, styles |
-
+| `src/qaws/android/src/*.java` | GeckoView: sessions, prompts, add-ons, media, files; downloads in parts (`QawsGet`), the installer (`QawsRenew`) |
+| `src/qaws/android/assets/qaws/` | the part inside pages: icons, blocking, the reader, styles |
 | `src/qaws/android/manifest.txt` | what Qaws adds to the manifest: the engine begun with the process |
 
 ## Trying a phone, and one that folds

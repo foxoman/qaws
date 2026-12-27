@@ -1,5 +1,76 @@
 # Changelog
 
+## 1.3.0
+
+Words chosen in a page do what you ask
+
+- Copy, Search, Add to Note, Ask and Share work, with a slow finger as with a quick one. The page took its
+  words back the moment a button was touched, and the buttons went with them.
+- The notes have a Paste button. Their menu opens above the keyboard, not behind it.
+
+A saved password no longer stands in the way
+
+- The names kept for a site wait in a small bar over the keyboard, and you go on typing. It was a card that came
+  back at every touch.
+- A new password for a name you have: Qaws asks to change the one it keeps. In Library, Passwords, Change puts
+  one right by hand. Never for This Site means it.
+
+Every site has its icon
+
+- Whatever kind it is: a drawing, an old .ico, one written into the page, a web app's, one that comes late. The
+  engine draws it now, and Qaws remembers it for the lists.
+- A space can wear a photo of yours, and so can a tab: Choose a Photo.
+
+Downloads, faster and easy to find
+
+- Several connections for one file, pause and go on. How far it is, is kept every few seconds: a download goes on
+  after the connection was cut, or the app was ended in the middle of it. Pause works at once, also when the site
+  says nothing any more -- and the list says when that is so.
+- A button by the settings with a ring as it comes, the last ones a press away. A file opens, the folder opens,
+  and a picture, a PDF or a text opens in Qaws itself; a phone camera's HEIC photo too.
+- A PDF that a site sends as a file to keep opens. A tab opened for nothing but a download closes itself.
+
+Quicker, and it shows it
+
+- A tab that slept, and the page you left as the app closed, are there at once as you last saw them.
+- The likeliest page begins as you type its name, before Enter.
+- The command bar looks through thousands of pages six times faster, and what changes is written in a tenth of
+  the time.
+- Settings, Speed Test: how long starts and pages take on your device, where the memory goes, and what would help.
+
+A window in the page's color
+
+- The color at the page's own upper edge, as it is seen: a picture or a shaded header too.
+- In a split, the page in use has a ring and its address underlined, the others stand back. A button in the
+  address bar swaps them, turns the split, makes them equal. F6 goes to the next.
+- After a start every page of a split is there, not only the first.
+
+Easier to find your way
+
+- The spaces have their names under their icons, and the name shows as you go from one to another.
+- A new tab has the sites you go to often, where you left off, what you kept to read and what you just closed.
+- Drag a tab with a finger into a folder or onto a space.
+- Draw a page down from its top to load it again.
+- Settings can be searched, from the command bar too. A tip now and then, each once.
+
+Your things in one file
+
+- Back Up Everything: spaces, tabs, notes, drawings, reading list, styles, history and settings, in one file.
+  Restore it whole, or beside what is here. Passwords and sign-ins stay on the device.
+
+New versions by themselves
+
+- Qaws looks at its own page at GitHub once a day, says what is new, fetches it and hands it to Android. Off in
+  Settings, About. A copy from an app store is renewed by the store.
+
+Also
+
+- The page you left no longer comes back black as the app opens.
+- A touch beside a card -- the downloads, a site's own -- closes it, and presses nothing on the page.
+- On a tablet a question is a small window, not a whole page. A page that did not come keeps the tab's name.
+- Certificates you added to Android can be trusted: a company's, a home server's.
+- Android 16's rules (target 36).
+
 ## 1.2.0
 
 A phone

@@ -23,6 +23,7 @@ final class QawsPad extends View {
   final Qaws.Tab tab;
   WindowManager.LayoutParams lp;
   boolean added, pressed, leave;
+  int less;                          // (how much of the page's foot something of the app's lies over)
 
   QawsPad(Activity a, Qaws.Tab t) {
     super(a);
@@ -56,7 +57,7 @@ final class QawsPad extends View {
     added = false;
   }
 
-  /** pad (key, on, x, y, w, h): the window's own pixels. */
+  /** pad (key, on, x, y, w, h, less): the window's own pixels. */
   static void place(Activity a, Qaws.Tab t, String[] args) {
     if (t == null) return;
     QawsPad p = pads.get(t.key);
@@ -79,11 +80,12 @@ final class QawsPad extends View {
         p.lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
     }
     p.leave = false;
+    if (args.length >= 7) p.less = Integer.parseInt(args[6]);
     // (where the page's own view is on the screen, less the window's own place: a freeform window)
     int[] at = new int[2], win = new int[2];
     t.page.getLocationOnScreen(at);
     a.getWindow().getDecorView().getLocationOnScreen(win);
-    int w = t.page.getWidth(), h = t.page.getHeight() - t.page.cut();
+    int w = t.page.getWidth(), h = t.page.getHeight() - Math.max(t.page.cut(), p.less);
     if (w <= 0 || h <= 0) return;
     boolean same = p.lp.x == at[0] - win[0] && p.lp.y == at[1] - win[1] && p.lp.width == w && p.lp.height == h;
     if (p.added && same) return;

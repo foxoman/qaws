@@ -46,7 +46,7 @@ proc neighbor(d: int): int =
 proc hostWords(id: int): string =
   let u = rowUrl(id)
   if u.startsWith("moz-extension:"): return tr("Add-on")
-  let h = hostOf(u)
+  let h = placeOf(u)
   if h.len > 0: h elif u.len > 0: u else: tr("Search or enter an address")
 
 proc pill(r: Rect) =

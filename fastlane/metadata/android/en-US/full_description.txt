@@ -1,0 +1,58 @@
+Qaws is a browser that gives the page the room and keeps everything else in order beside it. Your tabs stand down a quiet sidebar, each part of your day has a space of its own, and one bar finds everything. The whole window takes the color of the page you read.
+
+Pages are drawn by GeckoView, Mozilla's engine, so sites open as they should.
+
+A SIDEBAR IN ORDER
+• Favorites as tiles, pinned tabs in folders, today's tabs under a line
+• Today's tabs put themselves away after 12 hours, or when you say
+• Drag with a finger to order, to pin, into a folder, onto another space
+
+SPACES
+• Home, Work, Travel: each with its name, its color and its icon, or a photo of yours
+• A space can have sign-ins of its own: two accounts of one site, one in each
+• A private space keeps nothing
+
+TWO, THREE, FOUR PAGES AT ONCE
+• Drag a tab to the page's edge and read side by side
+• Look into a link over the page without leaving it
+• A video goes on in a small window as you read on
+
+NOTES BESIDE THE PAGE
+• Things to do with boxes to tick, headings, lists, pictures
+• Choose words in a page and add them to a note, with where they came from
+• Draw on a blank sheet, or on a picture of the page
+
+ONE BAR FOR EVERYTHING
+• Tabs, history, commands, sums and searches in one place
+• It learns what you mean by a few letters
+
+QUIET AND PRIVATE
+• Ads and trackers are kept out before they load
+• Connections are secure, dangerous sites are warned of
+• Passwords are encrypted with a key that stays on your device
+• No account, no advertising in the app, no analytics
+
+QUICK
+• The page you left is there at once as you last saw it
+• Files come over several connections, and go on after a cut
+• A speed test says where time and memory go on your device
+
+MADE FOR THE DEVICE IN YOUR HANDS
+• A tablet: the sidebar, the page, the notes
+• A phone: one bar at the thumb that makes way as you read
+• A phone that folds: half open as a book, or standing on the table, everything keeps off the hinge
+• Keyboard and mouse, with shortcuts for nearly everything
+
+AND
+• Add-ons, those made for Android on Mozilla's site
+• A reader, articles read aloud, a reading list kept on the device
+• Translation on the device itself
+• A style of your own for any site: dark, a tint, another font, parts hidden
+• Bookmarks brought in from another browser, everything of yours in one backup file
+• English and Arabic, from right to left
+
+Qaws is free and its source is open: github.com/foxoman/qaws
+
+I make Qaws on my own, in Sohar, Oman. Tell me what is missing: sultan@foxoman.net
+
+Qaws is not made by, or with, Mozilla.

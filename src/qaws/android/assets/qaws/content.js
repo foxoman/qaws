@@ -8,19 +8,67 @@
   const send = o => { try { port.postMessage(o); } catch (e) { } };
 
   // ---- its icon, its color --------------------------------------------------------------------------
-  let lastIcon = "", lastTone = "", lastArticle = null;
-  function icon() {
-    let best = "", size = -1;
-    for (const l of document.querySelectorAll("link[rel~='icon'], link[rel='apple-touch-icon']")) {
-      const t = (l.type || "") + l.href;
-      if (/svg/.test(t)) continue;                          // (the app draws pictures, not drawings)
-      const m = /(\d+)x\d+/.exec(l.sizes ? l.sizes.value : "");
-      let s = m ? +m[1] : l.rel.includes("apple") ? 90 : 16;
-      if (s > 200) s = 40;
-      if (s > size) { size = s; best = l.href; }
+  // Its icon, by the engine itself: whatever kind it is -- a drawing (SVG), an .ico, a picture written into the
+  // page, one only a signed-in reader may have -- it is fetched as the page would, drawn once at the size the app
+  // shows it, and sent as a small picture. When one cannot be read the next is tried, then the web app's own
+  // (its manifest), then the one every site used to have.
+  let lastTone = "", lastArticle = null, iconList = "", iconTurn = 0;
+  const big = z => { let n = 0; for (const m of (z || "").matchAll(/(\d+)x\d+/gi)) n = Math.max(n, +m[1]); return /any/i.test(z || "") ? 256 : n; };
+  function icons() {
+    const l = [];
+    for (const e of document.querySelectorAll("link[rel~='icon' i], link[rel~='apple-touch-icon' i], link[rel~='apple-touch-icon-precomposed' i]")) {
+      if (!e.href) continue;
+      const n = big(e.sizes ? e.sizes.value : ""), apple = /apple/i.test(e.rel);
+      const svg = /svg/i.test(e.type) || /^data:image\/svg|\.svg([?#]|$)/i.test(e.href);
+      // (as near as can be to what is drawn: 96. A drawing fits any size; one for the home screen has a ground of its own)
+      let w = svg ? 95 : n >= 48 ? 100 - Math.min(30, Math.abs(n - 96) / 12) : apple ? 80 : n >= 32 ? 60 : n ? 30 : 50;
+      if (apple && n) w = Math.min(w, 85);
+      if (e.media && !matchMedia(e.media).matches) w -= 40;
+      l.push([w, e.href]);
     }
-    if (!best && /^https?:/.test(location.protocol)) best = location.origin + "/favicon.ico";
-    if (best && best !== lastIcon) { lastIcon = best; send({ t: "icon", href: best }); }
+    return l.sort((a, b) => b[0] - a[0]);
+  }
+  const get = async u => {
+    const r = await fetch(u, { credentials: "include", cache: "force-cache" });
+    if (!r.ok) throw 0;
+    const b = await r.blob();
+    if (!b.size || b.size > 3e6 || /^text\/html/i.test(b.type)) throw 0;
+    return b;
+  };
+  async function drawn(u) {
+    // (drawn in Qaws' own background page: what a page forbids itself does not matter there)
+    let blob = null;
+    try { blob = await get(u); } catch (e) { if (/^data:/.test(u)) return ""; }
+    try { return await browser.runtime.sendMessage({ t: "draw", u, blob, type: /\.svg([?#]|$)/i.test(u) ? "image/svg+xml" : "" }) || ""; } catch (e) { return ""; }
+  }
+  async function icon() {
+    if (!/^https?:/.test(location.protocol)) return;
+    const l = icons(), key = l.map(x => x[1]).join(" ") || "none";
+    if (key === iconList) return;
+    iconList = key;
+    const turn = ++iconTurn, tried = new Set();
+    const go = async u => {
+      if (tried.has(u) || turn !== iconTurn) return turn !== iconTurn;
+      tried.add(u);
+      const data = await drawn(u);
+      if (turn !== iconTurn) return true;
+      if (!data) return false;
+      let h = 0;
+      if (!/^http/.test(u)) for (let i = 0; i < u.length; i++) h = (h * 31 + u.charCodeAt(i)) | 0;
+      send({ t: "icon", href: /^http/.test(u) ? u : location.origin + "/#icon" + (h >>> 0), data });
+      return true;
+    };
+    for (const [w, u] of l) if (w >= 60 && await go(u)) return;
+    const m = document.querySelector("link[rel~='manifest' i]");
+    if (m && m.href) try {
+      const j = JSON.parse(await (await fetch(m.href, { credentials: m.crossOrigin === "use-credentials" ? "include" : "same-origin" })).text());
+      const all = (j.icons || []).filter(i => i.src && !/^(maskable|monochrome)$/.test(i.purpose || "any"))
+        .map(i => [Math.abs((big(i.sizes) || 48) - 128), new URL(i.src, m.href).href]).sort((a, b) => a[0] - b[0]);
+      for (const [, u] of all.slice(0, 3)) if (await go(u)) return;
+    } catch (e) { }
+    for (const [, u] of l) if (await go(u)) return;
+    if (await go(location.origin + "/favicon.ico")) return;
+    await go(location.origin + "/apple-touch-icon.png");
   }
   function solid(c) {
     const m = /rgba?\(([\d.]+)[, ]+([\d.]+)[, ]+([\d.]+)(?:[,/ ]+([\d.]+))?/.exec(c || "");
@@ -48,7 +96,15 @@
   let later = 0;
   function look() { later = 0; icon(); tone(); article(); }
   const soon = ms => { if (!later) later = setTimeout(look, ms); };
-  document.addEventListener("DOMContentLoaded", () => { look(); soon(900); });
+  document.addEventListener("DOMContentLoaded", () => {
+    look();
+    soon(900);
+    // (an icon put in, or changed, later on: a chat's with a number on it, a page that builds itself)
+    if (document.head) new MutationObserver(l => {
+      for (const r of l) for (const n of r.type === "attributes" ? [r.target] : r.addedNodes)
+        if (n.nodeName === "LINK" && /icon/i.test(n.rel)) { soon(700); return; }
+    }).observe(document.head, { childList: true, attributes: true, attributeFilter: ["href"], subtree: true });
+  });
   addEventListener("load", () => soon(60));
   // (scrolled: only the color at its top can have changed)
   let toned = 0;

@@ -66,6 +66,58 @@ port.onMessage.addListener(m => {
   } else if (m.t === "inject") inject(m.items || []);
 });
 
+// A site's icon, whatever kind it is, as a small picture the app can show: 96 a side, "" when it is none.
+const Side = 96, drawnOnes = new Map();
+async function draw(m) {
+  if (drawnOnes.has(m.u)) return drawnOnes.get(m.u);
+  let b = m.blob;
+  if (!b) {
+    const r = await fetch(m.u, { credentials: "include" });
+    if (!r.ok) return "";
+    b = await r.blob();
+  }
+  if (!b.size || b.size > 3e6 || /^text\/html/i.test(b.type)) return "";
+  // (some servers give a drawing another name)
+  if (m.type && !/^image\//.test(b.type)) b = new Blob([b], { type: m.type });
+  // (a drawing that does not say how large it is comes out any shape: told its size, from its own box)
+  if (/svg/.test(b.type)) try {
+    const d = new DOMParser().parseFromString(await b.text(), "image/svg+xml"), r = d.documentElement;
+    if (r.nodeName !== "svg" && !r.nodeName.endsWith(":svg")) return "";
+    const v = (r.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+    let w = v[2], h = v[3];
+    if (!(w > 0 && h > 0)) {
+      w = parseFloat(r.getAttribute("width")) || Side; h = parseFloat(r.getAttribute("height")) || Side;
+      r.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    }
+    const k = Side / Math.max(w, h);
+    r.setAttribute("width", w * k); r.setAttribute("height", h * k);
+    b = new Blob([new XMLSerializer().serializeToString(d)], { type: "image/svg+xml" });
+  } catch (e) { }
+  const at = URL.createObjectURL(b);
+  try {
+    const i = new Image();
+    i.src = at;
+    await i.decode().catch(() => new Promise((ok, no) => { if (i.complete && i.naturalWidth) ok(); else { i.onload = ok; i.onerror = no; } }));
+    const w = i.naturalWidth || Side, h = i.naturalHeight || Side;
+    if (w < 3 || h < 3) return "";
+    const c = document.createElement("canvas");
+    c.width = c.height = Side;
+    const x = c.getContext("2d", { willReadFrequently: true }), k = Side / Math.max(w, h);
+    x.imageSmoothingQuality = "high";
+    x.drawImage(i, (Side - w * k) / 2, (Side - h * k) / 2, w * k, h * k);
+    // (nothing on it: not a picture to show)
+    if (!x.getImageData(0, 0, Side, Side).data.some((v, n) => n % 4 === 3 && v > 24)) return "";
+    const out = c.toDataURL("image/png");
+    if (m.u.length < 2000) {
+      if (drawnOnes.size > 60) drawnOnes.delete(drawnOnes.keys().next().value);
+      drawnOnes.set(m.u, out);
+    }
+    return out;
+  } catch (e) { return ""; }
+  finally { URL.revokeObjectURL(at); }
+}
+browser.runtime.onMessage.addListener(m => m.t === "draw" ? draw(m).catch(() => "") : undefined);
+
 // (how many were kept out: counted from what failed, when it already has -- nothing waits for it)
 let told = false;
 function tell() {

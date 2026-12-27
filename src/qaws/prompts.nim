@@ -308,11 +308,30 @@ proc drawAsks*() =
     let ok = share(text = j{"text"}.getStr, url = j{"from"}.getStr)
     ans = %*{"ok": true, "yes": ok}
   of "savelogin":
-    head("key-round", tr("Keep this password?"), from0)
+    # (a name already kept for this site: its password is the new one now)
+    let known = j{"known"}.getBool
+    head("key-round", tr(if known: "Change the kept password?" else: "Keep this password?"), from0)
     paragraph(tr("For") & " " & (if j{"user"}.getStr.len > 0: j{"user"}.getStr else: tr("this site")) & ". " &
-              tr("It is encrypted, and stays on this device."))
-    case two("Keep", "Not Now")
+              tr(if known: "The one kept before is replaced." else: "It is encrypted, and stays on this device."))
+    case two(if known: "Change" else: "Keep", "Not Now")
     of 1: ans = %*{"ok": true}
+    of 2: no = true
+    else: discard
+    if not known and button("Never for This Site", w = w - dp(44), h = dp(44)):
+      if from0 notin prefs.neverKeep: prefs.neverKeep.add from0
+      prefsChanged()
+      no = true
+  of "login":
+    # (one that is kept, put right by hand)
+    head("key-round", tr("Change This Sign-In"), from0)
+    discard edit(q.text, w = w - dp(44), h = dp(44), hint = tr("Name"))
+    discard edit(q.text2, w = w - dp(44), h = dp(44), password = not (q.marks.len > 0 and q.marks[0]), hint = tr("Password"))
+    if q.marks.len == 0: q.marks = @[false]
+    discard toggle("Show the Password", q.marks[0])
+    case two("Save", "Cancel", ok = q.text2.len > 0)
+    of 1:
+      ask("logins.add", $(%*{"guid": j{"guid"}.getStr, "origin": j{"from"}.getStr, "user": q.text, "pass": q.text2}))
+      no = true
     of 2: no = true
     else: discard
   of "picklogin", "account":

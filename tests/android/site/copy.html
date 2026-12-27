@@ -1,0 +1,7 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Copying</title>
+<!-- A site's own copy buttons, the new way and the old; and words to choose. -->
+<style>body{font:20px system-ui;margin:24px}button{font:inherit;padding:14px 22px;margin:8px 8px 24px 0}</style>
+<button onclick="navigator.clipboard.writeText('from the new button').then(()=>o.textContent='copied (new)',e=>o.textContent=e)">Copy, the new way</button>
+<button onclick="t.select();o.textContent='copied (old): '+document.execCommand('copy')">Copy, the old way</button>
+<p id="o">nothing yet</p><textarea id="t">from the old button</textarea>
+<p>Some words of the page itself, to be chosen and copied with the keys.</p>

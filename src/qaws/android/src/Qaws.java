@@ -68,7 +68,11 @@ public final class Qaws {
     GeckoSession.SelectionActionDelegate.Selection selection;
     org.mozilla.geckoview.MediaSession media;
     String profile = "", ua = "", url = "", find = "";
-    boolean priv, desktop, js = true, tracking = true, active, popup;
+    String local;                         // (a file of the device's it shows, whose bytes it was given)
+    String picture = "", pictured = "";   // (the file the page is kept in as it looks: "" for none; which page that is)
+    boolean priv, desktop, js = true, tracking = true, active, popup, full, painted;
+    boolean failed;                       // (what it shows is the app's word for why the page did not come)
+    boolean held, lost;                   // (it is not told that it lost the keyboard; it did, and does not know yet)
     float zoom = 1f, atX, atY;            // (atX, atY: where it was last pressed)
     long atTime;
     final ArrayList<JSONObject> waiting = new ArrayList<JSONObject>();
@@ -232,6 +236,7 @@ public final class Qaws {
         .extensionsProcessEnabled(cfg("addons", true))
         .javaScriptEnabled(cfg("js", true))
         .webFontsEnabled(cfg("webfonts", true))
+        .enterpriseRootsEnabled(cfg("roots", false))
         .remoteDebuggingEnabled(cfg("debug", false))
         .consoleOutput(false)
         .forceUserScalableEnabled(cfg("alwayszoom", true))
@@ -408,6 +413,8 @@ public final class Qaws {
     t.js = o.optBoolean("js", t.js);
     t.tracking = o.optBoolean("shield", t.tracking);
     t.ua = o.optString("ua", t.ua);
+    t.picture = o.optString("picture", "");
+    t.pictured = t.url = o.optString("url", "");
     t.zoom = (float) o.optDouble("zoom", t.zoom);
     build(t);
     t.session.open(runtime);
@@ -433,10 +440,36 @@ public final class Qaws {
     if (!back && url.length() > 0) load(t, url);
   }
 
-  static void load(Tab t, String url) {
+  static void load(final Tab t, final String url) {
     name(t, url);
+    if (url.startsWith("content:")) {
+      // (the engine reads a PDF of the device's itself; what else it can show it is handed)
+      final String[] kind = {QawsFiles.shown(act, url)};
+      if (kind[0].length() > 0) {
+        new Thread(() -> {
+          final byte[] b = QawsFiles.handed(act, url, kind);
+          ui.post(() -> {
+            if (t.session == null) return;
+            if (b == null) { post("toobig", j("k", t.key, "url", url)); return; }
+            t.local = url;
+            t.session.load(new GeckoSession.Loader().data(b, kind[0]));
+          });
+        }).start();
+        return;
+      }
+    }
     GeckoSession.Loader l = new GeckoSession.Loader().uri(url);
     t.session.load(l);
+  }
+
+  /** The address a page goes by: a file's own, not its bytes. */
+  static String named(Tab t, String url) {
+    if (url == null) return "";
+    if (!url.startsWith("data:")) {
+      if (!url.startsWith("about:")) t.local = null;
+      return url;
+    }
+    return t.local != null ? t.local : url.length() > 4096 ? url.substring(0, 4096) : url;
   }
 
   /** Let go of, its history and its place kept. */
@@ -445,6 +478,7 @@ public final class Qaws {
     try {
       t.session.setActive(false);
       if (t.page != null) {
+        t.page.keepLook();
         t.session.releaseDisplay(t.page.let());
         RetroGlue.forget(act, "qaws:" + t.key);
       }
@@ -452,6 +486,7 @@ public final class Qaws {
     } catch (Throwable x) { trouble("sleep", x); }
     t.session = null;
     t.page = null;
+    t.painted = false;
     t.port = null;
     t.media = null;
     t.selection = null;
@@ -525,7 +560,7 @@ public final class Qaws {
         "line-height:1.25;margin:0 0 10px}p{margin:0 0 8px;opacity:.75}small{opacity:.5;word-break:break-all}" +
         "div{margin-top:26px;display:flex;gap:10px;flex-wrap:wrap}button{font:600 16px system-ui,sans-serif;border:0;" +
         "border-radius:99px;padding:12px 22px;background:#0a59f7;color:#fff}.q{background:#8883;color:inherit}</style>" +
-        "<main><h1>" + esc(title) + "</h1><p>" + esc(text) + "</p><small>" + esc(url == null ? "" : url) + "</small><div>" +
+        "<main><h1>" + esc(title) + "</h1><p>" + esc(text) + "</p><small><bdi dir=ltr>" + esc(url == null ? "" : url) + "</bdi></small><div>" +
         "<button onclick='" + esc(go) + "'>" + esc(again) + "</button>" + more + "</div></main></html>";
     try {
       return "data:text/html;charset=utf-8;base64," + Base64.encodeToString(html.getBytes("UTF-8"), Base64.NO_WRAP);
@@ -539,13 +574,17 @@ public final class Qaws {
     s.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
       @Override public void onLocationChange(GeckoSession g, String url,
           List<GeckoSession.PermissionDelegate.ContentPermission> perms, Boolean gesture) {
-        t.url = url == null ? "" : url;
+        String was = t.url;
+        t.url = named(t, url);
+        if (t.page != null) { if (!was.equals(t.url)) t.page.other(); t.page.moved(); }
         post("url", j("k", t.key, "url", t.url));
       }
       @Override public void onCanGoBack(GeckoSession g, boolean can) { post("back?", j("k", t.key, "can", can)); }
       @Override public void onCanGoForward(GeckoSession g, boolean can) { post("fwd?", j("k", t.key, "can", can)); }
       @Override public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession g, LoadRequest r) {
-        String l = r.uri.toLowerCase();
+        String l = r.uri == null ? "" : r.uri.toLowerCase();
+        // (a file the engine opens itself, a PDF sent as one to keep, is asked for without a name)
+        if (l.length() == 0) return GeckoResult.fromValue(AllowOrDeny.ALLOW);
         if (l.startsWith("http:") || l.startsWith("https:") || l.startsWith("about:") || l.startsWith("data:") ||
             l.startsWith("blob:") || l.startsWith("moz-extension:") || l.startsWith("resource:") ||
             l.startsWith("file:") || l.startsWith("content:") || l.startsWith("javascript:") || l.startsWith("view-source:")) {
@@ -565,32 +604,41 @@ public final class Qaws {
         return GeckoResult.fromValue(window(t, url, "window").session);
       }
       @Override public GeckoResult<String> onLoadError(GeckoSession g, String url, WebRequestError e) {
-        post("error", j("k", t.key, "url", url == null ? "" : url, "code", e.code));
-        return GeckoResult.fromValue(errorPage(url, e));
+        t.failed = true;
+        post("error", j("k", t.key, "url", named(t, url), "code", e.code));
+        return GeckoResult.fromValue(errorPage(named(t, url), e));
       }
     });
     s.setProgressDelegate(new GeckoSession.ProgressDelegate() {
       @Override public void onPageStart(GeckoSession g, String url) {
         t.port = null;
         t.selection = null;
-        post("start", j("k", t.key, "url", url == null ? "" : url));
+        t.failed = false;
+        post("start", j("k", t.key, "url", named(t, url)));
       }
-      @Override public void onPageStop(GeckoSession g, boolean ok) { post("stop", j("k", t.key, "ok", ok)); }
+      @Override public void onPageStop(GeckoSession g, boolean ok) { if (t.page != null) t.page.moved(); post("stop", j("k", t.key, "ok", ok)); }
       @Override public void onProgressChange(GeckoSession g, int p) { post("progress", j("k", t.key, "p", p)); }
       @Override public void onSecurityChange(GeckoSession g, SecurityInformation i) {
         String by = "";
         try { if (i.certificate != null) by = i.certificate.getIssuerX500Principal().getName(); } catch (Throwable x) { }
-        post("secure", j("k", t.key, "ok", i.isSecure, "excused", i.isException, "host", i.host == null ? "" : i.host, "by", by));
+        post("secure", j("k", t.key, "ok", i.isSecure, "none", t.failed, "excused", i.isException, "host", i.host == null ? "" : i.host, "by", by));
       }
-      @Override public void onSessionStateChange(GeckoSession g, GeckoSession.SessionState st) { t.state = st; }
+      @Override public void onSessionStateChange(GeckoSession g, GeckoSession.SessionState st) {
+        // (a file's bytes would be in it: that one is read again)
+        t.state = t.local != null ? null : st;
+      }
     });
     s.setContentDelegate(new GeckoSession.ContentDelegate() {
       @Override public void onTitleChange(GeckoSession g, String title) {
-        post("title", j("k", t.key, "title", title == null ? "" : title));
+        // (the words of a page that could not come are not its name: the tab keeps the one it has)
+        if (!t.failed) post("title", j("k", t.key, "title", title == null ? "" : title));
       }
-      @Override public void onFullScreen(GeckoSession g, boolean full) { post("full", j("k", t.key, "on", full)); }
-      @Override public void onFirstComposite(GeckoSession g) { post("paint", j("k", t.key)); }
-      @Override public void onFirstContentfulPaint(GeckoSession g) { post("paint", j("k", t.key)); }
+      @Override public void onFullScreen(GeckoSession g, boolean full) { t.full = full; post("full", j("k", t.key, "on", full)); }
+      // (the first says that the engine draws into the surface -- an empty page, too: black, until there is one;
+      // the second that something of the page is there)
+      @Override public void onFirstComposite(GeckoSession g) { post("composite", j("k", t.key)); }
+      @Override public void onFirstContentfulPaint(GeckoSession g) { painted(t); }
+      @Override public void onPaintStatusReset(GeckoSession g) { post("unpaint", j("k", t.key)); }
       @Override public void onCloseRequest(GeckoSession g) { post("close", j("k", t.key)); }
       @Override public void onPreviewImage(GeckoSession g, String url) { post("preview", j("k", t.key, "url", url)); }
       @Override public void onPointerIconChange(GeckoSession g, android.view.PointerIcon icon) { QawsPad.icon(t, icon); }
@@ -601,7 +649,7 @@ public final class Qaws {
             "text", e.linkText == null ? "" : e.linkText, "alt", e.altText == null ? "" : e.altText,
             "src", e.srcUri == null ? "" : e.srcUri, "type", e.type));
       }
-      @Override public void onExternalResponse(GeckoSession g, WebResponse r) { QawsFiles.download(act, r, t.key); }
+      @Override public void onExternalResponse(GeckoSession g, WebResponse r) { QawsFiles.download(act, r, t.priv); post("filed", j("k", t.key)); }
       @Override public void onCrash(GeckoSession g) { gone(t, "crash"); }
       @Override public void onKill(GeckoSession g) { gone(t, "kill"); }
     });
@@ -644,6 +692,12 @@ public final class Qaws {
     });
   }
 
+  static void painted(Tab t) {
+    t.painted = true;
+    if (t.page != null) { t.page.watch(); t.page.moved(); }
+    post("paint", j("k", t.key));
+  }
+
   static boolean sameSite(String a, String b) {
     try {
       String x = Uri.parse(a).getHost(), y = b;
@@ -666,6 +720,7 @@ public final class Qaws {
     s.setAllowInsecureConnections(httpsMode());
     s.setJavaScriptEnabled(cfg("js", true));
     s.setWebFontsEnabled(cfg("webfonts", true));
+    s.setEnterpriseRootsEnabled(cfg("roots", false));
     s.setGlobalPrivacyControl(cfg("gpc", true));
     s.setLoginAutofillEnabled(cfg("logins", true));
     s.setForceUserScalableEnabled(cfg("alwayszoom", true));
@@ -716,7 +771,14 @@ public final class Qaws {
     if (what.equals("again")) return a.getIntent() != null && (a.getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0 ? "1" : "";
     if (what.equals("rest")) {
       ui.removeCallbacks(rest);
+      ui.post(new Runnable() { public void run() { for (Tab t : tabs.values()) if (t.page != null && t.active) t.page.keepLook(); } });
       if (key.length() > 0) ui.postDelayed(rest, Long.parseLong(key));
+      return "1";
+    }
+    if (what.equals("away")) {
+      final String words = arg;
+      final int far = arg2.length() > 0 ? Integer.parseInt(arg2) : -1;
+      ui.post(new Runnable() { public void run() { QawsService.set(a.getApplicationContext(), key, words, far); } });
       return "1";
     }
     if (what.equals("wallpaper")) return QawsScreen.wallpaper(a);
@@ -726,6 +788,7 @@ public final class Qaws {
       return QawsScreen.small(a) ? "1" : "";
     }
     if (what.equals("device")) return QawsScreen.facts(a);
+    if (what.equals("clock")) return String.valueOf(android.os.SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis());
     if (what.equals("isdefault")) return QawsFiles.isDefault(a) ? "1" : "0";
     if (what.equals("config") || what.equals("start")) {
       try { config = new JSONObject(key); QawsHelp.set(a.getApplicationContext()); } catch (Throwable x) { trouble("config", x); }
@@ -787,10 +850,23 @@ public final class Qaws {
       case "clearsite": runtime.getStorageController().clearDataFromBaseDomain(key, StorageController.ClearFlags.ALL).accept(v -> post("cleared", j("site", key)), x -> trouble("clear", x)); return;
       case "clearprofile": runtime.getStorageController().clearDataForSessionContext(key); return;
       case "langs": languages(); return;
+      case "memory": memory(a); return;
       case "fetch": QawsFiles.fetch(a, runtime, key, arg.equals("1")); return;
-      case "dl.cancel": QawsFiles.cancel(Integer.parseInt(key)); return;
-      case "dl.open": QawsFiles.open(a, key, arg); return;
-      case "dl.share": QawsFiles.share(a, key, arg); return;
+      case "dl.cancel": QawsGet.cancel(Integer.parseInt(key), a.getApplicationContext(), arg); return;
+      case "dl.pause": QawsGet.pause(Integer.parseInt(key)); return;
+      case "dl.resume":
+        // (nothing kept of it: from its beginning)
+        if (!QawsGet.resume(a.getApplicationContext(), Integer.parseInt(key), arg)) { post("downlost", j("id", Integer.parseInt(key))); QawsFiles.fetch(a, runtime, arg2, false); }
+        return;
+      case "dl.open": QawsFiles.open(a, key, arg, arg2); return;
+      case "dl.share": QawsFiles.share(a, key, arg, arg2); return;
+      case "dl.folder": QawsFiles.folder(a); return;
+      case "dl.thumb": QawsFiles.thumb(a.getApplicationContext(), key, arg, arg2); return;
+      case "icon.make": QawsFiles.icon(key, arg, arg2); return;
+      case "renew.get": QawsRenew.get(a, key, arg, Long.parseLong(arg2)); return;
+      case "renew.stop": QawsRenew.stop(); return;
+      case "renew.again": if (QawsFiles.installs(a)) QawsRenew.install(a, key); return;
+      case "renew.install": QawsRenew.install(a, key); return;
       case "dl.delete": QawsFiles.delete(a, key); return;
       case "default": QawsFiles.askDefault(a); return;
       case "app": QawsFiles.openApp(a, key); return;
@@ -804,11 +880,13 @@ public final class Qaws {
     final Tab t = tabs.get(key);
     if (t == null) return;
     if (what.equals("close")) {
+      t.picture = "";
       sleep(t);
       tabs.remove(key);
       QawsPad.off(t);
       return;
     }
+    if (what.equals("picture")) { t.picture = arg; return; }
     if (what.equals("holdout")) { if (t.page != null) t.page.holdOut = arg; return; }
     final GeckoSession s = t.session;
     if (s == null) return;
@@ -819,9 +897,17 @@ public final class Qaws {
       case "reload": s.reload(arg.equals("1") ? GeckoSession.LOAD_FLAGS_BYPASS_CACHE : GeckoSession.LOAD_FLAGS_NONE); return;
       case "halt": s.stop(); return;
       case "sleep": sleep(t); post("slept", j("k", key)); return;
+      case "hold":
+        t.held = arg.equals("1");
+        if (!t.held && t.lost) {
+          t.lost = false;
+          if (t.page != null && !t.page.isFocused()) s.setFocused(false);
+        }
+        return;
       case "active": {
         boolean on = arg.equals("1");
         t.active = on;
+        if (t.page != null) { if (on) { t.page.moved(); t.page.watch(); } else t.page.keepLook(); }
         s.setActive(on);
         s.setFocused(arg2.equals("1"));
         s.setPriorityHint(on ? GeckoSession.PRIORITY_HIGH : GeckoSession.PRIORITY_DEFAULT);
@@ -878,6 +964,39 @@ public final class Qaws {
         return;
       default: trouble("command", new Exception("unknown: " + what));
     }
+  }
+
+  /** What each of the app's processes holds, in MB (its own, and its share of what they all use). */
+  static void memory(final Activity a) {
+    new Thread(new Runnable() { public void run() {
+      try {
+        android.app.ActivityManager m = (android.app.ActivityManager) a.getSystemService(Context.ACTIVITY_SERVICE);
+        List<android.app.ActivityManager.RunningAppProcessInfo> l = m.getRunningAppProcesses();
+        JSONArray out = new JSONArray();
+        if (l == null) return;
+        int[] ids = new int[l.size()];
+        for (int i = 0; i < ids.length; i++) ids[i] = l.get(i).pid;
+        android.os.Debug.MemoryInfo[] mem = m.getProcessMemoryInfo(ids);
+        for (int i = 0; i < ids.length; i++) {
+          int kb = mem[i].getTotalPss();
+          if (ids[i] == android.os.Process.myPid()) {
+            android.os.Debug.MemoryInfo own = new android.os.Debug.MemoryInfo();
+            android.os.Debug.getMemoryInfo(own);
+            kb = own.getTotalPss();
+          }
+          String n = l.get(i).processName;
+          int c = n.indexOf(':');
+          n = c < 0 ? "Qaws" : n.substring(c + 1);
+          if (n.startsWith("tab") || n.startsWith("isolatedTab")) n = "Page";
+          else if (n.startsWith("extension")) n = "Add-ons";
+          else if (n.startsWith("gpu")) n = "Drawing";
+          else if (n.startsWith("media") || n.startsWith("rdd") || n.startsWith("utility")) n = "Sound and Video";
+          else if (n.startsWith("socket")) n = "Network";
+          if (kb > 0) out.put(j("name", n, "mb", kb / 1024));
+        }
+        post("memory", j("list", out));
+      } catch (Throwable x) { trouble("memory", x); }
+    }}).start();
   }
 
   static void languages() {

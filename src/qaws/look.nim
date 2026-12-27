@@ -4,8 +4,8 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
-import std/[math, tables, os, strutils, hashes, json, times]
-import retroui, retroui/[motion, jobs, imaging]
+import std/[math, tables, os, strutils, hashes, json, times, base64]
+import retroui, retroui/[motion, jobs, imaging, picture]
 import model, state, omni, icons, engine
 export icons
 
@@ -354,6 +354,57 @@ var
 
 proc iconPath(url: string): string = dataDir() / "icons" / toHex(hash(url).uint64 and 0xFFFFFFFFFFFF'u64) & ".bin"
 
+var
+  hostIcons: Table[string, string]          # (a site's icon by its host, for lists that know only its address)
+  hostsRead = false
+
+proc hostsPath(): string = dataDir() / "icons" / "hosts.txt"
+
+proc readHosts() =
+  hostsRead = true
+  try:
+    var n = 0
+    for l in lines(hostsPath()):
+      let at = l.find('\t')
+      if at > 0: hostIcons[l[0 ..< at]] = l[at + 1 .. ^1]
+      inc n
+    if n > 2 * hostIcons.len + 200:
+      # (written a line at a time: put together once it has grown)
+      var all = ""
+      for h, u in hostIcons: all.add h & "\t" & u & "\n"
+      writeFile(hostsPath(), all)
+  except CatchableError: discard
+
+proc keepIcon*(url, page, data: string; toDisk = true) =
+  ## The icon at `url` as the engine drew it (`data`: a PNG, in base 64), for the site of `page`: shown from now
+  ## on, and kept on the device (not a private space's).
+  let at = data.find(',')
+  if at < 0: return
+  let host = hostOf(page)
+  if not hostsRead: readHosts()
+  let new = toDisk and host.len > 0 and hostIcons.getOrDefault(host) != url
+  if new: hostIcons[host] = url
+  let (path, hosts, u) = (iconPath(url), hostsPath(), url)
+  let text = data[at + 1 .. ^1]
+  var j: Job[Bitmap]
+  j = job(proc (): Bitmap {.gcsafe.} =
+    try:
+      let png = decode(text)
+      if toDisk:
+        createDir(path.parentDir)
+        writeFile(path, png)
+        if new:
+          let f = open(hosts, fmAppend)
+          f.write(host & "\t" & u & "\n")
+          f.close()
+      {.cast(gcsafe).}: pictureFromBytes(png, 96, 96)
+    except CatchableError: nil,
+    onDone = proc () =
+      if j.value != nil:
+        siteIcons[u] = SiteIcon(pic: j.value, asked: true)
+        ui.redraw = true
+      j = nil)
+
 proc siteIcon*(url: string): Bitmap =
   ## The picture at `url` (nil: not here yet, or none): from the device when it was seen before, else
   ## fetched once, off the frame.
@@ -362,6 +413,7 @@ proc siteIcon*(url: string): Bitmap =
   if iconJobs >= 6:
     wakeIn(200)
     return nil
+  if siteIcons.len > 500: siteIcons.clear()          # (they are on the device: read again as they are seen)
   siteIcons[url] = SiteIcon(asked: true)
   inc iconJobs
   let path = iconPath(url)
@@ -388,9 +440,17 @@ proc letterColor(host: string): Color =
   let h = float(uint32(hash(siteOf(host))) mod 360)
   if pal.dark: hsl(h, 0.42, 0.44) else: hsl(h, 0.52, 0.48)
 
+proc placeOf*(url: string): string =
+  ## Where a page is, in words: its site, or this device.
+  if url.startsWith("content:"): tr("On this device") else: hostOf(url)
+
 proc drawSite*(url, icon: string; r: Rect; dim = false) =
   ## A site's icon in `r`: its own, or its first letter on a color of its own.
-  let b = siteIcon(icon)
+  if not hostsRead: readHosts()
+  var b = siteIcon(icon)
+  if b == nil and hostIcons.len > 0:
+    let known = hostIcons.getOrDefault(hostOf(url))
+    if known.len > 0 and known != icon: b = siteIcon(known)
   if b != nil:
     if dim: drawBitmapFaded(r, b, 110, dpf(3))
     else: drawBitmap(r, b, dpf(3))
@@ -407,9 +467,25 @@ proc drawSite*(url, icon: string; r: Rect; dim = false) =
   let st = style(bold = true, size = float(r.h) * 0.62 / float(FontH) * 1.25)
   text(r.x + (r.w - textWidth(l, st)) div 2, r.y + (r.h - lineHeight(st)) div 2, l, color(255, 255, 255), st)
 
+const PhotoMark* = "photo:"          ## (an icon that is a photo of the person's: this, then its file's name)
+
+proc photoDir*(): string = dataDir() / "spaces"
+
+proc isPhoto*(icon: string): bool = icon.startsWith(PhotoMark)
+
+proc drawPhoto*(icon: string; cx, cy, size: int; c: Color; radius = 0.5) =
+  ## The photo of `icon`, `size` wide, round (`radius`: of its width); as faint as `c` is.
+  let r = rect(cx - size div 2, cy - size div 2, size, size)
+  let b = pictureBitmap(photoDir() / icon[PhotoMark.len .. ^1], size, size)
+  let rad = float(size) * radius
+  if b == nil: roundRect(r, rad, withAlpha(pal.ink, 26))
+  else: drawBitmap(r, b, rad)
+  if c.a < 255: roundRect(r, rad, withAlpha(pal.ground, (255 - int(c.a)) * 2 div 3))
+
 proc drawGlyph*(glyph: string; cx, cy, size: int; c: Color) =
   ## One of the app's icons by its name, or an emoji.
-  if iconIndex(glyph) >= 0: icon(glyph, cx, cy, size, c)
+  if isPhoto(glyph): drawPhoto(glyph, cx, cy, size + dp(2), c, 0.28)
+  elif iconIndex(glyph) >= 0: icon(glyph, cx, cy, size, c)
   else:
     let st = style(size = float(size) / float(FontH) * 0.92)
     text(cx - textWidth(glyph, st) div 2, cy - lineHeight(st) div 2, glyph, c, st)
@@ -424,9 +500,10 @@ const SpaceIcons* = ["house", "briefcase", "heart", "star", "code", "book-open",
   "palette", "rocket", "cat", "calendar", "mail", "globe", "layers", "circle"]
 
 proc drawSpaceIcon*(s: Space; cx, cy, size: int; c: Color) =
-  ## A space's icon: one of the app's, or an emoji of the person's.
+  ## A space's icon: one of the app's, a photo or an emoji of the person's.
   let n = if s.private: "venetian-mask" elif s.icon == "home" or s.icon.len == 0: "house" else: s.icon
-  if iconIndex(n) >= 0: icon(n, cx, cy, size, c)
+  if isPhoto(n): drawPhoto(n, cx, cy, size + dp(6), c)
+  elif iconIndex(n) >= 0: icon(n, cx, cy, size, c)
   else:
     let st = style(size = float(size) / float(FontH) * 0.92)
     text(cx - textWidth(n, st) div 2, cy - lineHeight(st) div 2, n, c, st)
@@ -439,3 +516,14 @@ proc ago*(at: int64): string =
   elif s < 86400: $(s div 3600) & " " & tr("h")
   elif s < 86400 * 7: $(s div 86400) & " " & tr("d")
   else: fromUnix(at).local.format("yyyy-MM-dd")
+
+template aboveKeys*(body: untyped) =
+  ## A menu that opens in here opens over the on-screen keyboard: the kit takes the window's whole height for
+  ## its room, and half of a text box's menu -- Paste with it -- was behind the keys.
+  block:
+    let was = ui.h
+    if ui.popup != 0:
+      let kb = keyboardRect()
+      if kb.h > 0: ui.h = kb.y
+    body
+    ui.h = was

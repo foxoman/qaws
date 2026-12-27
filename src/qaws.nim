@@ -9,11 +9,11 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
 import std/[os, strutils, tables, json]
-import retroui, retroui/[system, device, allow, service, notify, gpubackend]
+import retroui, retroui/[system, device, allow, notify, gpubackend]
 from retroui/uirelays/services import nil
-from retroui/typeset import systemFontsAsync
+from retroui/typeset import systemFontsAsync, systemGlyph
 from retroui/uirelays/screen import windowRelays, getWindowLayout, ScreenLayout
-import qaws/[model, omni, engine, state, look, acts, side, bar, prompts, pages, panels, phone, easel, notes, words]
+import qaws/[model, omni, engine, state, look, acts, side, bar, prompts, pages, panels, phone, easel, notes, tips, speed, getlist, backup, setlist, renew, photos, words]
 
 var
   ready = false
@@ -21,10 +21,14 @@ var
   sideT = 1.0                      # how far the sidebar is in
   langOf = -1
   darkWas = -1
-  serving = false
+  serving = ""                     # what the service holds the app awake for
+  servedFar = -1
   servedAt = 0
   freshStart = true
   floatsTold = false
+  sizeWas = (0, 0)
+  sizeAt = 0
+  lettersReady = false
   away = false                     # the app is not on the screen, and nothing plays
   restBottom = 0                   # the system's bar under the window, the keyboard away
   shapeWas = (0, 0)                # the window's size the screen was last asked about for
@@ -79,28 +83,55 @@ proc begin() =
   if not prefs.met and m.spaces.len == 1 and m.spaces[0].name == "Home": m.spaces[0].name = tr("Home")
   hookEngine()
   onShape = reshaped
+  windowCame(m.cur.active)
+  onOpenDown = openDown
+  onTold = proc (event: string; id: int; j: JsonNode): bool =
+    startTold(event, id, j{"url"}.getStr)
+    case event
+    of "memory":
+      memoryTold(j)
+      return true
+    of "renew":
+      renewTold(j)
+      return true
+    of "iconmade":
+      photoMade(j)
+      return true
+    of "thumb":
+      thumbs[j{"uri"}.getStr] = j{"path"}.getStr
+      return true
+    of "title": return probeTold(id, j{"title"}.getStr)
+    else: discard
   tellEngine(isDark())
   darkWas = ord(isDark())
   startEngine()
   tellBlock()
   tellStyles()
   sweepStates()
+  sweepPhotos()
   ask("ext.list")
   if not prefs.met: onTop = pnWelcome
+  renewed()
 
 proc background() =
-  ## What plays goes on with the app away: a service of the system's holds it there.
-  let want = prefs.background and (block:
-    var on = false
+  ## What plays, and what is downloaded, goes on with the app away: a service of the system's holds it there.
+  var plays = false
+  if prefs.background:
     for l in lives.values:
-      if l.media.playing: on = true
-    on)
-  if want: servedAt = ui.now
-  if want and not serving and canRunService():
-    serving = startService("Qaws", tr("Playing in the background"))
-  elif serving and not want and ui.now - servedAt > 60_000:
-    stopService()
-    serving = false
+      if l.media.playing: plays = true
+  let (n, share) = downsGoing()
+  let want = if plays: "media" elif n > 0: "download" else: ""
+  if want.len > 0: servedAt = ui.now
+  # (a sound that stops for a moment -- the next song -- keeps its place)
+  if want.len == 0 and serving.len > 0 and serving == "media" and ui.now - servedAt < 60_000: return
+  let far = if want == "download": int(share * 100) else: -1
+  if want == serving and (want.len == 0 or far == servedFar): return
+  serving = want
+  servedFar = far
+  ask("away", want, (case want
+                     of "media": tr("Playing in the background")
+                     of "download": tr("Downloading")
+                     else: ""), $far)
 
 proc fromOutside() =
   ## Links and words other apps sent, and a page's notification pressed.
@@ -122,6 +153,7 @@ proc fromOutside() =
     if a.tag.startsWith("web:"):
       try: ask("answer", a.tag[4 .. ^1], """{"ok":true}""")
       except CatchableError: discard
+    elif a.tag == "download": openLib(ltDownloads)
     elif a.tag == "shortcut":
       case a.action
       of "new": startBar()
@@ -162,6 +194,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
   if away and not ui.paused:
     away = false
     ask("rest")
+    renewBack()
   when defined(qawsLog):
     if ui.paused: echo "QAWS away: frame ", ui.frameNo, " at ", ui.now
   language()
@@ -194,7 +227,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
         break
   if backPressed():
     if goBack(): cancelClose()
-    elif serving or playing() != 0: cancelClose()
+    elif serving.len > 0 or playing() != 0: cancelClose()
 
   if full: fill(whole, color(0, 0, 0)) else: drawGround(whole)
 
@@ -209,6 +242,8 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
   let desk = parted and halfB.y > 0 and halfA.h >= dp(180) and halfB.h >= dp(150)       # (it stands on a table)
   let book = parted and halfB.x > 0 and min(halfA.w, halfB.w) >= dp(270) and not pipped # (held as a book)
   phoneNow = phone
+  # (a question is a page of its own on a phone, a window in the middle of a wide screen)
+  dialogPages = if phone: dpPages else: dpWindows
   narrowNow = narrow
   bookNow = book
   deskNow = desk
@@ -274,7 +309,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
   let seen = rect(area.x, area.y, area.w, area.h - pageFoot)
   covered = ui.popup != 0 or barOpen or asks.len > 0 or peeked.open or siteCard or extPopup.id != 0 or sideFloat or
             spaceEdit >= 0 or onTop != pnNone or drag.on or finding or styleFor.len > 0 or sel.on or toastTill > ui.now or sheetAt.w > 0 or
-            (t0 > 0 and t0 < 1) or pip.id != 0 or ui.curDialog != 0
+            (t0 > 0 and t0 < 1) or pip.id != 0 or ui.curDialog != 0 or tipOpen() or downsOpen
 
   # ---- the page, or what lies in its place ----
   if full:
@@ -288,6 +323,10 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
   elif onTop == pnNone:
     drawPages(area, bar)
     for (id, r) in pageRects: setFoot(id, (if floats0: fh else: 0), (if floats0: fh - pageFoot else: 0))
+    if siteCard or downsOpen or extPopup.id != 0:
+      # (a press beside a card closes it, and does nothing to the page there)
+      for (id, r) in pageRects:
+        withId(id): discard interact(idOf("beside"), r, focusable = false)
   else:
     case onTop
     of pnLibrary: library(area)
@@ -298,9 +337,12 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
     of pnWelcome: welcome(area)
     of pnEasel: easelPanel(area)
     of pnSpaces: spacesPanel(area)
+    of pnSpeed: speedPanel(area)
+    of pnTips: tipsPanel(area)
     of pnNone: discard
 
   if onTop != pnReader: readerGone()
+  if onTop != pnSpeed: endProbe()
   if onTop != pnEasel: easelGone()
   if noted: notesColumn(nr, large = false)
   if noted and not book:
@@ -369,22 +411,30 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
           if canInput() and ui.pressed and not over(fr): sideFloat = false
           elif canHover() and not fingers() and not ui.mouseDown and ui.mouseMoved and
                not over(rect(fr.x - dp(30), fr.y - dp(30), fr.w + dp(60), fr.h + dp(60))): sideFloat = false
+    drawPull(seen)
+    if not beside and not sideFloat and not desk: drawSpaceName(seen)
     drawFind(seen)
     drawSelection()
+    drawOffer()
     drawSiteCard(seen, Rect())
     styleCard(seen)
     drawExtPopup(seen)
     drawPeek()
+    if not (siteCard or downsOpen or extPopup.id != 0): drawTip(seen)
   drawPip(area)
   if not pipped:
     if not full:
       drawDrag()
       sideMenus()
+    if not full: drawDowns(rect(safe.x, safe.y, safe.w, foot - safe.y))
     pageMenus()
-    noteMenus()
+    downsMenu()
+    aboveKeys: noteMenus()
     footMenus()
     spaceCard()
     ownDialogs()
+    backupDialogs()
+    photoDialogs()
     drawBar()
     drawAsks()
     drawToast()
@@ -403,6 +453,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
   var on: seq[int]
   for (id, r) in pageRects: on.add id
   if extPopup.id != 0: on.add extPopup.id
+  if probing(): on.add -900_000
   if pip.id != 0: on.add pip.id
   if popAsked.id != 0 and popAsked.id notin on and live(popAsked.id) != nil: on.add popAsked.id
   for id in on:
@@ -413,6 +464,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
     lastFocus = a
     if live(a) != nil: setActive(a, true, front = true)
   wasOn = on
+  holdPage(if sel.on: sel.id elif asks.len > 0: tabOf(asks[0].j{"k"}.getStr) elif offer.on: offer.tab else: 0)
   padsOff()
   tellMedia()
   background()
@@ -422,7 +474,25 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
     floatsTold = floats
     setAutoPip(floats, (if pip.id != 0: pip.w else: 16), (if pip.id != 0: pip.h else: 9))
   tend()
+  renewTend()
+  tipsTend(not covered and not full and onTop == pnNone and a > 0 and not typing and toastTill < ui.now)
   keepSome()
   freshStart = false
+  # (another size: the first frames of it still go to the picture as it was -- a phone unfolded had its window in a
+  # corner till it was touched --, so it is drawn for a moment more)
+  if sizeWas != (ui.w, ui.h):
+    if sizeWas != (0, 0): sizeAt = ui.now
+    sizeWas = (ui.w, ui.h)
+  if sizeAt > 0:
+    if ui.now - sizeAt < 1400:
+      ui.redraw = true
+      wakeIn(60)
+    else: sizeAt = 0
+  # (the device's Arabic letters made ready once the start is over, not in the first frame that needs them)
+  if not lettersReady and ui.now > 2500:
+    lettersReady = true
+    discard systemGlyph(0x0628)
+    discard systemGlyph(0x0628, bold = true)
+  elif not lettersReady: wakeIn(2600)
 
 keepNow(wait = true)

@@ -3,3 +3,5 @@ provider android:name=net.foxoman.qaws.QawsStart android:authorities=net.foxoman
 # (the engine's crash helper: a process of its own, 20 MB, that would write down for Mozilla how the engine fell
 # over. Qaws sends nothing, and has the crash reporter off -- Qaws.java, startFile --: not started)
 service android:name=org.mozilla.gecko.crashhelper.CrashHelper android:enabled=false tools:replace=android:enabled
+# (what holds Qaws awake with the app away: a page's sound that plays on (2), a download on its way (1))
+service android:name=net.foxoman.qaws.QawsService android:exported=false android:foregroundServiceType=0x3

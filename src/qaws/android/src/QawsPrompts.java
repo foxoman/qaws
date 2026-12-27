@@ -131,7 +131,8 @@ final class QawsPrompts {
       @Override public GeckoResult<PromptResponse> onLoginSave(GeckoSession g, AutocompleteRequest<Autocomplete.LoginSaveOption> p) {
         if (t.priv || p.options.length == 0) return GeckoResult.fromValue(p.dismiss());
         Autocomplete.LoginEntry e = p.options[0].value;
-        return ask(t, p, Qaws.j("kind", "savelogin", "from", s(e.origin), "user", s(e.username)), a -> p.confirm(p.options[0]));
+        return ask(t, p, Qaws.j("kind", "savelogin", "from", s(e.origin), "user", s(e.username),
+            "known", QawsLogins.has(Qaws.act, e.origin, e.username)), a -> p.confirm(p.options[0]));
       }
       @Override public GeckoResult<PromptResponse> onLoginSelect(GeckoSession g, AutocompleteRequest<Autocomplete.LoginSelectOption> p) {
         JSONArray l = new JSONArray();

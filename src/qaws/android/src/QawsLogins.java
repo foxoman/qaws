@@ -88,6 +88,16 @@ final class QawsLogins {
     write(c);
   }
 
+  /** (that name is kept for that site) */
+  static synchronized boolean has(Context c, String origin, String user) {
+    JSONArray l = read(c);
+    for (int i = 0; i < l.length(); i++) {
+      JSONObject x = l.optJSONObject(i);
+      if (x.optString("origin").equals(origin) && x.optString("user").equals(user == null ? "" : user)) return true;
+    }
+    return false;
+  }
+
   /** One kept: the same site and name again is the same one, its password the new. */
   static synchronized void add(Context c, JSONObject o) {
     JSONArray l = read(c);

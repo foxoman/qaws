@@ -27,15 +27,32 @@ type
     text*: string
     can*: seq[string]
     editable*: bool
+    goes*: bool                    ## the page says they are no longer chosen, but their buttons are being pressed
+  Offer* = object
+    ## A kept sign-in that fits the field being written in: offered in a small bar over the page's foot. It asks
+    ## for nothing -- the page keeps the keyboard, and what is typed is typed.
+    on*: bool
+    id*, tab*: int                 ## what the engine is answered by; whose page it is
+    users*: seq[string]
+    at*, goneAt*: int              ## since when; when the engine took it back (0: it has not)
   ReaderPage* = object
     title*, by*, site*, html*, url*: string
     words*: int
     rtl*, busy*: bool
 
+const PullFar* = 88                 ## how far down a page is drawn to load again (design pixels)
+
 var
+  pictured*: HashSet[int]          ## tabs whose kept picture is a newer one than was read
+  pulledAt* = -10_000
   peeked*: Peek
   pageMenu*: MenuOn                ## the page's menu asked for (a link's, a picture's)
   sel*: Sel                        ## words chosen in a page
+  selBar*: Rect                    ## ... and where their buttons are
+  loginsChanged*: bool             ## the kept sign-ins are not as they were read
+  offer*: Offer
+  offerBar*: Rect                  ## where the offer is ("" while none is shown)
+  offerShut*: seq[int]             ## tabs whose offer was closed: none more till another page is there
   reader*: ReaderPage
   extPopup*: tuple[id: int, ext: string, at: int]     ## an add-on's popup (id under 0; 0: none)
   pip*: tuple[id: int, w, h: int]  ## the tab whose video is in the small window, and its shape (id 0: none)
@@ -57,6 +74,8 @@ var
   noteSnap*: int                   ## a picture of the page was asked for, for this note
   noteAdds*: seq[tuple[id: int; text, url, title: string]]    ## words of a page's to go into a note (0: a new one)
   spaceEdit*: int = -1             ## the space whose name and color are being changed
+  onTold*: proc (event: string; id: int; j: JsonNode): bool   ## (what the speed test listens to; true: that was all)
+  onOpenDown*: proc (d: Down)      ## a downloaded file opened (getlist.nim)
   toastUndo*: proc ()              ## what "Undo" does, while its toast shows
   toastText*: string
   toastTill*: int
@@ -65,6 +84,7 @@ var
   nextOdd = 0                      ## (numbers for tabs that are no row's: under 0)
   quickLinks*: seq[string]
   closedStack*: seq[int]           ## (the archive's newest are the last closed)
+  emptied: Table[int, int]         ## a window a tab opened that showed nothing itself, and that tab: it goes as the window has its page
   openers: Table[int, int]         ## the tab each one came out of: closed, it is shown again
   textFor*: int
   sideFloat*: bool                 ## the sidebar over the page, while it is away
@@ -78,6 +98,8 @@ var
   onShape*: proc (dpi: int) {.nimcall.}   ## the screen is another one, or set larger or smaller
   noteCame: bool                   ## (the notes were beside the page, until there was no room)
   siteCard*: bool                  ## the site's own card (its lock, its settings)
+  spaceCame*: int                  ## (`ui.now` the space on the screen was gone to)
+  pull*: tuple[id, by: int; go: bool]   ## the page drawn down at its top, how far (the screen's pixels); far enough
 
 proc odd(): int =
   dec nextOdd
@@ -116,6 +138,21 @@ proc spaceOf(id: int): int =
   let w = m.find(id)
   if w.i < 0 or w.section == scFavorites: m.at else: w.space
 
+proc undress(id: int) =
+  ## The picture kept of tab `id`'s page over its place, read off the frame.
+  if not prefs.pictures: return
+  let f = pictureFile(id)
+  var j: Job[Bitmap]
+  j = job(proc (): Bitmap {.gcsafe.} =
+    {.cast(gcsafe).}: (if fileExists(f): loadPicture(f) else: nil),
+    onDone = proc () =
+      if j.value != nil and prefs.pictures: dressed(id, j.value)
+      j = nil)
+
+proc pictureFor(id: int; private: bool): string =
+  ## (where the engine's side keeps how the page of tab `id` looks)
+  if prefs.pictures and not private: pictureFile(id) else: ""
+
 proc wake*(id: int) =
   ## Tab `id` opened in the engine, or woken where it was.
   let l = live(id)
@@ -126,7 +163,24 @@ proc wake*(id: int) =
     if u.len == 0: return
     let st = if l == nil and not s.private: stateKept(id) else: ""
     openTab(id, u, profile = s.profile, private = s.private, desktop = r.desktop,
-            shield = hostOf(u) notin prefs.spared, zoom = (if r.zoom > 0: r.zoom else: 100), state = st)
+            shield = hostOf(u) notin prefs.spared, zoom = (if r.zoom > 0: r.zoom else: 100), state = st,
+            picture = pictureFor(id, s.private))
+    if not s.private: undress(id)
+
+proc bring(id: int; there = false) =
+  ## Tab `id` woken if it sleeps, its picture over it till it is there. `there`: it is on the screen already.
+  let up = live(id)
+  if up != nil and up.started and not up.asleep:
+    lookAt(id, there)
+    if not there and up.painted and not privateRow(id): undress(id)
+  else:
+    wake(id)
+    lookAt(id, false)
+
+proc keepsPicture(id: int) =
+  ## (a tab the engine made itself: its page is kept as it looks too)
+  let f = pictureFor(id, privateRow(id))
+  if f.len > 0: tell(id, "picture", f)
 
 proc endPip*() =
   ## The video back in its page.
@@ -139,6 +193,7 @@ proc endPip*() =
 proc show*(id: int) =
   ## Tab `id` on the screen.
   if id <= 0: return
+  let onScreen = onTop == pnNone and id in panes()
   let w = m.find(id)
   if w.i < 0: return
   # (a video that plays goes on in the small window as its tab is left; back in its tab, it is the page's)
@@ -156,7 +211,7 @@ proc show*(id: int) =
   onTop = pnNone
   siteCard = false
   lastFocus = id
-  wake(id)
+  bring(id, onScreen and was == id)
   changed()
 
 proc popped(id: int; w, h: int; auto: bool) =
@@ -177,16 +232,58 @@ proc settle*() =
   if ui.now - popAsked.at > Wait: popAsked = (0, 0)
   else: wakeIn(Wait - (ui.now - popAsked.at) + 1)
 
+# ---- a page begun before it is asked for ------------------------------------------------------------
+
+var ahead: tuple[id: int; url, profile: string; at: int]
+
+proc dropAhead*() =
+  ## The page begun while an address was typed is not the one that was gone to.
+  if ahead.id == 0: return
+  closeTab(ahead.id)
+  ahead = (0, "", "", 0)
+
+proc loadAhead*(url: string) =
+  ## `url` begun out of sight: gone to in a moment, it is there. One at a time, never for a private space, and
+  ## not where data costs or memory is short.
+  if ahead.id != 0:
+    if ahead.url == url: return
+    dropAhead()
+  if not prefs.early or prefs.power == 0 or prefs.autoplay == 0 or m.cur.private or smallScreen and deviceMemory() in 1'i64 .. 3_000_000_000'i64 or
+     memoryPressure() != mpNone or metered(): return
+  let n = odd()
+  openTab(n, url, profile = m.cur.profile, desktop = computerNow(), shield = hostOf(url) notin prefs.spared)
+  ahead = (n, url, m.cur.profile, ui.now)
+
+proc ownAhead(id: int; url: string; s: Space): bool =
+  ## Row `id` is of the page begun already: its session is given to it, with what it said meanwhile.
+  if ahead.id == 0 or ahead.url != url or ahead.profile != s.profile or s.private: return
+  let l = live(ahead.id)
+  if l == nil or l.gone: return
+  hand(ahead.id, id)
+  ahead = (0, "", "", 0)
+  let x = live(id)
+  withRow(m, id, r):
+    if x.url.startsWith("http"): r.url = x.url
+    if x.title.len > 0: r.title = x.title
+    if x.icon.len > 0: r.icon = x.icon
+    if x.url.startsWith("http"): visited(r.url, r.title)
+  tell(id, "picture", pictureFor(id, false))
+  tell(id, "tell", """{"t":"look"}""")
+  true
+
 proc newTab*(url: string; space = -1; front = true; under = 0): int {.discardable.} =
   let s = if space >= 0: space else: m.at
   result = m.addTab(url, space = s, front = front, under = under)
   withRow(m, result, r): r.desktop = computerNow()
   if under > 0: openers[result] = under
-  if front: show(result)
+  if front:
+    discard ownAhead(result, url, m.spaces[s])
+    show(result)
   else:
     # (behind: opened all the same, so it is there when it is wanted)
     let sp = m.spaces[s]
-    openTab(result, url, profile = sp.profile, private = sp.private, desktop = computerNow(), shield = hostOf(url) notin prefs.spared)
+    openTab(result, url, profile = sp.profile, private = sp.private, desktop = computerNow(), shield = hostOf(url) notin prefs.spared,
+            picture = pictureFor(result, sp.private))
     setActive(result, false)
   changed()
 
@@ -262,13 +359,14 @@ proc goSpace*(i: int) =
   ## Another space on the screen, at the tab it was left at.
   if i notin 0 .. m.spaces.high or i == m.at: return
   m.at = i
+  spaceCame = ui.now
   sel.on = false
   siteCard = false
   if onTop notin [pnSettings, pnLibrary, pnAddons]: onTop = pnNone
   let a = activeId()
   if a > 0:
     if not m.has(a): m.cur.active = 0
-    else: wake(a)
+    else: bring(a)
   haptic(hTap)
   changed()
 
@@ -738,7 +836,7 @@ type ActKind* = enum
   acSplitDown, acUnsplit, acReader, acFind, acDesktop, acTranslate, acPip, acShot, acPdf, acPrint, acShare, acCopy, acStyle,
   acBlock, acArchive, acHistory, acDownloads, acNotes, acNewNote, acAddons, acGetAddons, acSettings, acNewSpace, acNewFolder,
   acClear, acSleepAll, acDuplicate, acDark, acFull, acZoomIn, acZoomOut, acZoomReset, acPasswords, acDefault, acTop,
-  acLater, acLaterList, acAsk, acTidy, acSpaces, acEasel, acEasels, acLive, acSource, acCapture
+  acLater, acLaterList, acAsk, acTidy, acSpaces, acEasel, acEasels, acLive, acSource, acCapture, acSpeed, acTips, acNextPane
 
 type Act* = tuple[kind: ActKind, name, icon, keys, also: string]
 
@@ -750,7 +848,7 @@ const Acts*: seq[Act] = @[
   (acHardReload, "Reload Without the Cache", "rotate-cw", "Ctrl+Shift+R", "force refresh"),
   (acSide, "Show or Hide the Sidebar", "panel-left", "Ctrl+S", "compact mode"),
   (acSplit, "Split View", "columns-2", "Ctrl+\\", "side by side"), (acSplitDown, "Split View, One Over the Other", "rows-2", "Ctrl+Shift+\\", ""),
-  (acUnsplit, "Leave the Split", "maximize-2", "", ""), (acReader, "Reader", "book-open", "Ctrl+Alt+R", "read article"),
+  (acUnsplit, "Leave the Split", "maximize-2", "", ""), (acNextPane, "Next Page of the Split", "columns-2", "F6", "pane focus other side"), (acReader, "Reader", "book-open", "Ctrl+Alt+R", "read article"),
   (acFind, "Find on Page", "search", "Ctrl+F", ""), (acDesktop, "Desktop Site", "monitor", "Ctrl+Shift+D", "mobile tablet"),
   (acTranslate, "Translate Page", "languages", "", "language arabic english"), (acPip, "Video in a Small Window", "picture-in-picture-2", "", "pip"),
   (acShot, "Screenshot of the Whole Page", "camera", "Ctrl+Shift+E", "capture picture"), (acPdf, "Save as PDF", "file-text", "", ""),
@@ -770,6 +868,7 @@ const Acts*: seq[Act] = @[
   (acAsk, "Ask About This Page", "sparkles", "Ctrl+Shift+K", "ai chatgpt claude summarize"), (acLive, "New Live Folder", "newspaper", "", "rss feed news"),
   (acEasel, "New Easel", "palette", "", "draw sketch whiteboard board"), (acEasels, "Easels", "palette", "", "drawings"),
   (acCapture, "Capture to an Easel", "camera", "", "screenshot draw annotate"), (acSource, "Page Source", "code", "", "html view"),
+  (acSpeed, "Speed Test", "gauge", "", "fast slow memory benchmark measure"), (acTips, "Tips and Gestures", "sparkles", "", "help how gestures"),
   (acDefault, "Make Qaws the Default Browser", "check", "", ""), (acSettings, "Settings", "settings", "Ctrl+,", "preferences options")]
 
 const PageTools*: seq[tuple[kind: ActKind; name, icon: string]] = @[
@@ -900,6 +999,14 @@ proc act*(k: ActKind) =
       captureAsked = true
       tell(a, "snap", capturePath(), "1600")
   of acLive: liveAsk = true
+  of acNextPane:
+    let ps = panes()
+    if ps.len > 1:
+      m.cur.active = ps[(ps.find(activeId()) + 1) mod ps.len]
+      lastFocus = 0                       # (the keys go with it)
+      changed()
+  of acSpeed: onTop = pnSpeed
+  of acTips: onTop = pnTips
   of acSource: tell(a, "source")
   of acTop: tell(a, "tell", """{"t":"top"}""")
 
@@ -923,6 +1030,7 @@ proc doKey*(name: string): bool =
   of "Ctrl+O":
     if peeked.open: keepPeek()
   of "F9": act(acSide)
+  of "F6": act(acNextPane)
   of "F5": act(acReload)
   of "F3": act(acFind)
   of "Ctrl+Tab": nextTab(1)
@@ -959,6 +1067,8 @@ proc goBack*(): bool =
     finding = false
     tell(a, "find", "", "1")
   elif styleFor.len > 0: endStyle()
+  elif ui.focus != 0 and (onTop == pnNote or keyboardRect().h > 0):
+    ui.focus = 0                          # (out of what is written in first: a page is not closed from inside a note)
   elif sel.on:
     sel.on = false
     tell(sel.id, "selection", "UNSELECT")
@@ -985,6 +1095,17 @@ var mediaTold = ""
 
 proc said(event: string; j: JsonNode) =
   let id = tabOf(j{"k"}.getStr)
+  if onTold != nil and onTold(event, id, j): return
+  if id != 0 and id == ahead.id and event in ["ask", "window", "popup", "leaves", "other", "close", "download", "gone", "select", "menu"]:
+    # (a page nobody has gone to yet asks for something: it is not what a page begun ahead is for)
+    if event == "ask": answer(j{"id"}.getInt, %*{"ok": false})
+    let k = j{"key"}.getStr
+    if k.len > 0:
+      let n = odd()
+      adopt(n, k)
+      closeTab(n)
+    dropAhead()
+    return
   case event
   of "wallpaper":
     wallAsked = false
@@ -997,6 +1118,14 @@ proc said(event: string; j: JsonNode) =
       if r.url != u:
         r.url = u
         changed()
+    if u notin ["", "about:blank"] and emptied.hasKey(id):
+      let e = emptied[id]
+      emptied.del id
+      let o = live(e)
+      if o != nil and o.url in ["", "about:blank"] and not o.canBack:
+        let was = m.archive.len
+        closeRow(e, quiet = true)
+        if m.archive.len > was: m.archive.delete(0)
   of "title":
     let t = j{"title"}.getStr
     if id == peeked.id and peeked.open: peeked.title = t
@@ -1016,12 +1145,13 @@ proc said(event: string; j: JsonNode) =
     case j{"t"}.getStr
     of "icon":
       let u = j{"href"}.getStr
+      let hidden = privateRow(id)
+      if j{"data"}.getStr.len > 0: keepIcon(u, rowUrl(id), j{"data"}.getStr, toDisk = not hidden)
       if id == peeked.id and peeked.open: peeked.icon = u
-      if not privateRow(id):
-        withRow(m, id, r):
-          if r.icon != u:
-            r.icon = u
-            changed()
+      withRow(m, id, r):
+        if r.icon != u:
+          r.icon = u
+          if not hidden: changed()
     of "took":
       let l = live(id)
       if l != nil: l.took = (j{"seen"}.getInt, j{"done"}.getInt, j{"parts"}.getInt)
@@ -1058,6 +1188,18 @@ proc said(event: string; j: JsonNode) =
           m.styles[i].hidden.add s
           tryStyle()
     else: discard
+  of "look": pictured.incl id
+  of "pull":
+    # (drawn down at its top: let go far enough down, it loads again)
+    let by = j{"by"}.getInt div max(1, pxScale)
+    let far = by >= dp(PullFar)
+    if far and not pull.go: haptic(hTap)
+    if j{"up"}.getBool:
+      if j{"done"}.getBool and pull.go and id != 0:
+        tell(id, "reload", "0")
+        pulledAt = ui.now
+      pull = (0, 0, false)
+    else: pull = (id, by, far)
   of "shape":
     if onShape != nil: onShape(j{"dpi"}.getInt)
   of "foot":
@@ -1077,13 +1219,20 @@ proc said(event: string; j: JsonNode) =
       let n = m.addTab(u, space = m.at)
       withRow(m, n, r): r.desktop = desk
       adopt(n, key)
+      keepsPicture(n)
       show(n)
     else:
       let n = m.addTab(u, space = (if sp >= 0: sp else: m.at), front = true, under = max(0, id))
-      if id > 0: openers[n] = id
+      # (a PDF sent as a file to keep is shown in a window of its own: a tab opened for nothing else goes)
+      let o = live(id)
+      let empty = o != nil and o.url in ["", "about:blank"] and rowUrl(id) notin ["", "about:blank"] and not o.canBack and
+                  m.find(id).section == scToday
+      if id > 0 and not empty: openers[n] = id
       withRow(m, n, r): r.desktop = desk
       adopt(n, key)
+      keepsPicture(n)
       show(n)
+      if empty: emptied[n] = id        # (when that window has it: the tab still brings it)
   of "addontab":
     let n = tabOf(j{"key"}.getStr)
     if n > 0 and not j{"front"}.getBool: discard
@@ -1108,6 +1257,13 @@ proc said(event: string; j: JsonNode) =
       asks.add Asked(kind: "app", j: j, at: ui.now)
   of "openurl": newTab(j{"url"}.getStr)
   of "noapp": tell2("No app here opens this")
+  of "toobig":
+    # (a large picture: its own app shows it better than a tab)
+    if id > 0:
+      let was = m.archive.len
+      closeRow(id, quiet = true)
+      if m.archive.len > was: m.archive.delete(0)
+    ask("dl.open", j{"url"}.getStr, "", "")
   of "menu":
     pageMenu = MenuOn(id: id, x: j{"x"}.getInt, y: j{"y"}.getInt, kind: j{"type"}.getInt, link: j{"link"}.getStr,
                       text: j{"text"}.getStr, src: j{"src"}.getStr, alt: j{"alt"}.getStr)
@@ -1117,15 +1273,41 @@ proc said(event: string; j: JsonNode) =
     # (a caret put somewhere, nothing chosen and nothing to do with it: no bar for that)
     sel = Sel(on: c.len > 0 and (j{"text"}.getStr.len > 0 or "PASTE" in c or "COPY" in c), id: id, r: rect(j{"x"}.getInt, j{"y"}.getInt, j{"w"}.getInt, j{"h"}.getInt), text: j{"text"}.getStr,
               can: c, editable: (j{"flags"}.getInt and 2) != 0)
-  of "unselect": sel.on = false
-  of "ask": asks.add Asked(id: j{"id"}.getInt, kind: j{"kind"}.getStr, j: j, text: j{"value"}.getStr(j{"user"}.getStr), at: ui.now)
+  of "pressed":
+    # (a page of a split touched: its touches go straight to the engine, which says so -- it is the one in use now)
+    if id != activeId() and id in panes():
+      m.cur.active = id
+      lastFocus = id
+      changed()
+  of "unselect":
+    # (a finger on the buttons right now: they stay till it is lifted, or its press would come to nothing)
+    if sel.on and selBar.w > 0 and ui.mouseDown and mouseIn(selBar): sel.goes = true
+    else: sel.on = false
+  of "ask":
+    case j{"kind"}.getStr
+    of "picklogin":
+      if id in offerShut or (id notin panes() and id != peeked.id) or j{"users"}.len == 0: answer(j{"id"}.getInt, %*{"ok": false})
+      else:
+        var l: seq[string]
+        for u in j{"users"}.getElems: l.add u.getStr
+        if offer.on and offer.goneAt == 0 and offer.id != j{"id"}.getInt: answer(offer.id, %*{"ok": false})
+        offer = Offer(on: true, id: j{"id"}.getInt, tab: id, users: l, at: (if offer.on and offer.tab == id: offer.at else: ui.now))
+    of "savelogin":
+      if hostOf(j{"from"}.getStr) in prefs.neverKeep: answer(j{"id"}.getInt, %*{"ok": false})
+      else: asks.add Asked(id: j{"id"}.getInt, kind: "savelogin", j: j, text: j{"user"}.getStr, at: ui.now)
+    else: asks.add Asked(id: j{"id"}.getInt, kind: j{"kind"}.getStr, j: j, text: j{"value"}.getStr(j{"user"}.getStr), at: ui.now)
   of "unask":
+    # (each letter typed makes the engine take its offer back and make it anew: it stands a moment, not to blink)
+    if offer.on and offer.id == j{"id"}.getInt: offer.goneAt = ui.now
     for i in 0 ..< asks.len:
       if asks[i].id == j{"id"}.getInt:
         asks.delete(i)
         break
   of "key": discard doKey(j{"name"}.getStr)
   of "start":
+    let shut = offerShut.find(id)
+    if shut >= 0: offerShut.del(shut)
+    if offer.on and offer.tab == id: offer.on = false
     if pip.id == id and id != 0:                       # (a new page: its video went with the old)
       layOver(id, false)
       pip = (0, 0, 0)
@@ -1134,6 +1316,13 @@ proc said(event: string; j: JsonNode) =
       layOver(id, false)
       pip = (0, 0, 0)
     if id == activeId(): tell2("This page stopped working")
+  of "filed":
+    # (a tab opened for what turned out to be a file: there is no page in it, and it goes)
+    let l = live(id)
+    if l != nil and l.url in ["", "about:blank"] and m.find(id).section == scToday and not l.canBack:
+      let was = m.archive.len
+      closeRow(id, quiet = true)
+      if m.archive.len > was: m.archive.delete(0)
   of "download":
     let n = j{"id"}.getInt
     var at = -1
@@ -1142,26 +1331,51 @@ proc said(event: string; j: JsonNode) =
     if at < 0:
       downs.insert(Down(id: n, at: ui.now, since: ui.now, private: privateRow(activeId())), 0)
       at = 0
-      tell2("Downloading", proc () = openLib(ltDownloads), "Show")
+      tell2(tr("Downloading") & " " & j{"name"}.getStr, proc () = openLib(ltDownloads), "Show")
     template d: untyped = downs[at]
     d.name = j{"name"}.getStr
     d.url = j{"url"}.getStr
     d.mime = j{"mime"}.getStr
     d.size = j{"size"}.getBiggestInt
-    d.got = j{"got"}.getBiggestInt
+    let got = j{"got"}.getBiggestInt
+    if got != d.got: d.heard = ui.now
+    d.got = got
     d.uri = j{"uri"}.getStr
+    let before = d.state
     d.state = j{"state"}.getStr
+    d.parts = j{"parts"}.getBool
     if ui.now - d.since > 700:
       let s = float(d.got - d.was) / (float(ui.now - d.since) / 1000)
       d.speed = if d.speed <= 0: s else: d.speed * 0.6 + s * 0.4
       d.was = d.got
       d.since = ui.now
-    if d.state != "going": dirtyDowns = max(1, ui.now)
+    if d.state != "going" or before != "going" or ui.now - downsKept > 4000:
+      dirtyDowns = max(1, ui.now)
+      downsKept = ui.now
+    if d.state == "failed":
+      let why = j{"why"}.getStr
+      if why.len > 0 and why != "null": troubles.add "download: " & why
+    if d.state == "done":
+      d.when0 = nowSec()
+      downsNew = onTop != pnLibrary or libTab != ltDownloads
     if d.state == "done" and ui.paused: discard notify(tr("Downloaded"), d.name, tag = "download")
     if d.state == "done":
       let x = d
-      tell2(tr("Downloaded") & " " & d.name, proc () = ask("dl.open", x.uri, x.mime), "Open")
-    elif d.state == "failed": tell2(tr("Not downloaded:") & " " & d.name)
+      tell2(tr("Downloaded") & " " & d.name, proc () = onOpenDown(x), "Open")
+    elif d.state == "failed": tell2(tr("Not downloaded:") & " " & d.name, proc () = openLib(ltDownloads), "Show")
+  of "downlost":
+    for i in 0 ..< downs.len:
+      if downs[i].id == j{"id"}.getInt:
+        downs.delete(i)
+        break
+  of "filegone":
+    for d in downs.mitems:
+      if d.uri == j{"uri"}.getStr: d.state = "missing"
+    dirtyDowns = max(1, ui.now)
+    tell2("The file was moved or deleted")
+  of "nofolder": tell2("No file manager here can open the folder")
+  of "installthere": tell2("Install it from the folder")
+  of "allowinstall": tell2("Allow Qaws to install apps, then press the file again")
   of "snap":
     if noteSnap > 0:
       noteAdds.add (noteSnap, "", "", "")
@@ -1239,6 +1453,7 @@ proc said(event: string; j: JsonNode) =
   of "translated":
     if not j{"ok"}.getBool: tell2("This page could not be translated")
   of "logins":
+    loginsChanged = true
     let s = j{"saved"}.getStr
     if s.len > 0: tell2(tr("Password kept for") & " " & hostOf(s))
   of "notify":

@@ -5,9 +5,9 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
-import std/[math, strutils, tables]
+import std/[algorithm, math, strutils, tables]
 import retroui, retroui/[system, device, allow, picture]
-import model, omni, engine, state, look, acts
+import model, omni, engine, state, look, acts, getlist, renew
 
 type
   Spot = object
@@ -70,7 +70,7 @@ proc press(id: RowId; r: Rect; h: Hit; folder: bool): bool =
   if h.swiped in {sdLeft, sdRight} and not drag.on:
     swipeFrom = if h.swiped == sdLeft: 1 else: -1
   if h.held and heldId == 0 and not drag.on:
-    if pointerIsFinger and ui.mouseDown:
+    if finger() and ui.mouseDown:
       heldId = id
       (heldX, heldY) = (ui.mx, ui.my)
       haptic(hTap)
@@ -79,7 +79,7 @@ proc press(id: RowId; r: Rect; h: Hit; folder: bool): bool =
       menuId = id
       openPopupMenu("qaws:row", ui.mx, ui.my)
   # (the mouse drags at once; a finger after its hold)
-  if h.dragging and not pointerIsFinger and not drag.on and (abs(h.x - h.startX) > dp(6) or abs(h.y - h.startY) > dp(6)):
+  if h.dragging and not finger() and not drag.on and (abs(h.x - h.startX) > dp(6) or abs(h.y - h.startY) > dp(6)):
     drag = Drag(on: true, id: id, x: ui.mx, y: ui.my, dx: h.startX - r.x, dy: h.startY - r.y)
   h.clicked and heldId == 0 and not drag.on
 
@@ -195,7 +195,9 @@ proc splitRow(ids: seq[RowId]; r: Rect; space: int) =
     let w0 = m.find(id)
     if w0.i < 0: continue
     let cell = mir(rect(r.x + k * w, r.y, (if k == n - 1: r.w - k * w else: w), r.h), r)
-    drawTab(cell, m.row(w0), w0.section, m.spaces[space].active == id and false, narrow = true)
+    let mine = on and m.spaces[space].active == id
+    if mine: roundRect(inset(cell, dp(3)), dpf(9), withAlpha(pal.accent, if pal.dark: 84 else: 46))
+    drawTab(cell, m.row(w0), w0.section, false, narrow = true)
     if k > 0:
       let x = cell.x
       fill(rect(x, r.y + dp(11), max(1, dp(1)), r.h - dp(22)), withAlpha(pal.ink, 40))
@@ -396,10 +398,18 @@ proc addressPill(r: Rect) =
     if iconButton("link", "link", "Copy Link", c1, size = 16, radius = 8).clicked: copyLink(a)
     if iconButton("site", "sliders-horizontal", "This Site", c2, size = 16, radius = 8, on = siteCard).clicked: siteCard = not siteCard
     room -= 2 * b
+    # (side by side with others: which of them this is, and what can be done with the split)
+    let sp = m.splitOf(a)
+    if sp >= 0:
+      let c0 = mir(rect(r.x + r.w - 3 * b - dp(4), r.y + (r.h - b) div 2, b, b), r)
+      over = over or mouseIn(c0)
+      if iconButton("splitchip", (if m.splits[sp].down: "rows-2" else: "columns-2"), "Split View", c0, ink = pal.accent, size = 17, radius = 8, on = true).clicked:
+        openPopupMenu("qaws:split", c0.x, r.y + r.h)
+      room -= b
     let bad = l != nil and l.security in {seOpen, seBroken} and u.startsWith("http")
     let ix = if bad: dp(22) else: 0
     if bad: icon("lock-open", mir(rect(r.x + dp(10), r.y, dp(16), r.h), r).x + dp(8), r.y + r.h div 2, dp(15), badColor())
-    let h0 = hostOf(u)
+    let h0 = placeOf(u)
     let words = if u.startsWith("moz-extension:"): tr("Add-on") elif h0.len > 0: h0 else: u
     say(r.x + dp(12) + ix, midY(r), words, pal.ink, w = room - ix)
   else:
@@ -444,35 +454,78 @@ proc nowPlaying(area: Rect): int =
   if h.clicked: show(id)
   r.h + dp(8)
 
-proc dock(r: Rect) =
-  ## The foot: the library, the spaces, what can be made.
+const StripHigh = 50                ## the spaces with their names, above the foot (design pixels)
+
+proc namesNow(high: int): bool = prefs.spaceNames and m.spaces.len > 1 and high >= dp(470)
+  ## Whether the spaces stand with their names in a row of their own: where there is height for it.
+
+proc spaceStrip(r: Rect) =
+  ## The spaces, each its icon and its name: pressed, it is gone to; held, what can be done with it; a tab
+  ## dragged onto one goes there. More of them than there is room for: those around the one shown.
+  dockSpots.setLen(0)
+  let n = m.spaces.len
+  let cw0 = clamp(r.w div n, dp(54), dp(104))
+  let fit = max(1, min(n, r.w div cw0))
+  let cw = min(r.w div fit, dp(104))
+  let first = if n > fit: clamp(m.at - fit div 2, 0, n - fit) else: 0
+  let x0 = r.x + (r.w - fit * cw) div 2
+  # (what marks the one shown slides from one to the next)
+  let k0 = m.at - first
+  let drawn = if swipeDx != 0 and m.spaces.len > 1: float(abs(swipeDx)) / float(max(1, r.w)) else: 0.0
+  let toward = m.at + (if swipeDx < 0: 1 else: -1) - first
+  var at = float(k0)
+  if drawn > 0 and toward in 0 ..< fit: at += (float(toward) - at) * clamp(drawn, 0, 1)
+  elif prefs.motion: at = animated(at, 200, "qaws:strip")
+  let mr = rtl(rect(x0 + int(at * float(cw)) + dp(2), r.y, cw - dp(4), r.h), r)
+  roundRect(mr, dpf(13), withAlpha(pal.accent, if pal.dark: 62 else: 38))
+  for k in 0 ..< fit:
+    let i = first + k
+    let c = mir(rect(x0 + k * cw, r.y, cw, r.h), r)
+    dockSpots.add c
+    let s = m.spaces[i]
+    withId(s.id):
+      let h = control(idOf("dock"), c, arTab, s.name, focusable = false, chosen = i == m.at)
+      let on = i == m.at
+      let to = drag.on and dropSpace == i
+      if to: roundRect(inset(c, dp(2)), dpf(13), withAlpha(pal.accent, 90))
+      elif not on and (h.down or (h.hover and canHover())): roundRect(inset(c, dp(2)), dpf(13), onGround(if h.down: 28 else: 13))
+      let ink = if on: pal.ink else: pal.soft
+      drawSpaceIcon(s, c.x + c.w div 2, c.y + dp(17), dp(18), ink)
+      let st = style(bold = on, size = 0.74)
+      say(c.x + dp(4), c.y + dp(29), s.name, ink, st, w = c.w - dp(8), align = 1)
+      if h.clicked: goSpace(i)
+      if h.held:
+        haptic(hTap)
+        menuSpace = i
+        openPopupMenu("qaws:space", c.x, c.y)
+
+proc dock(r: Rect; spaces = true) =
+  ## The foot: the library, the spaces -- `spaces`: they have no row of their own --, what can be made.
   let b = dp(36)
   let lr = mir(rect(r.x, r.y + (r.h - b) div 2, b, b), r)
-  var going = 0.0
-  var n = 0
-  for d in downs:
-    if d.state == "going":
-      inc n
-      going += (if d.size > 0: float(d.got) / float(d.size) else: 0.3)
   if iconButton("library", "archive", "Library", lr, ink = pal.soft, on = onTop == pnLibrary).clicked:
-    if onTop == pnLibrary: onTop = pnNone else: openLib(if n > 0: ltDownloads else: libTab)
-  if n > 0:
-    arc(float(lr.x + b div 2), float(lr.y + b div 2), dpf(15), -PI / 2, -PI / 2 + 2 * PI * max(0.04, going / float(n)), dpf(2), pal.accent)
+    if onTop == pnLibrary: onTop = pnNone else: openLib(libTab)
   let gr = mir(rect(r.x + b, r.y + (r.h - b) div 2, b, b), r)
   if iconButton("gear", "settings", "Settings", gr, ink = pal.soft, on = onTop == pnSettings).clicked:
     onTop = if onTop == pnSettings: pnNone else: pnSettings
     sideFloat = false
+  if renewing in {rsFound, rsReady}: disc(float(gr.x + gr.w) - dpf(8), float(gr.y) + dpf(8), dpf(4), pal.accent)
   let pr = mir(rect(r.x + r.w - b, r.y + (r.h - b) div 2, b, b), r)
   if iconButton("make", "plus", "New", pr, ink = pal.soft).clicked: openPopupMenu("qaws:make", pr.x, pr.y)
+  # (the downloads: always there where there is room, else once there is one)
+  let shown3 = not spaces or downs.len > 0
+  if shown3: downsButton("downs", mir(rect(r.x + 2 * b, r.y + (r.h - b) div 2, b, b), r))
+  if not spaces: return
   # the spaces, as many as fit; the rest in the menu
   dockSpots.setLen(0)
-  let room = r.w - 3 * b - dp(8)
+  let lead = if shown3: 3 * b else: 2 * b
+  let room = r.w - lead - b - dp(8)
   let cell = clamp(room div max(1, m.spaces.len), dp(22), dp(34))
   let fit = max(1, room div cell)
   var first = 0
   if m.spaces.len > fit: first = clamp(m.at - fit div 2, 0, m.spaces.len - fit)
   let shownN = min(fit, m.spaces.len)
-  let x0 = r.x + 2 * b + dp(4) + (room - shownN * cell) div 2
+  let x0 = r.x + lead + dp(4) + (room - shownN * cell) div 2
   for k in 0 ..< shownN:
     let i = first + k
     let cr = mir(rect(x0 + k * cell, r.y + (r.h - b) div 2, cell, b), r)
@@ -585,6 +638,7 @@ proc sideWants*(w: int): int =
   if sp.pinned.len == 0: result += dp(4)
   n += sp.today.len + 1
   result += dp(42) + (if prefs.tools.len > 0: dp(38) else: 0) + dp(34 + 26 + 4) + max(n, 1) * (rowH() + dp(2)) + dp(74) + dp(46)
+  if prefs.spaceNames and m.spaces.len > 1: result += dp(StripHigh + 4)
   let p = playing()
   if p != 0 and not (p in panes() and onTop == pnNone): result += dp(64)
 
@@ -635,7 +689,8 @@ proc drawSide*(r: Rect; float0 = false; bare = false) =
   let fh = favorites(rect(x, y, w, 0))
   if fh > 0: y += fh + dp(6)
   let dockH = dp(46)
-  var foot = r.y + r.h - dockH
+  let named = namesNow(r.h)
+  var foot = r.y + r.h - dockH - (if named: dp(StripHigh + 4) else: 0)
   let ph = nowPlaying(rect(x, y, w, foot - y))
   foot -= ph
   # the space's list -- and, drawn in by a finger, the next one's
@@ -655,7 +710,8 @@ proc drawSide*(r: Rect; float0 = false; bare = false) =
     list(rect(area.x + off + (if swipeDx != 0: swipeDx div 4 else: 0), area.y, area.w, area.h), m.at)
   popClip()
   swap(spots, spotsNext)
-  dock(rect(x, r.y + r.h - dockH, w, dockH - dp(4)))
+  if named: spaceStrip(rect(x, r.y + r.h - dockH - dp(StripHigh + 2), w, dp(StripHigh)))
+  dock(rect(x, r.y + r.h - dockH, w, dockH - dp(4)), spaces = not named)
   holdFrame()
   if swipeFrom != 0:
     let t = m.at + swipeFrom * dir
@@ -683,7 +739,7 @@ proc drawRail*(r: Rect) =
   template cell(): Rect = (let q = rect(x, y, b, b); y += b + dp(2); q)
   if iconButton("side", if prefs.right != arabic: "panel-right" else: "panel-left", "Show the Sidebar", cell(), ink = pal.soft).clicked: act(acSide)
   if iconButton("railnew", "plus", "New Tab", cell(), ink = pal.soft).clicked: startBar()
-  let dockH = 4 * (b + dp(2)) + dp(4)
+  let dockH = (if downs.len > 0: 5 else: 4) * (b + dp(2)) + dp(4)
   let foot = r.y + r.h - dockH
   # its tabs: favorites, kept, today's -- a line between
   let area = rect(r.x, y + dp(4), r.w, foot - y - dp(8))
@@ -749,6 +805,7 @@ proc drawRail*(r: Rect) =
     openPopupMenu("qaws:space", sr.x, sr.y)
   elif sh.clicked: openPopupMenu("qaws:goto", sr.x + b, sr.y)
   if iconButton("railnotes", "notebook-pen", "Notes", cell(), ink = if noteHere() > 0: pal.accent else: pal.soft, on = noteSide or onTop == pnNote).clicked: act(acNotes)
+  if downs.len > 0: downsButton("raildowns", cell())
   if iconButton("raillib", "archive", "Library", cell(), ink = pal.soft, on = onTop == pnLibrary).clicked:
     if onTop == pnLibrary: onTop = pnNone else: openLib(libTab)
   if iconButton("railgear", "settings", "Settings", cell(), ink = pal.soft, on = onTop == pnSettings).clicked:
@@ -852,9 +909,25 @@ proc sideMenus*() =
       goSpace(i)
       clearTabs()
     if menuItem(if m.spaces[i].private: "Close Private Space" else: "Delete Space", enabled = m.spaces.len > 1): dropSpaceAt(i)
+  popupMenu "qaws:split":
+    let sp = m.splitOf(activeId())
+    if sp >= 0:
+      if menuItem("Next Page of the Split", (if phoneNow: "" else: "F6")): act(acNextPane)
+      if menuItem("Swap the Pages"):
+        reverse(m.splits[sp].panes)
+        reverse(m.splits[sp].parts)
+        changed()
+      if menuItem(if m.splits[sp].down: "Side by Side" else: "One Over the Other"):
+        m.splits[sp].down = not m.splits[sp].down
+        changed()
+      if menuItem("The Same Size"):
+        for p in m.splits[sp].parts.mitems: p = 1.0 / float(m.splits[sp].parts.len)
+        changed()
+      menuSeparator()
+      if menuItem("Leave the Split"): act(acUnsplit)
   popupMenu "qaws:goto":
     for i in 0 ..< m.spaces.len:
-      if menuItem(m.spaces[i].name): goSpace(i)
+      if menuItem(m.spaces[i].name, checked = i == m.at): goSpace(i)
     menuSeparator()
     if menuItem("Every Space at Once"): act(acSpaces)
     if menuItem("New Space"): act(acNewSpace)

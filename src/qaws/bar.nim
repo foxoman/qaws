@@ -5,7 +5,7 @@
 
 import std/[strutils, sets, math, hashes, times]
 import retroui, retroui/[jobs, system, device, allow]
-import model, omni, engine, state, look, acts
+import model, omni, engine, state, look, acts, setlist
 
 var
   found: seq[Found]
@@ -16,6 +16,7 @@ var
   hintsFor = ""
   hintJob: Job[HttpResponse]
   typed = false               ## (something was typed since it opened)
+  typedAt = 0
 
 proc askHints(q: string) =
   ## The search engine's suggestions, asked a moment after the typing stops; nothing of a private
@@ -46,6 +47,7 @@ proc gather(q: string) =
   let t = epochTime().int64
   let words = q.strip
   let empty = words.len == 0
+  let sq = sought(words)
   var had: HashSet[string]
   if not empty:
     let sum = calc(words)
@@ -62,7 +64,7 @@ proc gather(q: string) =
   # the tabs open, every space's
   template tab(r: Row; s: int; k: FoundKind; bonus: float) =
     if not r.folder and not (s == m.at and r.id == activeId() and empty):
-      let f = max(fits(words, r.label), fits(words, shown(r.url)) * 0.9)
+      let f = max(fits(sq, r.label), fitsUrl(sq, r.url) * 0.9)
       if f > 0:
         let u = if r.url.len > 0: r.url else: r.home
         found.add Found(kind: k, title: r.label, detail: (if s != m.at and s >= 0: m.spaces[s].name else: shown(u)), icon: r.icon, id: r.id,
@@ -78,29 +80,32 @@ proc gather(q: string) =
     var n = 0
     for v in history:
       if n > 240: break
-      if v.url in had: continue
-      let f = max(fits(words, v.title), fits(words, shown(v.url)))
+      if (sq.marks and not v.marks) != 0 or v.url in had: continue
+      let f = max(fits(sq, v.title), fitsUrl(sq, v.url))
       if f > 0:
         inc n
         found.add Found(kind: fkHistory, title: (if v.title.len > 0: v.title else: shown(v.url)), detail: v.url,
           score: f * 3.2 + recent(v.at, t, v.count) * 2.2 + picks.known(words, v.url) - (if v.url.len > 90: 2.0 else: 0.0))
     # what the browser does
     for i, a in Acts:
-      let f = max(fits(words, tr(a.name)), max(fits(words, a.name), fits(words, a.also) * 0.8))
+      let f = max(fits(sq, tr(a.name)), max(fits(sq, a.name), fits(sq, a.also) * 0.8))
       if f > 0: found.add Found(kind: fkAction, title: a.name, detail: a.keys, icon: a.icon, id: i, score: f * 4.6 + picks.known(words, "act:" & a.name) +
         # (its name begun: that is what is meant, before a search for the word)
         (if words.len >= 4 and (a.name.toLowerAscii.startsWith(words.toLowerAscii) or tr(a.name).startsWith(words)): 110.0 else: 0.0))
+    for i, x in AllSettings:
+      let f = settingFits(sq, x)
+      if f > 0: found.add Found(kind: fkSetting, title: x.title, detail: SetTabs[x.tab], icon: "settings", id: i, score: f * 3.4 + picks.known(words, "set:" & x.title))
     for i in 0 ..< m.spaces.len:
-      let f = fits(words, m.spaces[i].name)
+      let f = fits(sq, m.spaces[i].name)
       if f > 0 and i != m.at: found.add Found(kind: fkSpace, title: m.spaces[i].name, id: i, score: f * 5)
     for i, x in m.notes:
-      let f = fits(words, x.title)
+      let f = fits(sq, x.title)
       if f > 0: found.add Found(kind: fkNote, title: (if x.title.len > 0: x.title else: tr("Note")), id: i, score: f * 4)
     var k = 0
     for i, a in m.archive:
       if k >= 40: break
       if a.row.url in had: continue
-      let f = fits(words, a.row.label)
+      let f = fits(sq, a.row.label)
       if f > 0:
         inc k
         found.add Found(kind: fkArchive, title: a.row.label, detail: shown(a.row.url), icon: a.row.icon, id: i, score: f * 2.4)
@@ -111,7 +116,36 @@ proc gather(q: string) =
     for i in [acSettings, acAddons, acNewSpace]:
       for k, a in Acts:
         if a.kind == i: found.add Found(kind: fkAction, title: a.name, detail: a.keys, icon: a.icon, id: k, score: 0.2)
+  # (one page that is a favorite, a pinned tab and an open one too is said once: the likeliest of them)
+  var best: Table[string, int]
+  for i, f in found:
+    if f.kind notin {fkFav, fkTab, fkPinned}: continue
+    let u = rowUrl(f.id)
+    let k = best.getOrDefault(u, -1)
+    if k < 0 or found[k].score < f.score: best[u] = i
+  var one = newSeqOfCap[Found](found.len)
+  for i, f in found:
+    if f.kind notin {fkFav, fkTab, fkPinned} or best.getOrDefault(rowUrl(f.id), i) == i: one.add f
+  found = one
   found.rank(if fingers(): 7 else: 8)
+
+proc sure(q: string): string =
+  ## The page Enter would go to, when there is little doubt of it: a site one is often at, its name begun, or its
+  ## address written whole. Nothing with words of its own in it (a search, a form), nothing that would change
+  ## something by being opened.
+  if found.len == 0 or q.len < 2: return
+  let f = found[0]
+  if f.kind notin {fkHistory, fkGo}: return
+  let u = f.detail
+  if not u.startsWith("https://") or '?' in u or '#' in u or u.len > 160: return
+  let low = u.toLowerAscii
+  for w in ["logout", "log-out", "signout", "sign-out", "logoff", "delete", "remove", "unsubscribe", "checkout", "cart", "/pay", "confirm", "download"]:
+    if w in low: return
+  var n = 0
+  for v in history:
+    if v.url == u or v.url == u & "/": n += v.count
+  let host = hostOf(u).replace("www.", "")
+  if (f.kind == fkGo and n >= 1) or (n >= 3 and (host.startsWith(q.toLowerAscii) or picks.known(q, u) > 0)): result = u
 
 proc take(f: Found; behind: bool) =
   let q = barText.strip
@@ -125,7 +159,7 @@ proc take(f: Found; behind: bool) =
       if l != nil and l.started and not l.asleep: go(a, u)
       changed()
     else: newTab(u, front = not behind)
-  dirtyHistory = max(1, ui.now)
+  dirtyPicks = max(1, ui.now)
   case f.kind
   of fkGo: to(f.detail)
   of fkSearch: to(if prefs.ownSearch.len > 0 and f.id == prefs.engine: go(q, prefs.engine, prefs.ownSearch) else: searchUrl(Engines[f.id], f.title))
@@ -140,6 +174,9 @@ proc take(f: Found; behind: bool) =
   of fkAction:
     picks.learn(q, "act:" & f.title)
     act(Acts[f.id].kind)
+  of fkSetting:
+    picks.learn(q, "set:" & f.title)
+    openSetting(f.id)
   of fkSpace: goSpace(f.id)
   of fkNote: startNote(f.id)
   of fkCalc:
@@ -148,12 +185,15 @@ proc take(f: Found; behind: bool) =
 
 proc drawBar*() =
   ## The command bar over everything, while it is open.
-  if not barOpen: return
+  if not barOpen:
+    dropAhead()
+    return
   let id = idOfLabel("qaws", "bar")
   if barFresh:
     foundFor = "\0"
     pick = 0
     typed = false
+    typedAt = 0
     hints.setLen(0)
   let was = ui.curDialog
   ui.curDialog = id
@@ -173,6 +213,14 @@ proc drawBar*() =
     foundOf = m.spaces.len
     gather(ask)
     pick = keep
+    if typed: typedAt = ui.now
+  if typedAt > 0 and barFor == 0:
+    # (the typing stopped for a moment on a page there is little doubt of: it is begun now)
+    if ui.now - typedAt < 180: wakeIn(181 - (ui.now - typedAt))
+    else:
+      typedAt = 0
+      let u = sure(ask.strip)
+      if u.len > 0: loadAhead(u) else: dropAhead()
   let kb = keyboardRect()
   let w = if low: min(dp(600), ui.w) else: min(dp(700), ui.w - dp(32))
   let bottom = if kb.h > 0: kb.y else: ui.h
@@ -198,7 +246,9 @@ proc drawBar*() =
   pushFrame(rect(fx, fy + dp(8), r.w - dp(60), 0))
   let bare = ControlStyle(face: paint(pal.card, pal.card), selected: paint(pal.card, pal.card), ink: pal.ink, radius: 10)
   styled(fieldStyle, bare):
-    if edit(barText, w = r.w - dp(60), h = fh - dp(16), hint = tr("Search, or enter an address"), style = style(size = if low: 1.08 else: 1.2)):
+    var did = false
+    aboveKeys: did = edit(barText, w = r.w - dp(60), h = fh - dp(16), hint = tr("Search, or enter an address"), style = style(size = if low: 1.08 else: 1.2))
+    if did:
       typed = true
       pick = 0
       askHints(barText.strip)
@@ -242,7 +292,7 @@ proc drawBar*() =
     of fkGo: sign("globe")
     of fkSearch, fkHint: sign("search")
     of fkCalc: sign("copy")
-    of fkAction: sign(f.icon)
+    of fkAction, fkSetting: sign(f.icon)
     of fkSpace: drawSpaceIcon(m.spaces[clamp(f.id, 0, m.spaces.high)], ir.x + dp(9), ir.y + dp(9), dp(18), ink)
     of fkNote: sign("notebook-pen")
     of fkHistory: drawSite(f.detail, "", ir)
@@ -254,6 +304,7 @@ proc drawBar*() =
                of fkSearch: tr("Search") & " " & f.detail
                of fkAction: (if phoneNow: "" else: f.detail)
                of fkSpace: tr("Space")
+               of fkSetting: tr("Settings")
                of fkArchive: tr("Archive")
                of fkHistory: ""
                of fkCalc: tr("Copy")
@@ -261,7 +312,7 @@ proc drawBar*() =
                else: ""
     let kw = if kind.len > 0: textWidth(kind, small) + dp(18) else: dp(10)
     let room = rr.w - dp(42) - kw
-    let title = if f.kind == fkAction: tr(f.title) else: f.title
+    let title = if f.kind in {fkAction, fkSetting}: tr(f.title) else: f.title
     let tw = min(room, textWidth(title))
     let x0 = rr.x + dp(42)
     say(x0, midY(rr), title, ink, w = room)

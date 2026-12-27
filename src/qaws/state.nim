@@ -9,9 +9,10 @@ from retroui/uirelays/services import nil
 import model, omni, engine
 
 const
-  Version* = "1.2.0"
+  Version* = "1.3.0"
   AppId* = "net.foxoman.qaws"
   Home* = "https://github.com/foxoman/qaws"
+  PolicyAt* = Home & "/blob/main/PRIVACY.md"
 
 type
   Prefs* = object
@@ -37,6 +38,7 @@ type
     motion*: bool = true
     autoplay*: int = 1            ## 0 all, 1 silent ones, 2 none
     logins*: bool = true
+    neverKeep*: seq[string]       ## the sites whose passwords are not to be asked about
     sideW*: int = 288
     side*: bool = true            ## the sidebar beside the page (else it floats over it)
     bar*: int = 0                 ## the bar over the page: 0 when the sidebar is away, 1 always, 2 never
@@ -71,6 +73,21 @@ type
     saidSide*: bool = false       ## how the sidebar comes back was said once
     follow*: bool = true          ## a video that plays goes to the small window as its tab is left
     background*: bool = true      ## what plays goes on with the app away
+    pictures*: bool = true        ## a page shown as it was last seen while it wakes
+    early*: bool = true           ## the likeliest page begun while its address is typed
+    pull*: int = 0                ## the page drawn down at its top loads again: 0 on a phone, 1 everywhere, 2 never
+    spaceNames*: bool = true      ## the spaces' names under their icons
+    startSites*: bool = true      ## the start page has the sites and pages one was at
+    startOff*: seq[string]        ## ... but not these sites
+    tips*: bool = true            ## what can be done, said once at its moment
+    tipsSaid*: seq[string]
+    renew*: bool = true           ## a newer version is looked for once a day
+    renewAt*: int64 = 0           ## when it last was
+    renewSaid*: string            ## the version it was told of
+    renewOf*: string              ## ... the newer one, as it was told of
+    renewOn*: int64               ## ... when it was last asked for (0: it is not on its way)
+    lastVersion*: string          ## the one that ran last
+    roots*: bool = false          ## certificates the person put in on the device are trusted
     phoneComputer*: bool = false  ## `computer`, on a phone's screen: a page as a phone gets it
     footHides*: bool = true       ## a phone's bar goes down as one reads on, and comes back
     turns*: bool = true           ## a phone turned on its side for a video that fills it
@@ -78,7 +95,7 @@ type
     addonsIn*: bool = false       ## there are add-ons: they have a process of their own from the next start
 
   Panel* = enum
-    pnNone, pnLibrary, pnSettings, pnAddons, pnReader, pnNote, pnWelcome, pnEasel, pnSpaces
+    pnNone, pnLibrary, pnSettings, pnAddons, pnReader, pnNote, pnWelcome, pnEasel, pnSpaces, pnSpeed, pnTips
   LibTab* = enum
     ltArchive, ltHistory, ltDownloads, ltLater, ltNotes, ltEasels, ltPasswords
   Down* = object
@@ -86,9 +103,12 @@ type
     name*, url*, mime*, uri*, state*: string
     size*, got*: int64
     at*, since*: int
+    heard*: int                     ## (when more of it last came)
     was*: int64
     speed*: float
     private*: bool                ## begun in a private space: not kept
+    parts*: bool                  ## it comes in parts: it can be put to rest
+    when0*: int64                 ## the time it was there (seconds)
   Addon* = object
     id*, name*, version*, about*, by*, options*, icon*, page*: string
     on*, private*, inTab*: bool
@@ -114,10 +134,14 @@ var
   onTop*: Panel                          ## what lies over the page area
   libTab*: LibTab
   downs*: seq[Down]                      ## the last first
+  downsNew*: bool                        ## one came that was not looked at yet
   addons*: seq[Addon]
   buttons*: OrderedTable[string, AddonButton]
   asks*: seq[Asked]
-  dirtyModel*, dirtyPrefs*, dirtyHistory*, dirtyDowns*: int   ## (`ui.now` each last changed; 0: kept)
+  dirtyModel*, dirtyPrefs*, dirtyHistory*, dirtyDowns*, dirtyPicks*, dirtySeen: int   ## (`ui.now` each last changed; 0: kept)
+  downsKept*: int                   ## (when the downloads on their way were last kept)
+  seenLines = ""                    # (pages seen since the history was last written, a line each)
+  seenKept = 0                      # (... and how long the file with those of before is)
   lastFocus*: int                        ## the pane that has the page's keys (a row's id)
   notice*: string                        ## the last trouble the engine told, for the diagnostics
   troubles*: seq[string]
@@ -156,8 +180,13 @@ proc loadAll*() =
   createDir(dataDir() / "state")
   loadPrefs()
   m = load(dataDir() / "qaws.json")
-  try: history = historyOf(readFile(dataDir() / "history.txt"))
+  # (the history as it was last written whole, and what was seen after that)
+  let (h, late) = (dataDir() / "history.txt", dataDir() / "history.new")
+  try: history = historyOf((if fileExists(h): readFile(h) else: ""), (if fileExists(late): readFile(late) else: ""))
   except CatchableError: history = @[]
+  try: seenKept = int(getFileSize(late))
+  except CatchableError: seenKept = 0
+  if seenKept > 60_000: dirtyHistory = 1
   try: picks = picksOf(readFile(dataDir() / "picks.json"))
   except CatchableError: picks = Picks()
   # (the downloads of before: their numbers under 0, the engine's begin at 1 each time)
@@ -165,7 +194,9 @@ proc loadAll*() =
   try:
     for x in parseJson(readFile(dataDir() / "downs.json")):
       downs.add Down(id: -(downs.len + 1), name: x{"name"}.getStr, url: x{"url"}.getStr, mime: x{"mime"}.getStr, uri: x{"uri"}.getStr,
-                     state: x{"state"}.getStr, size: x{"size"}.getBiggestInt, got: x{"size"}.getBiggestInt)
+                     state: x{"state"}.getStr, size: x{"size"}.getBiggestInt, got: x{"got"}.getBiggestInt(x{"size"}.getBiggestInt), when0: x{"at"}.getBiggestInt)
+      # (on its way as the app was ended: what is there of it waits)
+      if downs[^1].state == "going": downs[^1].state = "paused"
   except CatchableError: discard
 
 proc changed*() =
@@ -187,6 +218,35 @@ proc writeLater(path, text: string) =
 
 var beforeKeep*: proc () = nil      ## (what is held elsewhere put into the model first: a note being written)
 
+proc orNow(wait: bool; what: proc (): bool {.gcsafe.}) =
+  ## The history's files written, in the order asked.
+  if wait: discard what() else: discard job(what, key = "keep:history")
+
+proc keepHistory(wait: bool) =
+  ## All of it, newest first; the lines written since the last time are in it.
+  let (path, late, text) = (dataDir() / "history.txt", dataDir() / "history.new", historyText(history))
+  seenLines = ""
+  seenKept = 0
+  orNow(wait, proc (): bool {.gcsafe.} =
+    try:
+      keep(path, text)
+      removeFile(late)
+      true
+    except CatchableError: false)
+
+proc keepSeen(wait: bool) =
+  ## Only what was seen since: a line added to a file, not a megabyte written anew for each page.
+  let (late, text) = (dataDir() / "history.new", seenLines)
+  seenKept += text.len
+  seenLines = ""
+  orNow(wait, proc (): bool {.gcsafe.} =
+    try:
+      let f = open(late, fmAppend)
+      defer: f.close()
+      f.write text
+      true
+    except CatchableError: false)
+
 proc keepNow*(wait = false) =
   ## What changed written (`wait`: here, now -- the app is going away).
   if beforeKeep != nil: beforeKeep()
@@ -197,23 +257,25 @@ proc keepNow*(wait = false) =
     else: writeLater(dataDir() / name, text)
   if dirtyModel > 0: put("qaws.json", m.toText)
   if dirtyPrefs > 0: put("prefs.json", $prefs.toJson)
-  if dirtyHistory > 0:
-    put("history.txt", historyText(history))
-    put("picks.json", picks.toText)
+  if dirtyHistory > 0 or seenKept > 120_000: keepHistory(wait)
+  elif seenLines.len > 0: keepSeen(wait)
+  if dirtyPicks > 0: put("picks.json", picks.toText)
   if dirtyDowns > 0:
     var l = newJArray()
     for d in downs:
-      if d.private or l.len >= 200 or d.state == "going": continue
-      l.add %*{"name": d.name, "url": d.url, "mime": d.mime, "uri": d.uri, "state": d.state, "size": d.size}
+      if d.private or l.len >= 200 or (d.state == "going" and not d.parts): continue
+      l.add %*{"name": d.name, "url": d.url, "mime": d.mime, "uri": d.uri, "state": d.state, "size": d.size, "got": d.got, "at": d.when0}
     put("downs.json", $l)
   dirtyModel = 0
   dirtyPrefs = 0
   dirtyHistory = 0
   dirtyDowns = 0
+  dirtyPicks = 0
+  dirtySeen = 0
 
 proc keepSome*() =
   ## (once a frame: what changed a second and a half ago)
-  for d in [dirtyModel, dirtyPrefs, dirtyHistory, dirtyDowns]:
+  for d in [dirtyModel, dirtyPrefs, dirtyHistory, dirtyDowns, dirtyPicks, dirtySeen]:
     if d > 0:
       if ui.now - d > 1500:
         keepNow()
@@ -223,6 +285,9 @@ proc keepSome*() =
 # ---- a tab's history and place, for the next start ------------------------------------------------
 
 proc stateFile(id: int): string = dataDir() / "state" / $id & ".json"
+
+proc pictureFile*(id: int): string = dataDir() / "state" / $id & ".jpg"
+  ## The page of tab `id` as it was last seen: shown while it wakes. Never of a private space.
 
 proc keepState*(id: int) =
   let s = stateOf(id)
@@ -234,10 +299,28 @@ proc stateKept*(id: int): string =
 
 proc forgetState*(id: int) =
   let f = stateFile(id)
+  let p = pictureFile(id)
   discard job(proc (): bool {.gcsafe.} =
-    try: removeFile(f)
-    except CatchableError: discard
+    for x in [f, p]:
+      try: removeFile(x)
+      except CatchableError: discard
     true, key = "forget:" & f)
+
+proc forgetStates*() =
+  ## Every tab's kept history, place and picture gone: other tabs have their numbers now.
+  try:
+    for k, p in walkDir(dataDir() / "state"): removeFile(p)
+  except CatchableError: discard
+
+proc forgetPictures*() =
+  ## Every page's picture gone (the history or what is kept for speed cleared, the setting off).
+  let dir = dataDir() / "state"
+  discard job(proc (): bool {.gcsafe.} =
+    try:
+      for k, p in walkDir(dir):
+        if p.endsWith(".jpg"): removeFile(p)
+    except CatchableError: discard
+    true)
 
 proc sweepStates*() =
   ## (once, as the app starts: states of tabs that are gone)
@@ -284,7 +367,7 @@ proc androidKey(name: string): (int, int) =
       else: 0
   (code, mods)
 
-const PageKeys* = ["Ctrl+T", "Ctrl+L", "Ctrl+K", "Ctrl+W", "Ctrl+Shift+T", "Ctrl+Shift+N", "Ctrl+S", "F9", "Ctrl+D", "Ctrl+\\",
+const PageKeys* = ["Ctrl+T", "Ctrl+L", "Ctrl+K", "Ctrl+W", "Ctrl+Shift+T", "Ctrl+Shift+N", "Ctrl+S", "F9", "F6", "Ctrl+D", "Ctrl+\\",
   "Ctrl+Shift+\\", "Ctrl+Tab", "Ctrl+Shift+Tab", "Ctrl+F", "F3", "F5", "Ctrl+R", "Ctrl+Shift+R", "Ctrl+J", "Ctrl+H", "Ctrl+,",
   "Ctrl+=", "Ctrl+-", "Ctrl+0", "Ctrl+Shift+C", "Ctrl+Shift+D", "Ctrl+P", "Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5",
   "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9", "Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Alt+7", "Alt+8", "Alt+9",
@@ -380,6 +463,8 @@ proc tellEngine*(dark: bool) =
     if code > 0: ks.add %*[code, mods, k]
   config = %*{"tracking": prefs.tracking, "https": prefs.https, "gpc": prefs.gpc, "safebrowsing": prefs.safe,
     "stripparams": prefs.strip, "js": prefs.js, "webfonts": prefs.webfonts, "logins": prefs.logins, "drm": prefs.drm,
+    "roots": prefs.roots,
+    "pull": prefs.pull == 1 or (prefs.pull == 0 and smallScreen),
     "autoplay": prefs.autoplay, "doh": prefs.doh, "computer": computerNow(), "addons": prefs.addonsIn, "tablet": prefs.asTablet, "laptop": prefs.asLaptop, "smooth": prefs.smooth, "helpers": prefs.helpers, "zygote": true, "slow": defined(qawsLog), "alwayszoom": prefs.alwaysZoom, "fontsize": prefs.textSize / 100,
     "scheme": (if prefs.pageDark == 1: 1 elif prefs.pageDark == 2: 2 elif dark: 2 else: 1),
     "keys": ks, "prefs": speedSettings(), "locales": (if arabic: %*["ar", "en-US"] else: %*["en-US", "ar"]),
@@ -485,5 +570,8 @@ proc sendHosts*() =
       j = nil)
 
 proc visited*(url, title: string) =
+  let was = history.len
   history.visit(url, title, getTime().toUnix)
-  dirtyHistory = max(1, ui.now)
+  if history.len == 0 or (history.len == was and history[0].url != url): return
+  history[0].line(seenLines)
+  dirtySeen = max(1, ui.now)

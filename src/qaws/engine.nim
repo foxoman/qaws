@@ -33,6 +33,7 @@ type
     security*: Security
     issuer*: string
     tone*: Color             ## the page's color at its top (alpha 0: not known)
+    toneSeen: bool           ## (... as it is on the screen, not as the page says)
     kept*: int               ## ads and trackers kept out of this page
     took*: tuple[seen, done, parts: int]   ## how long it took to be seen, and to be all there (ms); its parts
     over: bool               ## its surface lies over the other pages'
@@ -44,12 +45,21 @@ type
     want: string             ## (the address asked for)
     blank: bool              ## (what loads is about:blank: before the page itself, mostly)
     blankAt: int
+    stoppedAt: int           ## (it was all there then, seen or not)
     padOn: bool
     padAt: Rect
+    padLess: int
     active: bool
     wide*: int               ## its video that fills the screen is wider than high (1), higher (-1), or is none
     footHid*: bool           ## the phone's bar went down as this page was read on
     foot: (int, int)         ## (its height and how much of it is down, as the engine was told)
+    pic*: Bitmap             ## the page as it was last seen, over it until it is there again
+    deep: bool               ## (it was scrolled down: its place comes back after its first picture)
+    holdTill*: int           ## its picture goes from then on (0: with the page's own)
+    goneAt: int              ## (the picture began to go)
+    title*, url*, icon*: string   ## what it said of itself: for a page loaded before it was asked for
+    lookedAt*: int           ## `ui.now` the person went to it (0: it is there)
+    woken*: bool             ## ... and it had to be loaded for that
   Say* = proc (event: string; j: JsonNode)
 
 var
@@ -60,6 +70,8 @@ var
   engineVersion*: string
   directTouch* = true               ## fingers straight to the engine (`QawsPad`)
   blockedTotal*: int                ## ads and trackers kept out since the app started
+  switches*, wakes*: seq[int]       ## how long the last tabs gone to took to be seen (ms): awake ones, sleeping ones
+  loads*: seq[tuple[answer, seen, done: int]]   ## ... and how long the last pages took to answer, to be seen, to be all there
   started = false
 
 proc live*(id: int): ptr Live =
@@ -240,11 +252,24 @@ proc adopt*(id: int; key: string) =
   lives[id] = Live(key: key, view: "qaws:" & key, progress: 0, loading: true, started: true)
   keyIds[key] = id
 
+proc depthOf(state: string): bool =
+  ## Whether the page of a kept state was scrolled down.
+  let i = state.rfind("\"scroll\":\"")
+  if i < 0: return false
+  let e = state.find('"', i + 10)
+  let c = state.find(',', i + 10)
+  if c < 0 or e < c: return false
+  try: parseFloat(state[c + 1 ..< e]) > 2
+  except ValueError: false
+
 proc openTab*(id: int; url: string; profile = ""; private = false; desktop = false; js = true; shield = true;
-              zoom = 100; state = "") =
-  ## Tab `id` opened, or woken where it was.
+              zoom = 100; state = ""; picture = "") =
+  ## Tab `id` opened, or woken where it was. `picture`: the file its page is kept in as it looks ("": it is not).
   let l = begin(id)
   if l.started and not l.asleep and not l.gone: return
+  l.deep = depthOf(if state.len > 0: state elif l.started: cmd("state", l.key) else: "")
+  l.holdTill = 0
+  l.goneAt = 0
   l.started = true
   l.asleep = false
   l.gone = false
@@ -255,7 +280,7 @@ proc openTab*(id: int; url: string; profile = ""; private = false; desktop = fal
   l.loading = true
   l.progress = 5
   cmd("open", l.key, $(%*{"url": url, "profile": profile, "private": private, "desktop": desktop, "js": js,
-                          "shield": shield, "zoom": zoom / 100, "state": state}))
+                          "shield": shield, "zoom": zoom / 100, "state": state, "picture": picture}))
 
 proc go*(id: int; url: string) =
   let l = live(id)
@@ -264,6 +289,18 @@ proc go*(id: int; url: string) =
     l.loading = true
     l.progress = 5
     cmd("load", l.key, url)
+
+proc hand*(a, b: int) =
+  ## Tab `a`, loaded before it was asked for, is row `b`'s.
+  let l = live(a)
+  if l == nil: return
+  let x = move(l[])
+  lives.del a
+  keyIds[x.key] = b
+  lives[b] = x
+
+proc awaits(l: ptr Live): bool = l.blank and l.want.len > 0 and l.want != "about:blank"
+  ## The page asked for has not begun yet: what the engine says is of its own empty one.
 
 proc closeTab*(id: int) =
   let l = live(id)
@@ -287,6 +324,7 @@ proc sleepTab*(id: int) =
   l.active = false
   l.foot = (0, 0)
   l.footHid = false
+  l.lookedAt = 0
   l.media = Media()
 
 proc stateOf*(id: int): string =
@@ -312,25 +350,85 @@ proc layOver*(id: int; on: bool) =
   l.over = on
   cmd("over", l.key, (if on: "1" else: "0"))
 
-proc drawPage*(id: int; r: Rect; clear: bool) =
+const
+  Fade = 130                        # (a kept picture's going, ms)
+  Settles = when defined(qawsLog): 9000 else: 900      # (a page scrolled down has this long to be back at its place)
+
+proc covers*(id: int): int =
+  ## How much of tab `id`'s kept picture lies over its page now: 255 all, 0 none. It is there from the moment
+  ## the tab is gone to till the page is -- drawn, and scrolled to where it was --, and then it goes.
+  let l = live(id)
+  if l == nil or l.pic == nil: return 0
+  if not l.painted: return 255
+  if l.goneAt == 0:
+    if ui.now < l.holdTill:
+      wakeIn(l.holdTill - ui.now)
+      return 255
+    l.goneAt = ui.now
+  let t = ui.now - l.goneAt
+  if t >= Fade:
+    l.pic = nil
+    return 0
+  wakeIn(16)
+  255 - 255 * t div Fade
+
+proc lookAt*(id: int; again: bool) =
+  ## Tab `id` is gone to. `again`: it was on the screen already.
+  let l = live(id)
+  if l == nil or again: return
+  l.woken = not l.started or l.asleep or not l.painted
+  l.lookedAt = ui.now
+  l.goneAt = 0
+  # (its surface is made anew: a few frames with nothing on it)
+  if l.painted: l.holdTill = ui.now + 250
+
+proc dressed*(id: int; b: Bitmap) =
+  ## The picture kept of tab `id`, read: over its page, if that is not there yet.
+  let l = live(id)
+  if l == nil or b == nil or (l.painted and ui.now >= l.holdTill): return
+  l.pic = b
+  ui.redraw = true
+
+proc blankNow*(id: int): bool =
+  ## (an awake tab whose surface is being made: nothing on it yet)
+  let l = live(id)
+  l != nil and l.painted and l.pic == nil and l.lookedAt > 0 and ui.now < l.holdTill
+
+proc seenNow(l: ptr Live) =
+  ## (the page it was gone to is on the screen: how long that took)
+  if l.lookedAt == 0: return
+  let took = ui.now - l.lookedAt
+  l.lookedAt = 0
+  let to = if l.woken: addr wakes else: addr switches
+  to[].insert(took, 0)
+  if to[].len > 30: to[].setLen(30)
+
+proc drawPage*(id: int; r: Rect; clear: bool; less = 0) =
   ## Tab `id`'s page at `r`, under what the app draws after it. `clear`: nothing of the app lies over
-  ## it now, so fingers go straight to the engine.
+  ## it now, so fingers go straight to the engine -- but for `less` at its foot, where something does.
   let l = live(id)
   if l == nil or r.w <= 0 or r.h <= 0: return
   l.shownAt = ui.now
+  when not defined(android):
+    if l.painted: seenNow(l)
   if not l.painted and l.blank and l.blankAt > 0 and l.want in ["", "about:blank"]:
     # (an empty page that stays empty -- a window a page opened to write in -- is shown after a moment)
     if ui.now - l.blankAt > 1500: l.painted = true
     else: wakeIn(1550)
+  if not l.painted and l.stoppedAt > 0 and not l.blank:
+    # (a page that is all there with nothing on it to say so)
+    if ui.now - l.stoppedAt > 700: l.painted = true
+    else: wakeIn(720)
   when defined(android):
     glueView(l.view, r, under = true)
     let on = clear and directTouch and l.painted
-    if on != l.padOn or (on and r != l.padAt):
+    if on != l.padOn or (on and (r != l.padAt or less != l.padLess)):
       l.padOn = on
       l.padAt = r
+      l.padLess = less
       # (an Arabic window is mirrored as it is drawn: the panel goes where the page is seen)
       let x = if rightToLeft(): ui.w - r.x - r.w else: r.x
-      cmd("pad", l.key, (if on: "1" else: "0"), $x, $r.y, $r.w, $r.h)
+      cmd("pad", l.key, (if on: "1" else: "0"), $x, $r.y, $r.w, $r.h, $(less * max(1, pxScale)))
   else:
     drawFake(l.key, r)
 
@@ -357,6 +455,19 @@ proc giveKeys*(id: int) =
     let l = live(id)
     if l != nil: underFocus("glue:" & l.view)
 
+var heldKey = ""
+
+proc holdPage*(id: int) =
+  ## Tab `id`'s page (0: none) is not to be told that it lost the keyboard: something of the app's lies over it
+  ## that is about it -- the buttons for the words chosen in it, its question. A page that loses the keyboard
+  ## lets go of those words, and its buttons went with them before a finger was off them.
+  let l = live(id)
+  let k = if l == nil: "" else: l.key
+  if k == heldKey: return
+  if heldKey.len > 0: cmd("hold", heldKey, "0")
+  heldKey = k
+  if k.len > 0: cmd("hold", k, "1")
+
 proc takeKeys*() =
   ## ... and back to the app.
   when defined(android):
@@ -374,7 +485,14 @@ proc handle(event: string; j: JsonNode) =
     if ui.paused: interruptWaitEvent()        # (away: one turn more, what changed told to the system)
   case event
   of "ready": engineVersion = j{"version"}.getStr
-  of "pressed": giveKeys(id)               # (the page touched: what is typed is its own)
+  of "pressed":
+    giveKeys(id)                           # (the page touched: what is typed is its own)
+    if l != nil: l.holdTill = 0
+  of "there":
+    # (a page scrolled to where it was: its picture is not needed any more, but for a frame or two)
+    if l != nil and l.deep:
+      l.deep = false
+      if l.painted: l.holdTill = min(l.holdTill, ui.now + 60)
   of "back":
     if j{"t"}.getStr == "kept":
       for x in j{"list"}.getElems:
@@ -387,6 +505,7 @@ proc handle(event: string; j: JsonNode) =
     if l != nil:
       l.took = (0, 0, 0)
       l.loading = true
+      l.stoppedAt = 0
       l.blank = j{"url"}.getStr == "about:blank"
       l.blankAt = if l.blank: ui.now else: 0
       l.progress = max(5, l.progress mod 100)
@@ -397,21 +516,43 @@ proc handle(event: string; j: JsonNode) =
       l.langNow = ""
       l.findOf = 0
       l.footHid = false
+      l.toneSeen = false
+      l.title = ""
+  of "tone":
+    if l != nil and not l.blank:
+      l.tone = color(j{"r"}.getInt, j{"g"}.getInt, j{"b"}.getInt)
+      l.toneSeen = true
+  of "url":
+    if l != nil: l.url = j{"url"}.getStr
+  of "title":
+    if l != nil: l.title = j{"title"}.getStr
   of "progress":
-    if l != nil: l.progress = clamp(j{"p"}.getInt, 5, 100)
+    if l != nil and not l.awaits: l.progress = clamp(j{"p"}.getInt, 5, 100)
   of "stop":
-    if l != nil:
+    # (the engine's empty page comes and goes before the one asked for: that is not the end of the loading)
+    if l != nil and not l.awaits:
       l.loading = false
       l.progress = 100
+      l.stoppedAt = ui.now
+      if l.painted and l.holdTill > ui.now + 60: l.holdTill = ui.now + 60
+  of "composite":
+    # (an awake page on the surface made for it again)
+    if l != nil and l.painted:
+      l.holdTill = ui.now
+      seenNow(l)
   of "paint":
-    if l != nil and not l.blank: l.painted = true
+    if l != nil and not l.blank:
+      l.holdTill = if l.painted: ui.now elif l.deep and l.loading: ui.now + Settles else: ui.now + 30
+      l.painted = true
+      seenNow(l)
   of "back?":
     if l != nil: l.canBack = j{"can"}.getBool
   of "fwd?":
     if l != nil: l.canForward = j{"can"}.getBool
   of "secure":
     if l != nil:
-      l.security = if j{"excused"}.getBool: seBroken elif j{"ok"}.getBool: seSafe else: seOpen
+      # (a page that did not come is neither: no lock)
+      l.security = if j{"none"}.getBool: seNone elif j{"excused"}.getBool: seBroken elif j{"ok"}.getBool: seSafe else: seOpen
       l.issuer = j{"by"}.getStr
   of "full":
     if l != nil: l.full = j{"on"}.getBool
@@ -457,8 +598,13 @@ proc handle(event: string; j: JsonNode) =
   of "page":
     if l != nil:
       case j{"t"}.getStr
-      of "tone": l.tone = color(j{"r"}.getInt, j{"g"}.getInt, j{"b"}.getInt)
+      of "tone":
+        if not l.toneSeen: l.tone = color(j{"r"}.getInt, j{"g"}.getInt, j{"b"}.getInt)
       of "article": l.article = j{"is"}.getBool
+      of "icon": l.icon = j{"href"}.getStr
+      of "took":
+        loads.insert((j{"answer"}.getInt, j{"seen"}.getInt, j{"done"}.getInt), 0)
+        if loads.len > 30: loads.setLen(30)
       else: discard
   else: discard
   if onSay != nil: onSay(event, j)

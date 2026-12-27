@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Qaws</title>
+<!-- Qaws' speed test: a long page scrolled for some seconds, each frame's time taken; then some work for the
+     scripts, the layout and the pictures. It asks the network for nothing. What it found is its title, which
+     the app reads. Developed by Sultan Al Isaiee @foxoman, www.foxoman.net -->
+<style>
+:root{color-scheme:light dark}
+body{font:16px/1.55 system-ui,sans-serif;margin:0;background:Canvas;color:CanvasText}
+main{max-width:900px;margin:0 auto;padding:16px}
+article{display:grid;grid-template-columns:96px 1fr;gap:14px;padding:14px;margin:0 0 12px;border-radius:16px;background:color-mix(in srgb,CanvasText 6%,Canvas);box-shadow:0 1px 4px #0002}
+canvas{width:96px;height:96px;border-radius:12px}
+h2{font-size:18px;margin:0 0 4px}p{margin:0;opacity:.75}
+</style></head><body><main id="m"></main>
+<script>
+const words = "sea sand wind harbour copper morning light walk market tide sail lamp stone garden river road bread salt cloud star".split(" ");
+let seed = 7;
+const part = location.hash === "#little" ? 0.05 : 1;      // (on a machine that only stands in for a device)
+const rnd = n => (seed = (seed * 48271) % 2147483647) % n;
+const say = n => Array.from({ length: n }, () => words[rnd(words.length)]).join(" ");
+function fillPage(n) {
+  const f = document.createDocumentFragment();
+  for (let i = 0; i < n; i++) {
+    const a = document.createElement("article"), c = document.createElement("canvas"), d = document.createElement("div");
+    c.width = c.height = 96;
+    const g = c.getContext("2d");
+    const l = g.createLinearGradient(0, 0, 96, 96);
+    l.addColorStop(0, `hsl(${rnd(360)} 70% 60%)`);
+    l.addColorStop(1, `hsl(${rnd(360)} 70% 40%)`);
+    g.fillStyle = l;
+    g.fillRect(0, 0, 96, 96);
+    d.innerHTML = `<h2>${say(4)}</h2><p>${say(34)}</p>`;
+    a.append(c, d);
+    f.append(a);
+  }
+  m.append(f);
+}
+const frame = () => new Promise(r => requestAnimationFrame(r));
+const mid = l => { const s = [...l].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; };
+async function scrolled(ms) {
+  // (the time between frames while the page goes by, up and down, as fast as a finger throws it)
+  const gaps = [];
+  let was = await frame();
+  const from = was, high = document.documentElement.scrollHeight - innerHeight;
+  while (was - from < ms) {
+    const t = (was - from) / ms;
+    scrollTo(0, high * (0.5 - 0.5 * Math.cos(t * Math.PI * 4)));
+    const now = await frame();
+    gaps.push(now - was);
+    was = now;
+  }
+  return gaps;
+}
+function scripts() {
+  // (words sorted, counted, written and read back, numbers worked: what a page's scripts mostly do)
+  const t = performance.now();
+  let sum = 0;
+  for (let k = 0; k < 6; k++) {
+    const l = Array.from({ length: 24000 * part }, (_, i) => ({ id: i, name: words[rnd(20)] + i % 977, n: rnd(100000) }));
+    l.sort((a, b) => a.n - b.n || (a.name < b.name ? -1 : 1));
+    const by = new Map();
+    for (const x of l) by.set(x.name, (by.get(x.name) || 0) + x.n);
+    sum += JSON.parse(JSON.stringify(l.slice(0, 6000))).length + by.size;
+    for (let i = 1; i < 900000 * part; i++) sum = (sum + Math.imul(i, 31) ^ i) >>> 0;
+  }
+  return [performance.now() - t, sum];
+}
+function layout() {
+  // (a table of some thousand cells made, measured and made narrower)
+  const t = performance.now();
+  const d = document.createElement("div");
+  d.style.cssText = "position:absolute;left:0;top:0;width:900px;visibility:hidden";
+  d.innerHTML = Array.from({ length: 700 * part }, () => `<div style="display:flex;gap:6px">${"<span style='flex:1'>a few words</span>".repeat(6)}</div>`).join("");
+  document.body.append(d);
+  let h = d.offsetHeight;
+  for (const w of [700, 520, 380, 820]) { d.style.width = w + "px"; h += d.offsetHeight; }
+  d.remove();
+  return performance.now() - t;
+}
+(async () => {
+  fillPage(Math.max(12, 140 * part));
+  for (let i = 0; i < 20 * part; i++) await frame();
+  await new Promise(r => setTimeout(r, 400));
+  await scrolled(500);
+  const gaps = await scrolled(4000 * Math.max(part, 0.3));
+  const usual = mid(gaps);
+  const late = gaps.filter(g => g > usual * 1.6).length;
+  scrollTo(0, 0);
+  await frame();
+  await new Promise(r => setTimeout(r, 200));
+  const lay = Math.min(layout(), layout(), layout());
+  scripts();
+  const js = Math.min(scripts()[0], scripts()[0]);
+  document.title = "qaws-speed " + JSON.stringify({ frames: gaps.length, usual: +usual.toFixed(2), late,
+    worst: +Math.max(...gaps).toFixed(1), js: Math.round(js), layout: Math.round(lay) });
+})();
+</script></body></html>

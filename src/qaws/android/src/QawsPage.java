@@ -17,7 +17,7 @@ import org.mozilla.geckoview.GeckoDisplay;
  *  the page. The keyboard -- on the screen or a real one -- types into this view.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
-final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, ViewParent {
+final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, ViewParent, GeckoDisplay.NewSurfaceProvider {
   final Qaws.Tab tab;
   GeckoDisplay display;
   boolean drawn;                                   // (it has a surface: a picture of it can be taken)
@@ -82,9 +82,83 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, View
   /** (how much of the page's foot takes no finger: the bar's, until it is all down) */
   int cut() { return bar > 0 && down < bar ? bar : 0; }
 
+  // ---- how it looks, kept ----
+  // A tab gone to again -- after a sleep, or as the app starts -- is shown as it was last seen, at once, while
+  // its page comes. The picture is taken a second after the page was last moved, touched or loaded, small and
+  // off this thread, and written once: as the tab is left.
+  private android.graphics.Bitmap look;
+  private boolean finger, there;                   // (a finger is on it; it was seen scrolled since it was opened)
+  private final Runnable taking = new Runnable() { public void run() { takeLook(); } };
+
+  // ---- its color at its top, as it is on the screen ----
+  // (the page's own script says what the color should be; a header that is a picture, a gradient, or lies over
+  // others is another matter. What is seen is looked at: the bar over the page and the page are then one)
+  private int tone = -1;
+  private final Runnable toning = new Runnable() { public void run() { takeTone(); } };
+
+  private void takeTone() {
+    if (!drawn || !tab.painted || tab.url.startsWith("about:") || getVisibility() != VISIBLE || w < 64 || h < 64 || !getHolder().getSurface().isValid()) return;
+    final android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(16, 1, android.graphics.Bitmap.Config.ARGB_8888);
+    try {
+      android.view.PixelCopy.request(this, new android.graphics.Rect(0, 1, w, 3), b, code -> {
+        if (code != android.view.PixelCopy.SUCCESS) return;
+        // (the color most of the line has: not the letter or the logo that is in it)
+        int best = 0, most = 0;
+        for (int i = 0; i < 16; i++) {
+          int c = b.getPixel(i, 0), n = 0;
+          for (int k = 0; k < 16; k++) if (near(c, b.getPixel(k, 0))) n++;
+          if (n > most) { most = n; best = c; }
+        }
+        best &= 0xFFFFFF;
+        if (most < 6 || best == tone) return;
+        tone = best;
+        Qaws.post("tone", Qaws.j("k", tab.key, "r", best >> 16, "g", (best >> 8) & 255, "b", best & 255));
+      }, Qaws.ui);
+    } catch (Throwable x) { }
+  }
+
+  private static boolean near(int a, int b) {
+    return Math.abs((a >> 16 & 255) - (b >> 16 & 255)) + Math.abs((a >> 8 & 255) - (b >> 8 & 255)) + Math.abs((a & 255) - (b & 255)) < 14;
+  }
+
+  void moved() {
+    if (!tab.active) return;
+    // (and again as it comes to rest: a page fills itself in, a header's picture comes last)
+    Qaws.ui.removeCallbacks(toning);
+    for (int after : new int[] {160, 1500, 4000, 10000}) Qaws.ui.postDelayed(toning, after);
+    if (tab.picture.length() == 0) return;
+    Qaws.ui.removeCallbacks(taking);
+    Qaws.ui.postDelayed(taking, 1000);
+  }
+
+  private void takeLook() {
+    if (finger || !drawn || display == null || !tab.active || tab.full || tab.url.length() == 0) return;
+    final int width = Math.min(w, 960);
+    if (width < 64 || h < 64) return;
+    final String of = tab.url;
+    display.screenshot().aspectPreservingSize(width).capture().accept(b -> {
+      if (b != null && of.equals(tab.url)) { look = b; tab.pictured = of; }
+    }, x -> { });
+  }
+
+  /** (the tab left, or the app: what was taken last written) */
+  void keepLook() {
+    Qaws.ui.removeCallbacks(taking);
+    final android.graphics.Bitmap b = look;
+    look = null;
+    if (tab.picture.length() == 0) return;
+    if (b != null) QawsFiles.keepLook(b, tab.picture, tab.key);
+    // (left before the page it went to was seen: the picture there is of another)
+    else if (!tab.pictured.equals(tab.url) && !tab.url.startsWith("about:")) QawsFiles.keepLook(null, tab.picture, tab.key);
+  }
+
+  void other() { look = null; }
+
   void scrolled(int y) {
     int d = y - lastY;
     lastY = y;
+    if (y > 0 && !there) { there = true; Qaws.post("there", Qaws.j("k", tab.key)); }
+    if (d != 0) moved();
     if (bar <= 0 || d == 0) return;
     float k = bar / 56f;                             // (the bar is 56 of Android's points high, about)
     if ((d > 0) != (sum > 0)) sum = 0;
@@ -95,11 +169,80 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, View
 
   private void give(SurfaceHolder s) {
     if (display == null || w <= 0 || h <= 0) return;
-    display.surfaceChanged(new GeckoDisplay.SurfaceInfo.Builder(s.getSurface()).size(w, h).build());
+    GeckoDisplay.SurfaceInfo.Builder b = new GeckoDisplay.SurfaceInfo.Builder(s.getSurface()).size(w, h).newSurfaceProvider(this);
+    if (android.os.Build.VERSION.SDK_INT >= 29) b.surfaceControl(getSurfaceControl());
+    display.surfaceChanged(b.build());
+    watch();
     if (bar > 0) { display.setDynamicToolbarMaxHeight(bar); display.setVerticalClipping(-down); }
     int[] at = new int[2];
     getLocationOnScreen(at);
     display.screenOriginChanged(at[0], at[1]);
+  }
+
+  // ---- never a black page ----
+  // The engine may find the surface it was given gone or taken -- the window's own was just made again, the
+  // graphics card's driver was not ready -- and asks for another. And what is really on the screen is looked at:
+  // a page the engine says it has drawn, where nothing was, is given a new surface too.
+  private int healed, missed;                      // (how often, since the last time something was seen; looked at in vain)
+
+  @Override public void requestNewSurface() {
+    Qaws.ui.post(new Runnable() { public void run() { anew("asked"); } });
+  }
+
+  private void anew(String why) {
+    if (getVisibility() != VISIBLE || display == null) return;
+    Qaws.post("trouble", Qaws.j("where", "page surface", "what", why + ", made again (" + healed + ")"));
+    // (hidden and shown: Android makes a new one)
+    setVisibility(INVISIBLE);
+    setVisibility(VISIBLE);
+  }
+
+  private final Runnable look2 = new Runnable() { public void run() { seen(); } };
+
+  void watch() {
+    Qaws.ui.removeCallbacks(look2);
+    if (healed < 4) Qaws.ui.postDelayed(look2, 700 + 500 * healed);
+  }
+
+  /** Is there a picture on the page's surface? */
+  private void seen() {
+    if (!drawn || display == null || !tab.active || !tab.painted || !tab.url.startsWith("http") || getVisibility() != VISIBLE || !getHolder().getSurface().isValid()) return;
+    final android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(12, 12, android.graphics.Bitmap.Config.ARGB_8888);
+    try {
+      android.view.PixelCopy.request(this, b, code -> {
+        boolean nothing = code == android.view.PixelCopy.ERROR_SOURCE_NO_DATA;
+        if (!nothing && code == android.view.PixelCopy.SUCCESS) {
+          nothing = true;
+          for (int y = 0; y < 12 && nothing; y++) for (int x = 0; x < 12; x++) if ((b.getPixel(x, y) & 0xFFFFFF) != 0) { nothing = false; break; }
+          // (all black: a page may be -- if the engine's own picture of it is black too)
+          if (nothing) { ownPicture(); return; }
+        }
+        if (nothing) heal("empty"); else healed = missed = 0;
+      }, Qaws.ui);
+    } catch (Throwable x) { }
+  }
+
+  private void ownPicture() {
+    if (display == null || !drawn) return;
+    display.screenshot().aspectPreservingSize(48).capture().accept(p -> {
+      if (p == null) return;
+      android.graphics.Bitmap q = p.getConfig() == android.graphics.Bitmap.Config.HARDWARE ? p.copy(android.graphics.Bitmap.Config.ARGB_8888, false) : p;
+      for (int y = 0; y < q.getHeight(); y += 2) for (int x = 0; x < q.getWidth(); x += 2)
+        if ((q.getPixel(x, y) & 0xFFFFFF) != 0) { heal("black"); return; }
+      healed = missed = 0;
+    }, x -> { });
+  }
+
+  private void heal(String why) {
+    if (healed >= 4) return;
+    // (looked at twice: a slow device may be drawing it just now)
+    if (++missed < 2) { watch(); return; }
+    missed = 0;
+    healed++;
+    anew(why);
+    // (a new surface did not do: the page let go of and taken up again)
+    if (healed >= 3 && tab.session != null) { tab.session.setActive(false); tab.session.setActive(true); }
+    watch();
   }
 
   @Override public void surfaceCreated(SurfaceHolder s) { }
@@ -126,22 +269,65 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, View
 
   @Override protected void onFocusChanged(boolean on, int dir, android.graphics.Rect from) {
     super.onFocusChanged(on, dir, from);
-    if (tab.session != null) tab.session.setFocused(on);
+    tab.lost = !on && tab.held;
+    if (tab.session != null && !tab.lost) tab.session.setFocused(on);
   }
 
   @Override public boolean onTouchEvent(MotionEvent e) { return pointer(e, this); }
 
   boolean pointer(MotionEvent e, android.view.View from) {
     if (tab.session == null) return false;
-    if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+    int did = e.getActionMasked();
+    if (did == MotionEvent.ACTION_UP || did == MotionEvent.ACTION_CANCEL) { finger = false; moved(); }
+    if (did == MotionEvent.ACTION_DOWN) {
+      finger = true;
       // (each move handed on as the screen feels it, not once a frame with the next frame's drawing)
       if (from != null) from.requestUnbufferedDispatch(e);
       if (!isFocused()) requestFocus();
       tab.atX = e.getX(); tab.atY = e.getY(); tab.atTime = android.os.SystemClock.uptimeMillis();
-    }
+      if (mayPull(e)) return true;
+    } else if (pull != 0) pulling(e, did);
     if (e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) tab.session.getPanZoomController().onMouseEvent(e);
     else tab.session.getPanZoomController().onTouchEvent(e);
     return true;
+  }
+
+  // ---- drawn down at its top: it loads again ----
+  // The page is asked first: one that takes the finger for something of its own -- a map, a list inside it --,
+  // or says it may not be drawn past its end, is left alone.
+  private int pull;                                // (0 no; 1 not known yet; 2 it may be; 3 it is drawn down)
+  private float pullX, pullY;
+
+  private boolean mayPull(MotionEvent e) {
+    pull = 0;
+    if (lastY > 2 || tab.full || tab.popup || !Qaws.cfg("pull", false) || e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) return false;
+    pull = 1;
+    pullX = e.getX(); pullY = e.getY();
+    tab.session.getPanZoomController().onTouchEventForDetailResult(e).accept(d -> {
+      if (pull != 1) return;
+      boolean may = d != null && d.handledResult() != org.mozilla.geckoview.PanZoomController.INPUT_RESULT_HANDLED_CONTENT
+          && (d.scrollableDirections() & org.mozilla.geckoview.PanZoomController.SCROLLABLE_FLAG_TOP) == 0
+          && (d.overscrollDirections() & org.mozilla.geckoview.PanZoomController.OVERSCROLL_FLAG_VERTICAL) != 0;
+      pull = may ? 2 : 0;
+    }, x -> { pull = 0; });
+    return true;
+  }
+
+  private void pulling(MotionEvent e, int did) {
+    float k = getResources().getDisplayMetrics().density, dx = e.getX() - pullX, dy = e.getY() - pullY;
+    if (e.getPointerCount() > 1 || lastY > 2) { stopPull(false, 0); return; }
+    if (did == MotionEvent.ACTION_MOVE) {
+      if (pull == 2 && dy > 22 * k) {
+        if (dy < 1.7f * Math.abs(dx)) { pull = 0; return; }
+        pull = 3;
+      }
+      if (pull == 3) Qaws.post("pull", Qaws.j("k", tab.key, "by", (int) Math.max(0, dy - 22 * k)));
+    } else if (did == MotionEvent.ACTION_UP || did == MotionEvent.ACTION_CANCEL) stopPull(did == MotionEvent.ACTION_UP, dy - 22 * k);
+  }
+
+  private void stopPull(boolean done, float by) {
+    if (pull == 3) Qaws.post("pull", Qaws.j("k", tab.key, "up", true, "done", done, "by", (int) Math.max(0, by)));
+    pull = 0;
   }
 
   @Override public boolean onGenericMotionEvent(MotionEvent e) {
