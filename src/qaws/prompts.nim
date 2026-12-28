@@ -393,6 +393,19 @@ proc drawAsks*() =
       setDesktop(id, not desk)
       no = true
     if button(tr("Not Now"), w = w - dp(44), h = dp(44)): no = true
+  of "unliked":
+    # a page that says it does not take this browser: told another one, it mostly does
+    let id = (try: parseInt(q.text) except ValueError: 0)
+    head("globe", siteOf(hostOf(rowUrl(id))) & " " & tr("may not take this browser"))
+    paragraph("Told that Qaws is Chrome, most sites open as they should. You can change it on the site's card.", color = pal.soft)
+    space(dp(4))
+    if button(tr("Open as Chrome"), isDefault = true, accent = true, w = w - dp(44), h = dp(44)):
+      setSeen(id, if smallScreen: SeenChromePhone else: SeenChrome)
+      no = true
+    if button(tr("Another Browser..."), w = w - dp(44), h = dp(44)):
+      seenOn = true
+      no = true
+    if button(tr("Not Now"), w = w - dp(44), h = dp(44)): no = true
   of "file":
     # (the system's own picker, over the app)
     var open = true

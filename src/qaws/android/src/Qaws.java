@@ -73,6 +73,7 @@ public final class Qaws {
     String picture = "", pictured = "";   // (the file the page is kept in as it looks: "" for none; which page that is)
     boolean priv, desktop, js = true, tracking = true, active, popup, full, painted;
     boolean failed;                       // (what it shows is the app's word for why the page did not come)
+    boolean read;                         // (what is in it is told to the screen reader, or whatever else asks)
     boolean held, lost;                   // (it is not told that it lost the keyboard; it did, and does not know yet)
     float zoom = 1f, atX, atY;            // (atX, atY: where it was last pressed)
     long atTime;
@@ -269,6 +270,19 @@ public final class Qaws {
     post("ready", j("version", org.mozilla.geckoview.BuildConfig.MOZILLA_VERSION));
   }
 
+  /** The engine keeps its own scripts ready made, and goes by its version for whether they still hold; Qaws's build
+   *  mends one of them (tools/pack.py), so those kept from before this Qaws was installed are thrown away. */
+  private static void freshScripts(Context a) {
+    long since = new File(a.getPackageCodePath()).lastModified();
+    File[] homes = new File(a.getFilesDir(), "mozilla").listFiles();
+    if (homes == null) return;
+    for (File h : homes) {
+      File[] kept = new File(h, "startupCache").listFiles();
+      if (kept == null) continue;
+      for (File f : kept) if (f.getName().startsWith("s") && f.lastModified() < since) f.delete();     // (scriptCache, startupCache)
+    }
+  }
+
   static void make(Context a) {
     app = a;
     QawsHelp.set(a);
@@ -318,6 +332,7 @@ public final class Qaws {
     GeckoRuntimeSettings settings = b.build();
     settings.setWebContentIsolationStrategy(cfg("isolate", false) ? GeckoRuntimeSettings.STRATEGY_ISOLATE_EVERYTHING
                                                                   : GeckoRuntimeSettings.STRATEGY_ISOLATE_HIGH_VALUE);
+    freshScripts(a);
     runtime = GeckoRuntime.create(a, settings);
     runtime.setAutocompleteStorageDelegate(QawsLogins.delegate(a));
     runtime.setWebNotificationDelegate(new WebNotificationDelegate() {
@@ -420,9 +435,32 @@ public final class Qaws {
     return false;
   }
 
+  /** The browser the site of `url` is told this is, as that one's own line; "" for this one's (names.nim). */
+  static String seenAs(String url) {
+    JSONObject n = config.optJSONObject("names");
+    if (n == null || url == null || !url.startsWith("http")) return "";
+    String best = n.optString("all", ""), h = null;
+    JSONArray l = n.optJSONArray("sites");
+    if (l == null || l.length() == 0) return best;
+    try { h = Uri.parse(url).getHost(); } catch (Throwable x) { }
+    if (h == null) return best;
+    int most = 0;
+    for (int i = 0; i < l.length(); i++) {
+      JSONArray one = l.optJSONArray(i);
+      String s = one == null ? "" : one.optString(0);
+      if (s.length() > most && (h.equals(s) || h.endsWith("." + s))) { most = s.length(); best = one.optString(1); }
+    }
+    return best;
+  }
+
   /** The tab's name for the site it goes to, before it goes there. */
   static void name(Tab t, String url) {
     if (t.session == null || url == null || !url.startsWith("http")) return;
+    String as = seenAs(url);
+    if (!as.equals(t.ua)) {
+      t.ua = as;
+      t.session.getSettings().setUserAgentOverride(as.length() == 0 ? null : as);
+    }
     boolean d = asComputer(url);
     if (d == t.desktop) return;
     t.desktop = d;
@@ -457,6 +495,7 @@ public final class Qaws {
       t.profile = from.profile;
       t.priv = from.priv;
       t.desktop = from.desktop;
+      t.ua = from.ua;
     }
     t.popup = why.equals("popup");
     build(t);
@@ -466,12 +505,30 @@ public final class Qaws {
     return t;
   }
 
+  private static android.view.accessibility.AccessibilityManager readers;
+
+  /** Told as a screen reader, or another helper that reads the screen, is turned on. */
+  static android.view.accessibility.AccessibilityManager readers() {
+    if (readers == null) {
+      readers = (android.view.accessibility.AccessibilityManager) app.getSystemService(Context.ACCESSIBILITY_SERVICE);
+      readers.addAccessibilityStateChangeListener(on -> { if (on) for (Tab t : tabs.values()) if (t.page != null) read(t); });
+    }
+    return readers;
+  }
+
+  /** What is in the page told to it. Only then: the engine never lets go of a page that had this, closed or not. */
+  static void read(Tab t) {
+    if (t.read) return;
+    t.read = true;
+    t.session.getAccessibility().setView(t.page);
+  }
+
   /** Its surface made and given to the app's layout. */
   static void show(Tab t) {
     if (t.page != null || act == null) return;
     t.page = new QawsPage(act, t);
     t.session.getTextInput().setView(t.page);     // (the on-screen keyboard types into this view)
-    t.session.getAccessibility().setView(t.page);
+    if (readers().isEnabled()) read(t);
     t.page.take(t.session.acquireDisplay());
     RetroGlue.view(act, "qaws:" + t.key, t.page);
   }
@@ -489,7 +546,7 @@ public final class Qaws {
     t.desktop = asComputer(o.optString("url", ""));
     t.js = o.optBoolean("js", t.js);
     t.tracking = o.optBoolean("shield", t.tracking);
-    t.ua = o.optString("ua", t.ua);
+    t.ua = seenAs(o.optString("url", ""));
     t.picture = o.optString("picture", "");
     t.pictured = t.url = o.optString("url", "");
     t.zoom = (float) o.optDouble("zoom", t.zoom);
@@ -564,6 +621,7 @@ public final class Qaws {
         RetroGlue.forget(act, "qaws:" + t.key);
       }
       t.session.close();
+      quiet(t);
     } catch (Throwable x) { trouble("sleep", x); }
     t.session = null;
     t.page = null;
@@ -571,6 +629,26 @@ public final class Qaws {
     t.port = null;
     t.media = null;
     t.selection = null;
+  }
+
+  /** A closed page's ties to Qaws undone: the engine keeps a little of each page it closes until the app ends, and
+   *  with these its view, its tab and all it was told would stay as well. */
+  private static void quiet(Tab t) {
+    GeckoSession s = t.session;
+    s.getTextInput().setView(null);
+    if (t.read) s.getAccessibility().setView(null);
+    t.read = false;
+    if (own != null) s.getWebExtensionController().setMessageDelegate(own, null, "qaws");
+    s.setScrollDelegate(null);
+    s.setCompositorScrollDelegate(null);
+    s.setNavigationDelegate(null);
+    s.setProgressDelegate(null);
+    s.setContentDelegate(null);
+    s.setSelectionActionDelegate(null);
+    s.setPromptDelegate(null);
+    s.setPermissionDelegate(null);
+    s.setMediaSessionDelegate(null);
+    s.setTranslationsSessionDelegate(null);
   }
 
   /** The page's own script (assets/qaws/content.js): its icon, its color, what it found. */
@@ -956,7 +1034,7 @@ public final class Qaws {
         return;
       }
       case "part": case "quote": case "savepic": case "hear": case "serve": case "secret": case "netwatch": extra(a, what, key, arg); return;
-      case "block": case "inject": case "inject.set": case "visit":
+      case "block": case "inject": case "inject.set": case "inject.names": case "visit":
         synchronized (kept) { kept.put(what, key); }
         if (!what.equals("block") || !asRuled(key)) tellBack(key);
         return;
@@ -991,6 +1069,7 @@ public final class Qaws {
       case "dl.delete": QawsFiles.delete(a, key); return;
       case "default": QawsFiles.askDefault(a); return;
       case "app": QawsFiles.openApp(a, key); return;
+      case "elsewhere": QawsFiles.openElsewhere(a, key); return;
       case "logins.remove": QawsLogins.remove(a, key); post("logins", j()); return;
       case "logins.add": QawsLogins.add(a, new JSONObject(key)); post("logins", j()); return;
       case "pad": QawsPad.place(a, tabs.get(key), args); return;
@@ -1041,12 +1120,11 @@ public final class Qaws {
       }
       case "set": {
         GeckoSessionSettings g = s.getSettings();
-        if (arg.equals("desktop")) {                          // (the site's own setting has changed)
+        if (arg.equals("desktop") || arg.equals("name")) {                          // (the site's own setting has changed)
           name(t, t.url);
           s.reload(GeckoSession.LOAD_FLAGS_BYPASS_CACHE);
         } else if (arg.equals("js")) { t.js = arg2.equals("1"); g.setAllowJavascript(t.js); s.reload(); }
         else if (arg.equals("shield")) { t.tracking = arg2.equals("1"); g.setUseTrackingProtection(t.tracking); s.reload(); }
-        else if (arg.equals("ua")) { t.ua = arg2; g.setUserAgentOverride(arg2.length() == 0 ? null : arg2); s.reload(); }
         else if (arg.equals("zoom")) { t.zoom = Float.parseFloat(arg2); tell(t, j("t", "zoom", "z", (double) t.zoom)); }
         return;
       }

@@ -250,7 +250,8 @@ final class QawsGet {
       h.setReadTimeout(30000);
       h.setRequestProperty("Range", "bytes=" + from + "-" + end);
       h.setRequestProperty("Accept-Encoding", "identity");
-      h.setRequestProperty("User-Agent", GeckoSession.getDefaultUserAgent());
+      String as = Qaws.seenAs(url);
+      h.setRequestProperty("User-Agent", as.length() > 0 ? as : GeckoSession.getDefaultUserAgent());
       line(h, true);
       int code = h.getResponseCode();
       if (code == 429 || code >= 500) { h.disconnect(); throw new IOException("the server said " + code); }

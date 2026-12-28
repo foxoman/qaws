@@ -4,7 +4,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
-import std/[json, strutils, times, tables, math, os, algorithm]
+import std/[json, strutils, times, tables, math, os, algorithm, sequtils]
 import retroui, retroui/[system, device, allow, picture, jobs, gpubackend, memwatch, speedlog, systemfiles]
 import model, omni, answers, engine, state, look, acts, side, prompts, easel, speed, tips, getlist, backup, setlist, renew, photos, moves
 
@@ -641,6 +641,23 @@ proc settingsPanel*(r: Rect) =
       tableGroup "":
         if smallScreen: told sw("Sites as on a Computer", prefs.phoneComputer, about = "Off, they send a phone's pages. One tab: Desktop Site, on its site's card.")
         else: told sw("Sites as on a Computer", prefs.computer, about = "For the tabs you open next. One tab: Desktop Site, on its site's card.")
+      tableGroup("", "For sites that take only the browsers they know, and for the pages you open next. One site alone: Open as Another Browser, on its card."):
+        if pick("Sites Are Told This Is", prefs.seen, SeenNames, "globe"):
+          told(true)
+          tellNames()
+        if prefs.seen == SeenWords or prefs.seenBy.anyIt(it.who == SeenWords):
+          inGroup(dp(56)):
+            space(dp(6))
+            if edit(prefs.seenWords, hint = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ...", h = dp(42)):
+              told(true)
+              tellNames()
+        for i in countdown(prefs.seenBy.high, 0):
+          let x = prefs.seenBy[i]
+          if tableRow(x.site, detail = tr(SeenNames[clamp(x.who, 0, SeenWords)]), accessory = taChevron, key = "seen" & x.site).clicked:
+            prefs.seenBy.delete(i)
+            told(true)
+            tellNames()
+            tell2(tr("As every site again:") & " " & x.site)
       tableGroup "":
         if pick("Pull Down to Reload", prefs.pull, ["On a Phone", "Always", "Never"], "rotate-cw"): told(true)
         if sw("Show Sites You Visit on the Start Page", prefs.startSites, about = "And the pages you had open. Never in a private space."): prefsChanged()

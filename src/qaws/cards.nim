@@ -209,6 +209,7 @@ proc drawRepair() =
       prefs.lightSites.add siteOf(host)
       prefsChanged()
       tellDark()
+    if seenWhat(host) == SeenOwn: way("globe", "Open as Chrome", "For a site that takes no other browser"): setSeen(a, if smallScreen: SeenChromePhone else: SeenChrome)
     way("monitor", (if isDesktop(a): (if smallScreen: "As on a Phone" else: "As on a Tablet") else: "Desktop Site"), "Another version of the page"): setDesktop(a, not isDesktop(a))
     var zoomed = false
     withRow(m, a, r): zoomed = r.zoom notin [0, 100]
@@ -216,6 +217,36 @@ proc drawRepair() =
     way("trash-2", "Clear What It Keeps Here", "You will be signed out of it"):
       ask("clearsite", siteOf(host))
       tell(a, "reload", "1")
+
+# ---- the browser a site is told ----------------------------------------------------------------------------
+
+proc drawSeen() =
+  ## What this site is told: Qaws itself, or another browser.
+  if not seenOn: return
+  let a = activeId()
+  let host = hostOf(rowUrl(a))
+  if a == 0 or host.len == 0:
+    seenOn = false
+    return
+  card("seen", "Open as Another Browser", 440, seenOn):
+    paragraph(tr("Some sites take only the browsers they know. Choose what this one is told:") & " " & siteOf(host), color = pal.soft)
+    space(dp(2))
+    let now = seenWhat(host)
+    for i, n in SeenNames:
+      if i == SeenWords and prefs.seenWords.strip.len == 0: continue
+      let r = place(0, dp(46), fill = true)
+      let h = control(idOfLabel("qaws:seen", n), r, arButton, n, checked = i == now, focusable = false)
+      if h.down or (h.hover and canHover()): roundRect(r, dpf(12), onGround(if h.down: 24 else: 12))
+      say(r.x + dp(12), midY(r), (if i == SeenOwn: tr("Qaws, as It Is") else: tr(n)), pal.ink, w = r.w - dp(56))
+      if i == now: icon("check", rtl(rect(r.x + r.w - dp(32), r.y, dp(20), r.h), r).x + dp(10), r.y + r.h div 2, dp(18), pal.accent)
+      if h.clicked and i != now:
+        setSeen(a, i)
+        seenOn = false
+    space(dp(4))
+    paragraph("If it then asks again and again whether you are a person, go back to Qaws, as It Is.", color = pal.soft)
+    if not m.cur.private and button(tr("Open in Another App..."), w = cardW - dp(40), h = dp(42)):
+      ask("elsewhere", rowUrl(a))
+      seenOn = false
 
 # ---- a picture of a part, a card of words ----------------------------------------------------------------
 
@@ -381,12 +412,13 @@ proc drawSend() =
         tell2(tr("Sent to") & " " & d.name)
         sendAsk = false
 
-proc cardOpen*(): bool = switchOn or (outlineOn and headings.len > 0) or repairOn or partOn or playingOn or sendAsk
+proc cardOpen*(): bool = switchOn or (outlineOn and headings.len > 0) or repairOn or seenOn or partOn or playingOn or sendAsk
 
 proc drawCards*() =
   ## (once a frame, over the page and the sidebar)
   drawOutline()
   drawRepair()
+  drawSeen()
   drawPart()
   drawPlaying()
   drawSend()

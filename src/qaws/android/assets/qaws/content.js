@@ -341,6 +341,22 @@
     setInterval(see, 1500);
   }
 
+  // ---- a page that does not take this browser ------------------------------------------------------------
+  // (one that says so and little else: the app offers to open it as another browser. Looked at twice, as such a page
+  // may be made by its script; a page with much on it is not read)
+  const Unliked = [/(browser|version)[^.\n]{0,60}(not|no longer|n['\u2019]t|un)[ -]?(currently |yet |being |be |officially )?(supported|compatible)/i,
+    /(unsupported|incompatible|outdated|not a supported) (web ?)?browser/i,
+    /(use|switch to|download|install|upgrade to|open[^.\n]{0,30} in|works (best )?(in|with|on))[^.\n]{0,40}(chrome|microsoft edge|safari)[^]{0,400}browser|browser[^]{0,400}(use|switch to|download|install|upgrade to)[^.\n]{0,40}(chrome|microsoft edge|safari)/i,
+    /\u0645\u062a\u0635\u0641\u062d[^.\n]{0,40}(\u063a\u064a\u0631 (\u0645\u062f\u0639\u0648\u0645|\u0645\u062a\u0648\u0627\u0641\u0642)|\u0644\u0627 \u064a\u062f\u0639\u0645)/];
+  let unliked = false;
+  const asks = () => {
+    const b = document.body;
+    if (unliked || !b || !/^https?:/.test(location.protocol) || b.getElementsByTagName("*").length > 350) return;
+    const t = b.innerText.slice(0, 3000);
+    if (t.length > 12 && Unliked.some(r => r.test(t))) { unliked = true; send({ t: "unliked" }); }
+  };
+  addEventListener("load", () => { setTimeout(asks, 700); setTimeout(asks, 4000); });
+
   // ---- the reader -----------------------------------------------------------------------------------
   const KEEP = new Set(["P", "H1", "H2", "H3", "H4", "UL", "OL", "LI", "BLOCKQUOTE", "PRE", "CODE", "FIGURE", "FIGCAPTION",
                         "IMG", "A", "EM", "I", "STRONG", "B", "BR", "TABLE", "THEAD", "TBODY", "TR", "TD", "TH", "HR", "SUP", "SUB"]);

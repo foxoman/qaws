@@ -55,6 +55,7 @@ AND
 • A reader, articles read aloud, a reading list kept on the device
 • Translation on the device itself
 • Every site dark, or a style of your own for one: a tint, another font, parts hidden
+• A site that takes only some browsers can be told that Qaws is one of them
 • A picture of a part of a page, and a list of its contents
 • Bookmarks brought in from another browser, everything of yours in one backup file
 • English and Arabic, from right to left

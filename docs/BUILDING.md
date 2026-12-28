@@ -23,20 +23,21 @@ version's tag it also makes the release, and every Qaws from 1.3.0 on finds it w
 ```sh
 # the version in src/qaws/state.nim, qaws.nimble and assets/qaws/manifest.json, its part at the top of CHANGELOG.md
 python3 tools/release.py --check
-git commit -am "Qaws 1.4.3" && git tag v1.4.3
-git push origin main --tags
+git commit -am "Qaws 1.5.1" && git tag v1.5.1
+git push origin main v1.5.1
 ```
 
-It signs with two of the repository's secrets (Settings, Secrets and variables, Actions, New repository secret):
+It signs with one of the repository's secrets, `ANDROID_KEY_PEM` (Settings, Secrets and variables, Actions, New
+repository secret): the text of the key's file, `~/.retro/android/debug-key.pem`, as it is or in base64.
 
-| Secret | What is in it |
-|---|---|
-| `ANDROID_KEY_PEM` | `base64 -w0 ~/.retro/android/debug-key.pem` |
-| `ANDROID_CERT_DER` | `base64 -w0 ~/.retro/android/debug-cert.der` |
+```sh
+gh secret set ANDROID_KEY_PEM < ~/.retro/android/debug-key.pem
+```
 
-`SIGNER` in the workflow is that certificate's SHA-256: a release with another key would not install over the ones
-before, so none is made. Keep a copy of the two files somewhere safe, and never in the repository. `tools/release.py`
-writes `update.json`, which the app reads: the version, what is new, the APK's address, its size and SHA-256. Before
+The key's certificate is `tools/cert.der`; every APK carries it, it is no secret. A release with another key would not
+install over the ones before, so none is made: `tools/key.sh` looks whether the two belong together, before anything
+is built. For a key of your own put its certificate there. Keep a copy of the key somewhere safe, and never in the
+repository. `tools/release.py` writes `update.json`, which the app reads: the version, what is new, the APK's address, its size and SHA-256. Before
 it installs one, the app checks all of them, and that it is signed as the app itself is.
 
 **For the stores.** `STORE=1 sh tools/build-apk.sh` makes the bundle for Google Play, `STORE=apk` an APK for the
@@ -44,7 +45,9 @@ stores that take one. Neither renews itself, and neither asks to install package
 
 **Its size.** The build leaves out what nothing uses of the libraries' classes (R8, from the SDK) and packs
 the APK again at the highest level (`tools/pack.py`, `pip install deflate` for a little less still), without its crash reporter: 92 MB.
-`FULL=1` does neither, and is quicker.
+The same script mends one of the engine's own (`mended` there says what and why): with a newer engine it stops the build
+when that script is not the one it knows.
+`FULL=1` does none of it, and is quicker.
 
 **A newer engine.** Put its version in `src/qaws/android/GECKOVIEW`
 (https://maven.mozilla.org/?prefix=maven2/org/mozilla/geckoview/geckoview-arm64-v8a/) and build:
@@ -69,6 +72,7 @@ release: most of them close security holes.
 | `src/qaws/speed.nim` | the speed test, how long starts take, where the memory goes |
 | `src/qaws/backup.nim` | everything in one file, and back |
 | `src/qaws/renew.nim`, `versions.nim` | a newer Qaws: looked for, fetched, installed; which is newer, what is trusted |
+| `src/qaws/names.nim`, `assets/qaws/names.js` | what a site is told of the browser it is seen in |
 | `src/qaws/setlist.nim` | every setting by its name, for the search |
 | `src/qaws/photos.nim` | a photo as an icon |
 | `src/qaws/state.nim` | settings, and all that is kept on the device |

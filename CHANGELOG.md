@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.5.0
+
+Sites that take only the browsers they know
+
+- Open as Another Browser: tell a site that Qaws is Chrome, Edge, Safari or Firefox on a computer, Chrome on Android,
+  Safari on an iPhone, or anything in your own words. For one site, on its card; for all of them in Settings, General,
+  Sites Are Told This Is. The site's server and its scripts are told the same, and Chrome's version follows Chrome's.
+- A page that says it does not take your browser is noticed, and Qaws offers to open it as Chrome.
+- Or open the page in another app, from the same card.
+- Repair This Site tries it too.
+
+Less memory the longer it runs
+
+- Each tab closed or put to sleep left some 400 KB behind in the engine, until Qaws itself was closed: it grew all day,
+  tab by tab. It is a mistake of Firefox's engine, mended in Qaws's own build. Twenty-four tabs put to sleep one after
+  another: 10 MB more before, 1 MB now.
+- What a screen reader needs of a page is made only while one is on.
+
+GitHub
+
+- Builds and releases need one secret there, the signing key, and say at once when it is missing or another one.
+- A version pushed together with its tag is built once, not twice.
+
 ## 1.4.2
 
 Less work in every frame, from a speed log of a tablet

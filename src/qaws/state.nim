@@ -6,10 +6,11 @@
 import std/[json, jsonutils, os, tables, times, sets, strutils, hashes]
 import retroui, retroui/jobs
 from retroui/uirelays/services import nil
-import model, omni, engine
+import model, omni, engine, names
+export names
 
 const
-  Version* = "1.4.2"
+  Version* = "1.5.0"
   AppId* = "net.foxoman.qaws"
   Home* = "https://github.com/foxoman/qaws"
   PolicyAt* = Home & "/blob/main/PRIVACY.md"
@@ -63,6 +64,9 @@ type
     notices*: bool = false        ## cookie notices hidden
     asTablet*: seq[string] = @["netflix.com"]   ## sites told this is a tablet, whatever `computer` says
     asLaptop*: seq[string]        ## ... a computer
+    seen*: int = 0                ## the browser sites are told this is (`SeenNames`): 0 Qaws itself
+    seenBy*: seq[SeenBy]          ## ... and those told another one
+    seenWords*: string            ## the line that says so, in the person's own words
     colorFrom*: int = 0           ## the window's color: 0 each space's own, 1 the page's, 2 the wallpaper's, 3 none
     away*: int = 0                ## the sidebar put away: 0 small icons, 1 gone
     right*: bool = false          ## the sidebar at the window's end
@@ -485,6 +489,24 @@ proc asComputer*(host: string): bool =
   ## Whether a site is told this is a computer (the engine's side decides the same way).
   if listed(prefs.asTablet, host): false elif listed(prefs.asLaptop, host): true else: computerNow()
 
+proc seenWhat*(host: string): int = prefs.seenBy.seenAs(host, clamp(prefs.seen, 0, SeenWords))
+  ## What a site is told this browser is.
+
+proc seenLine*(who: int): string = seenText(who, nowSec(), engineVersion, prefs.seenWords, smallScreen)
+
+proc seenPlaces(): JsonNode =
+  ## ... for the engine: every site's line, and the ones with a line of their own ("": as Qaws).
+  result = %*{"all": seenLine(prefs.seen), "sites": []}
+  for x in prefs.seenBy: result["sites"].add %*[x.site, seenLine(x.who)]
+
+proc tellNames*() =
+  ## The engine's background page told which sites are told another browser: what a page's scripts find of it, and
+  ## the headers Chrome has for it (`names.js`).
+  var l = newJArray()
+  if prefs.seen != 0 and seenLine(prefs.seen).len > 0: l.add %*{"site": "", "hints": hints(seenLine(prefs.seen))}
+  for x in prefs.seenBy: l.add %*{"site": x.site, "own": seenLine(x.who).len == 0, "hints": hints(seenLine(x.who))}
+  ask("inject.names", $(%*{"t": "names", "list": l}))
+
 proc setAsComputer*(host: string; on: bool) =
   ## ... as the person wants it for this site from now on.
   let s = siteOf(host)
@@ -516,7 +538,7 @@ proc tellEngine*(dark: bool) =
     "stripparams": prefs.strip, "js": prefs.js, "webfonts": prefs.webfonts, "logins": prefs.logins, "drm": prefs.drm,
     "roots": prefs.roots,
     "pull": prefs.pull == 1 or (prefs.pull == 0 and smallScreen),
-    "autoplay": prefs.autoplay, "doh": prefs.doh, "dohurl": dnsUrl(), "computer": computerNow(), "addons": prefs.addonsIn, "tablet": prefs.asTablet, "laptop": prefs.asLaptop, "smooth": prefs.smooth and not lowPower, "less": prefs.less, "debug": prefs.usbDebug, "neatnames": prefs.renames, "helpers": prefs.helpers, "zygote": true, "slow": defined(qawsLog), "alwayszoom": prefs.alwaysZoom, "fontsize": prefs.textSize / 100,
+    "autoplay": prefs.autoplay, "doh": prefs.doh, "dohurl": dnsUrl(), "computer": computerNow(), "addons": prefs.addonsIn, "tablet": prefs.asTablet, "names": seenPlaces(), "laptop": prefs.asLaptop, "smooth": prefs.smooth and not lowPower, "less": prefs.less, "debug": prefs.usbDebug, "neatnames": prefs.renames, "helpers": prefs.helpers, "zygote": true, "slow": defined(qawsLog), "alwayszoom": prefs.alwaysZoom, "fontsize": prefs.textSize / 100,
     "scheme": (if prefs.pageDark == 1: 1 elif prefs.pageDark == 2: 2 elif dark: 2 else: 1),
     "keys": ks, "prefs": speedSettings(), "locales": (if arabic: %*["ar", "en-US"] else: %*["en-US", "ar"]),
     "errors": {"dir": (if arabic: "rtl" else: "ltr"), "again": tr("Try again"), "anyway": tr("Continue anyway"),

@@ -155,6 +155,7 @@ else:
       later("paint", %*{"k": k})
       later("stop", %*{"k": k, "ok": true})
       if h == "film.test": later("page", %*{"k": k, "t": "refused", "code": "F7111-1957-205064", "site": h})
+      if h == "old.test": later("page", %*{"k": k, "t": "unliked"})
       if h == "music.test": later("media", %*{"k": k, "on": true, "title": "Desert Rain", "artist": "The Stand-ins", "next": true, "prev": true, "at": 42.0, "of": 201.0})
     if fakes.len > 0:
       for k, f in fakes:

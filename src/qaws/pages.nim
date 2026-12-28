@@ -701,6 +701,10 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
     if rowSwitch("Keep Ads and Trackers Out", on and (prefs.ads or prefs.tracking > 0), "ads", if on: "shield-check" else: "shield-off"): spare(host, on)
     if on and l.kept > 0: label(trn(l.kept, "{n} kept out of this page", "{n} kept out of this page"), color = pal.soft)
   if host.len > 0 and rowSwitch("Desktop Site", isDesktop(a), "desk", "monitor"): setDesktop(a, not isDesktop(a))
+  if host.len > 0 and rowPress((if seenWhat(host) == SeenOwn: "Open as Another Browser" else: "Opened as"), "globe", "seen",
+                                (if seenWhat(host) == SeenOwn: "" else: tr(SeenNames[seenWhat(host)]))):
+    siteCard = false
+    seenOn = true
   if host.len > 0 and prefs.darkSites and isDark():
     # (light sites are made dark: this one, too?)
     let s = siteOf(host)

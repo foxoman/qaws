@@ -511,6 +511,15 @@ final class QawsFiles {
     } catch (Throwable x) { Qaws.trouble("app link", x); }
   }
 
+  /** A page in another app -- another browser, or one made for it --: the system's own list of them, without Qaws. */
+  static void openElsewhere(Activity a, String url) {
+    try {
+      Intent c = Intent.createChooser(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE), null);
+      c.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, new ComponentName[] {a.getComponentName()});
+      a.startActivity(c);
+    } catch (Throwable x) { Qaws.post("noapp", Qaws.j("url", url)); }
+  }
+
   static boolean isDefault(Context c) {
     try {
       if (Build.VERSION.SDK_INT >= 29) {

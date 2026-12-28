@@ -1,0 +1,6 @@
+For sites that take only the browsers they know.
+
+• Open as Another Browser: tell a site that Qaws is Chrome, Edge, Safari or Firefox, for one site or for all
+• A page that does not take your browser is noticed, and opened as Chrome if you like
+• Open a page in another app, from its card
+• Tabs you closed, or that sleep, no longer stay in memory: Qaws keeps its size over a long day

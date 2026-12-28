@@ -92,8 +92,32 @@ async function mark() {
 const goneTo = hosts => browser.declarativeNetRequest.updateSessionRules({ removeRuleIds: [4], addRules: hosts.length ?
   [{ id: 4, priority: 2, action: { type: "allowAllRequests" }, condition: { requestDomains: hosts, resourceTypes: ["main_frame"] } }] : [] });
 
+// Sites told that this is another browser. The line that says so is the engine's, for each tab. Here: what their
+// scripts find of it (names.js, among the page's own; kept in the profile, so that it is there for the first page
+// too, and taken out when no site is told another name), and the headers in which Chrome says it once more.
+const Kinds = ["main_frame", "sub_frame", "stylesheet", "script", "image", "font", "object", "xmlhttprequest", "ping", "media", "websocket", "other"];
+async function names(m) {
+  const want = m.list.some(n => !n.own), has = (await browser.scripting.getRegisteredContentScripts({ ids: ["names"] })).length > 0;
+  if (want && !has) await browser.scripting.registerContentScripts([{ id: "names", js: ["names.js"], matches: ["<all_urls>"], allFrames: true,
+    matchOriginAsFallback: false, runAt: "document_start", world: "MAIN", persistAcrossSessions: true }]);
+  if (!want && has) await browser.scripting.unregisterContentScripts({ ids: ["names"] });
+  const dnr = browser.declarativeNetRequest, add = [], sites = m.list.filter(n => n.site).map(n => n.site);
+  const gone = (await dnr.getSessionRules()).map(r => r.id).filter(i => i >= 20);
+  for (const n of m.list) if (n.hints) {
+    const action = { type: "modifyHeaders", requestHeaders: Object.entries(n.hints).map(([header, value]) => ({ header, operation: "set", value })) };
+    const rule = condition => add.push({ id: 20 + add.length, priority: 9, action, condition: Object.assign({ resourceTypes: Kinds }, condition) });
+    // (a part of a site told another name than the whole of it: that part is left out of the whole's)
+    const but = sites.filter(s => s !== n.site && (!n.site || s.endsWith("." + n.site)));
+    if (n.site) for (const [is, not] of [["requestDomains", "excludedRequestDomains"], ["initiatorDomains", "excludedInitiatorDomains"]])
+      rule(Object.assign({ [is]: [n.site] }, but.length ? { [not]: but } : {}));
+    else rule(but.length ? { excludedRequestDomains: but, excludedInitiatorDomains: but } : {});
+  }
+  if (gone.length || add.length) await dnr.updateSessionRules({ removeRuleIds: gone, addRules: add });
+}
+
 port.onMessage.addListener(m => {
-  if (m.t === "block") {
+  if (m.t === "names") turn = turn.then(() => names(m)).catch(e => { port.postMessage({ t: "badrules", why: String(e) }); }).then(() => port.postMessage({ t: "named" }));
+  else if (m.t === "block") {
     on = m.on;
     turn = turn.then(() => rules(m)).catch(e => { port.postMessage({ t: "badrules", why: String(e) }); });
   } else if (m.t === "mark") turn = turn.then(mark).catch(() => 0);

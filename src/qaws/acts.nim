@@ -756,12 +756,49 @@ proc setDesktop*(id: int; on: bool) =
   ## The site on tab `id` told this is a computer, or a tablet: now and from now on.
   let h = hostOf(rowUrl(id))
   if h.len == 0: return
+  let who = seenWhat(h)
+  if who != SeenOwn and computer(who) != on:
+    # (told another browser: that one's, on a computer or on a phone)
+    prefs.seenBy.setSeen(siteOf(h), (case who
+      of SeenChrome, SeenEdge: SeenChromePhone
+      of SeenChromePhone: SeenChrome
+      of SeenSafari: SeenSafariPhone
+      of SeenSafariPhone: SeenSafari
+      else: SeenOwn), prefs.seen)
+    tellNames()
   setAsComputer(h, on)
   prefsChanged()
   tellEngine(isDark())
   tell(id, "set", "desktop", if on: "1" else: "0")
 
-proc isDesktop*(id: int): bool = asComputer(hostOf(rowUrl(id)))
+proc isDesktop*(id: int): bool =
+  let h = hostOf(rowUrl(id))
+  let who = seenWhat(h)
+  if who in [SeenOwn, SeenWords]: asComputer(h) else: computer(who)
+
+var
+  seenOn*: bool                    ## the card that says what browser a site is told
+  renamed = 0                      # (the tab whose site was told another browser: to be loaded again)
+  renamedAt = 0
+
+proc setSeen*(id, who: int) =
+  ## The site on tab `id` told that this is browser `who`, now and from now on.
+  let h = hostOf(rowUrl(id))
+  if h.len == 0: return
+  prefs.seenBy.setSeen(siteOf(h), who, prefs.seen)
+  refusedSaid.incl "unliked " & siteOf(h)          # (chosen: not offered again)
+  prefsChanged()
+  tellEngine(isDark())
+  tellNames()
+  # (loaded again once the page's own side is ready for it: "named")
+  renamed = id
+  renamedAt = ui.now
+  wakeIn(1600)
+
+proc reloadNamed(late = false) =
+  if renamed == 0 or (late and ui.now - renamedAt < 1500): return
+  tell(renamed, "set", "name", "")
+  renamed = 0
 
 proc spare*(host: string; on: bool) =
   ## A site's ads and trackers let be, or kept out again.
@@ -1115,7 +1152,7 @@ type ActKind* = enum
   acBlock, acArchive, acHistory, acDownloads, acNotes, acNewNote, acAddons, acGetAddons, acSettings, acNewSpace, acNewFolder,
   acClear, acSleepAll, acDuplicate, acDark, acFull, acZoomIn, acZoomOut, acZoomReset, acPasswords, acDefault, acTop,
   acLater, acLaterList, acAsk, acTidy, acSpaces, acEasel, acEasels, acLive, acSource, acCapture, acSpeed, acTips, acNextPane,
-  acRecents, acTabBack, acTabForward, acUndo, acAwake, acRules, acDevices, acSendTo, acOutline, acMarkdown, acLinkMd, acPart, acRepair,
+  acRecents, acTabBack, acTabForward, acUndo, acAwake, acRules, acDevices, acSendTo, acOutline, acMarkdown, acLinkMd, acPart, acRepair, acSeen,
   acDarkSites, acPlaying, acPauseAll, acGiveSpace, acPasteLinks, acSelect, acDev, acCompact, acKeepAwake, acHear, acCheckSignIn
 
 type Act* = tuple[kind: ActKind, name, icon, keys, also: string]
@@ -1155,7 +1192,8 @@ const Acts*: seq[Act] = @[
   (acDevices, "Tabs on Your Other Devices", "smartphone", "", "sync phone tablet handoff send"), (acSendTo, "Send Tab to a Device", "send", "", "sync phone tablet"),
   (acOutline, "Page's Contents", "list", "", "outline headings table of contents jump"), (acMarkdown, "Copy Page as Markdown", "clipboard-list", "", "text article"),
   (acLinkMd, "Copy Link as Markdown", "link", "", "url title"), (acPart, "Picture of a Part", "scan", "", "capture crop region screenshot"),
-  (acRepair, "Repair This Site", "wrench", "", "fix broken reload reset clear"), (acDarkSites, "Dark for Every Site", "moon", "", "adaptive night mode force"),
+  (acRepair, "Repair This Site", "wrench", "", "fix broken reload reset clear"),
+  (acSeen, "Open as Another Browser...", "globe", "", "user agent chrome edge safari firefox identity unsupported not supported browser"), (acDarkSites, "Dark for Every Site", "moon", "", "adaptive night mode force"),
   (acPlaying, "What Is Playing", "volume-2", "", "media sound tabs music"), (acPauseAll, "Pause Everything", "pause", "", "stop media mute sound"),
   (acGiveSpace, "This Space as a File...", "share-2", "", "export share space"), (acPasteLinks, "Open Links From the Clipboard", "clipboard-paste", "", "import list urls"),
   (acSelect, "Choose Several Tabs", "check-check", "", "select multiple move close share"), (acDev, "For Developers", "code", "", "remote debugging user scripts terminal command qaws mcp"),
@@ -1433,6 +1471,8 @@ proc act*(k: ActKind) =
       tell(a, "tell", $(%*{"t": "part", "words": tr("Draw round a part, or press a block")}))
   of acRepair:
     if a > 0: repairOn = true
+  of acSeen:
+    if a > 0: seenOn = true
   of acDarkSites:
     prefs.darkSites = not prefs.darkSites
     prefsChanged()
@@ -1615,6 +1655,12 @@ proc said(event: string; j: JsonNode) =
       if k notin refusedSaid and id == activeId():
         refusedSaid.incl k
         asks.add Asked(kind: "refused", j: j, at: ui.now, text: $id)
+    of "unliked":
+      # (a page that says this browser is not one it takes: another is offered, once)
+      let k = "unliked " & siteOf(hostOf(rowUrl(id)))
+      if k notin refusedSaid and id == activeId() and seenWhat(hostOf(rowUrl(id))) == SeenOwn:
+        refusedSaid.incl k
+        asks.add Asked(kind: "unliked", j: j, at: ui.now, text: $id)
     of "reader":
       if laterFor == id:
         laterFor = 0
@@ -2001,6 +2047,8 @@ proc said(event: string; j: JsonNode) =
   of "cleared": tell2("Cleared")
   of "back":
     if j{"t"}.getStr == "hosts": sendHosts()
+    elif j{"t"}.getStr == "named": reloadNamed()
+    elif j{"t"}.getStr == "badrules": troubles.add "rules: " & j{"why"}.getStr
     elif j{"t"}.getStr == "badstyle": troubles.add "style " & j{"site"}.getStr & ": " & j{"why"}.getStr
   of "trouble":
     troubles.add j{"where"}.getStr & ": " & j{"what"}.getStr
@@ -2099,6 +2147,7 @@ proc tend*() =
   tendedAt = ui.now
   wakeIn(30_000)
   powerTend()
+  reloadNamed(late = true)
   syncTend()
   let shown = panes().toHashSet
   if memoryPressure() == mpCritical:

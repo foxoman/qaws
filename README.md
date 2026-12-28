@@ -64,6 +64,10 @@ blank sheet or on a picture of the page.
 **Later, and live.** Read Later keeps an article on the device. A live folder has a site's newest pages, or a GitHub
 project's pull requests and how each stands.
 
+**Sites that take only some browsers.** Tell one that Qaws is Chrome, Edge, Safari or Firefox on a computer, or any
+name of your own: Open as Another Browser, on the site's card. A page that says no to your browser is noticed, and Qaws
+offers it.
+
 **Dark, everywhere.** Light sites turn dark while Qaws is dark, if you like. Pages have a list of their contents, a part of
 one can be a picture, and Markdown and JSON are shown as what they are.
 

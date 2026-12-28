@@ -52,6 +52,7 @@ proc screenKind() =
   let small = when defined(android): ask("small") == "1" else: min(ui.w, ui.h) < dp(600)
   if small == smallScreen: return
   smallScreen = small
+  if engineVersion.len > 0 and (prefs.seen != 0 or prefs.seenBy.len > 0): tellNames()
   if engineVersion.len > 0: tellEngine(isDark())
 
 proc begin() =
@@ -101,6 +102,7 @@ proc begin() =
   darkWas = ord(isDark())
   startEngine()
   tellBlock()
+  tellNames()
   tellStyles()
   tellDark()
   ask("netwatch")
