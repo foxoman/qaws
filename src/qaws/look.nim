@@ -6,6 +6,7 @@
 
 import std/[math, tables, os, strutils, hashes, json, times, base64]
 import retroui, retroui/[motion, jobs, imaging, picture]
+from retroui/system import systemLanguage
 import model, state, omni, answers, icons, engine
 export icons
 
@@ -103,8 +104,30 @@ proc paletteOn*(ground: Color; accent: Color; much: int): Palette =
     result.accent = hsl(ah0, sa, al)
   result.onAccent = if contrast(result.accent, color(255, 255, 255)) >= 4.0: color(255, 255, 255) else: color(16, 17, 22)
 
+var nightNow* = -1                 ## the device is light (0) or dark (1), as it last said; -1: to be asked
+
 proc isDark*(): bool =
-  if prefs.theme == 1: false elif prefs.theme == 2: true else: systemDarkMode()
+  if prefs.theme == 1: return false
+  if prefs.theme == 2: return true
+  when defined(android):
+    # (asked once, then told of each change by `Qaws.java`: the kit asks Android anew after every word of the
+    # engine's -- 5 ms each on a tablet, up to 28, two thirds of all the work of Qaws's own frames)
+    if nightNow < 0: nightNow = ord(systemDarkMode())
+    nightNow == 1
+  else: systemDarkMode()
+
+var tongueNow = ""                 # (the device's language, asked once in the same way)
+
+proc deviceLanguage*(): string =
+  when defined(android):
+    if tongueNow.len == 0: tongueNow = systemLanguage()
+    tongueNow
+  else: systemLanguage()
+
+proc deviceChanged*() =
+  ## The device's look or language is another, or may be: asked again, once.
+  nightNow = -1
+  tongueNow = ""
 
 var
   pal*: Palette                    ## the colors now

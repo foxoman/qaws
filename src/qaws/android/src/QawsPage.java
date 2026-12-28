@@ -59,6 +59,54 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, View
     return d;
   }
 
+  // ---- how many of the screen's points it is drawn with ----
+  // All of them, or fewer ("Smoother" in the settings, `Qaws.points`): the surface is as much smaller, Android's own
+  // hardware spreads it over the page's place, and every place told to the engine or told by it is brought over.
+  static float less = 1f;
+  private boolean fitted;
+
+  void fit() {
+    int vw = getWidth(), vh = getHeight();
+    if (less == 1f) { if (fitted) { fitted = false; getHolder().setSizeFromLayout(); } }
+    else if (vw > 0 && vh > 0) { fitted = true; getHolder().setFixedSize(Math.round(vw * less), Math.round(vh * less)); }
+  }
+
+  @Override protected void onSizeChanged(int nw, int nh, int ow, int oh) {
+    super.onSizeChanged(nw, nh, ow, oh);
+    if (less != 1f) fit();
+  }
+
+  private void origin() {
+    if (display == null) return;
+    int[] at = new int[2];
+    getLocationOnScreen(at);
+    display.screenOriginChanged(Math.round(at[0] * less), Math.round(at[1] * less));
+  }
+
+  /** `e` in the surface's points. (Made anew, not only turned: the engine works out where the page lies on the
+   *  screen from both of an event's places, and Android turns the one alone.) */
+  private MotionEvent fine(MotionEvent e) {
+    int n = e.getPointerCount(), past = e.getHistorySize();
+    float ox = e.getRawX() - e.getX(), oy = e.getRawY() - e.getY();
+    MotionEvent.PointerProperties[] who = new MotionEvent.PointerProperties[n];
+    MotionEvent.PointerCoords[] at = new MotionEvent.PointerCoords[n];
+    for (int i = 0; i < n; i++) { e.getPointerProperties(i, who[i] = new MotionEvent.PointerProperties()); at[i] = new MotionEvent.PointerCoords(); }
+    MotionEvent m = null;
+    for (int t = 0; t <= past; t++) {
+      for (int i = 0; i < n; i++) {
+        if (t < past) e.getHistoricalPointerCoords(i, t, at[i]); else e.getPointerCoords(i, at[i]);
+        at[i].x = (at[i].x + ox) * less;
+        at[i].y = (at[i].y + oy) * less;
+      }
+      long when = t < past ? e.getHistoricalEventTime(t) : e.getEventTime();
+      if (m == null) m = MotionEvent.obtain(e.getDownTime(), when, e.getAction(), n, who, at, e.getMetaState(), e.getButtonState(),
+          e.getXPrecision(), e.getYPrecision(), e.getDeviceId(), e.getEdgeFlags(), e.getSource(), e.getFlags());
+      else m.addBatch(when, at, e.getMetaState());
+    }
+    m.offsetLocation(-ox * less, -oy * less);
+    return m;
+  }
+
   // ---- the phone's bar over the page's foot ----
   // The page is laid out once, as high as the window: the bar lies over its foot and goes down as one reads
   // on. The engine knows of it -- what a page fixes to its own foot stands on the bar, and goes with it.
@@ -74,8 +122,8 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, View
     if (other || d == 0) { away = false; sum = 0; }
     else if (d >= b) away = true;
     if (display != null) {
-      if (other) display.setDynamicToolbarMaxHeight(b);
-      display.setVerticalClipping(-d);
+      if (other) display.setDynamicToolbarMaxHeight(Math.round(b * less));
+      display.setVerticalClipping(-Math.round(d * less));
     }
     if (cut != cut()) QawsPad.follow(tab);
   }
@@ -85,17 +133,46 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, View
 
   // ---- how it looks, kept ----
   // A tab gone to again -- after a sleep, or as the app starts -- is shown as it was last seen, at once, while
-  // its page comes. The picture is taken a second after the page was last moved, touched or loaded, small and
-  // off this thread, and written once: as the tab is left.
-  private android.graphics.Bitmap look;
-  private boolean finger, there;                   // (a finger is on it; it was seen scrolled since it was opened)
-  private final Runnable taking = new Runnable() { public void run() { takeLook(); } };
+  // its page comes. The picture is taken once, as the page is left -- for another tab, or with the app --: what
+  // stands on the screen, made small, written off this thread and let go of. None is taken or held while one reads.
+  private boolean there;                           // (it was seen scrolled since it was opened)
+  private long otherAt;                            // (when it went to another address; 0: what is seen is that one's)
+
+  void other() { otherAt = android.os.SystemClock.uptimeMillis(); }
+  void here() { otherAt = 0; }
+
+  /** Left: its picture taken, where one is kept of this tab; then `then`, with its surface free to go. */
+  void leave(final Runnable then) {
+    final String of = tab.url, to = tab.picture;
+    final int width = Math.min(w, 960);
+    if (to.length() > 0 && drawn && tab.painted && !tab.full && of.length() > 0 && width >= 64 && h >= 64 && getVisibility() == VISIBLE &&
+        getHolder().getSurface().isValid() && (otherAt == 0 || android.os.SystemClock.uptimeMillis() - otherAt > 1500)) try {
+      final android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(width, (int) ((long) h * width / w), android.graphics.Bitmap.Config.ARGB_8888);
+      android.view.PixelCopy.request(this, b, code -> {
+        if (code == android.view.PixelCopy.SUCCESS) { tab.pictured = of; QawsFiles.keepLook(b, to, tab.key); }
+        else b.recycle();
+        if (then != null) then.run();
+      }, Qaws.ui);
+      return;
+    } catch (Throwable x) { }
+    // (left before the page it went to was seen: the picture there is of another)
+    else if (to.length() > 0 && !tab.pictured.equals(of) && !of.startsWith("about:")) QawsFiles.keepLook(null, to, tab.key);
+    if (then != null) then.run();
+  }
 
   // ---- its color at its top, as it is on the screen ----
   // (the page's own script says what the color should be; a header that is a picture, a gradient, or lies over
   // others is another matter. What is seen is looked at: the bar over the page and the page are then one)
   private int tone = -1;
-  private final Runnable toning = new Runnable() { public void run() { takeTone(); } };
+  private long movedAt;
+  private boolean soon;                            // (it is going to be looked at)
+  private final Runnable toning = new Runnable() { public void run() {
+    long rest = android.os.SystemClock.uptimeMillis() - movedAt;
+    if (rest < 150) { Qaws.ui.postDelayed(this, 160 - rest); return; }
+    soon = false;
+    takeTone();
+  }};
+  private final Runnable toneAgain = new Runnable() { public void run() { takeTone(); } };
 
   private void takeTone() {
     if (!drawn || !tab.painted || tab.url.startsWith("about:") || getVisibility() != VISIBLE || w < 64 || h < 64 || !getHolder().getSurface().isValid()) return;
@@ -122,44 +199,20 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, View
     return Math.abs((a >> 16 & 255) - (b >> 16 & 255)) + Math.abs((a >> 8 & 255) - (b >> 8 & 255)) + Math.abs((a & 255) - (b & 255)) < 14;
   }
 
-  void moved() {
+  /** Its top may be of another color: looked at once it has come to rest. `anew`: another page, which fills itself
+   *  in -- a header's picture comes last --: once more then. */
+  void moved(boolean anew) {
     if (!tab.active) return;
-    // (and again as it comes to rest: a page fills itself in, a header's picture comes last)
-    Qaws.ui.removeCallbacks(toning);
-    for (int after : new int[] {160, 1500, 4000, 10000}) Qaws.ui.postDelayed(toning, after);
-    if (tab.picture.length() == 0) return;
-    Qaws.ui.removeCallbacks(taking);
-    Qaws.ui.postDelayed(taking, 1000);
+    movedAt = android.os.SystemClock.uptimeMillis();
+    if (!soon) { soon = true; Qaws.ui.postDelayed(toning, 160); }
+    if (anew) { Qaws.ui.removeCallbacks(toneAgain); Qaws.ui.postDelayed(toneAgain, 3000); }
   }
-
-  private void takeLook() {
-    if (finger || !drawn || display == null || !tab.active || tab.full || tab.url.length() == 0) return;
-    final int width = Math.min(w, 960);
-    if (width < 64 || h < 64) return;
-    final String of = tab.url;
-    display.screenshot().aspectPreservingSize(width).capture().accept(b -> {
-      if (b != null && of.equals(tab.url)) { look = b; tab.pictured = of; }
-    }, x -> { });
-  }
-
-  /** (the tab left, or the app: what was taken last written) */
-  void keepLook() {
-    Qaws.ui.removeCallbacks(taking);
-    final android.graphics.Bitmap b = look;
-    look = null;
-    if (tab.picture.length() == 0) return;
-    if (b != null) QawsFiles.keepLook(b, tab.picture, tab.key);
-    // (left before the page it went to was seen: the picture there is of another)
-    else if (!tab.pictured.equals(tab.url) && !tab.url.startsWith("about:")) QawsFiles.keepLook(null, tab.picture, tab.key);
-  }
-
-  void other() { look = null; }
 
   void scrolled(int y) {
     int d = y - lastY;
     lastY = y;
     if (y > 0 && !there) { there = true; Qaws.post("there", Qaws.j("k", tab.key)); }
-    if (d != 0) moved();
+    if (d != 0) moved(false);
     if (bar <= 0 || d == 0) return;
     float k = bar / 56f;                             // (the bar is 56 of Android's points high, about)
     if ((d > 0) != (sum > 0)) sum = 0;
@@ -175,10 +228,8 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, View
     display.surfaceChanged(b.build());
     watch();
     if (tab.painted) { given = android.os.SystemClock.uptimeMillis(); Qaws.ui.removeCallbacks(firstLook); Qaws.ui.postDelayed(firstLook, 8); }
-    if (bar > 0) { display.setDynamicToolbarMaxHeight(bar); display.setVerticalClipping(-down); }
-    int[] at = new int[2];
-    getLocationOnScreen(at);
-    display.screenOriginChanged(at[0], at[1]);
+    if (bar > 0) { display.setDynamicToolbarMaxHeight(Math.round(bar * less)); display.setVerticalClipping(-Math.round(down * less)); }
+    origin();
   }
 
   // ---- a page gone to again, there at once ----
@@ -320,10 +371,7 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, View
   @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
     super.onLayout(changed, l, t, r, b);
     QawsPad.follow(tab);
-    if (display == null) return;
-    int[] at = new int[2];
-    getLocationOnScreen(at);
-    display.screenOriginChanged(at[0], at[1]);
+    origin();
   }
 
   @Override protected void onFocusChanged(boolean on, int dir, android.graphics.Rect from) {
@@ -337,17 +385,17 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, View
   boolean pointer(MotionEvent e, android.view.View from) {
     if (tab.session == null) return false;
     int did = e.getActionMasked();
-    if (did == MotionEvent.ACTION_UP || did == MotionEvent.ACTION_CANCEL) { finger = false; moved(); }
+    if (did == MotionEvent.ACTION_UP || did == MotionEvent.ACTION_CANCEL) moved(false);
     if (did == MotionEvent.ACTION_DOWN) {
-      finger = true;
       // (each move handed on as the screen feels it, not once a frame with the next frame's drawing)
       if (from != null) from.requestUnbufferedDispatch(e);
       if (!isFocused()) requestFocus();
       tab.atX = e.getX(); tab.atY = e.getY(); tab.atTime = android.os.SystemClock.uptimeMillis();
       if (mayPull(e)) return true;
     } else if (pull != 0) pulling(e, did);
-    if (e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) tab.session.getPanZoomController().onMouseEvent(e);
-    else tab.session.getPanZoomController().onTouchEvent(e);
+    MotionEvent m = less == 1f ? e : fine(e);
+    if (e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) tab.session.getPanZoomController().onMouseEvent(m);
+    else tab.session.getPanZoomController().onTouchEvent(m);
     return true;
   }
 
@@ -362,7 +410,7 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, View
     if (lastY > 2 || tab.full || tab.popup || !Qaws.cfg("pull", false) || e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) return false;
     pull = 1;
     pullX = e.getX(); pullY = e.getY();
-    tab.session.getPanZoomController().onTouchEventForDetailResult(e).accept(d -> {
+    tab.session.getPanZoomController().onTouchEventForDetailResult(less == 1f ? e : fine(e)).accept(d -> {
       if (pull != 1) return;
       boolean may = d != null && d.handledResult() != org.mozilla.geckoview.PanZoomController.INPUT_RESULT_HANDLED_CONTENT
           && (d.scrollableDirections() & org.mozilla.geckoview.PanZoomController.SCROLLABLE_FLAG_TOP) == 0
@@ -391,12 +439,12 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, View
 
   @Override public boolean onGenericMotionEvent(MotionEvent e) {
     if (tab.session == null) return false;
-    tab.session.getPanZoomController().onMotionEvent(e);
+    tab.session.getPanZoomController().onMotionEvent(less == 1f ? e : fine(e));
     return true;
   }
   @Override public boolean onHoverEvent(MotionEvent e) {
     if (tab.session == null) return false;
-    tab.session.getPanZoomController().onMotionEvent(e);
+    tab.session.getPanZoomController().onMotionEvent(less == 1f ? e : fine(e));
     return true;
   }
 

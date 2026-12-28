@@ -58,7 +58,7 @@ proc coinNow*(): string =
   for (a, c) in at:
     if zone.endsWith("/" & a): return c
   if zone.startsWith("Europe/") and not zone.endsWith("Moscow"): return "eur"
-  let l = systemLanguage()
+  let l = deviceLanguage()
   let r = if '-' in l: l.split('-')[^1].toUpperAscii elif '_' in l: l.split('_')[^1].toUpperAscii else: ""
   const by = {"OM": "omr", "AE": "aed", "SA": "sar", "QA": "qar", "KW": "kwd", "BH": "bhd", "IN": "inr", "PK": "pkr", "BD": "bdt", "PH": "php", "EG": "egp",
               "JO": "jod", "IQ": "iqd", "GB": "gbp", "DE": "eur", "FR": "eur", "IT": "eur", "ES": "eur", "NL": "eur", "IE": "eur", "TR": "try", "JP": "jpy",

@@ -11,8 +11,7 @@
 import std/[os, strutils, tables, json]
 import retroui, retroui/[system, device, allow, notify, gpubackend]
 from retroui/uirelays/services import nil
-from retroui/typeset import systemFontsAsync, systemGlyph
-from retroui/uirelays/screen import windowRelays, getWindowLayout, ScreenLayout
+from retroui/typeset import systemGlyph
 import qaws/[model, omni, engine, state, look, acts, side, bar, prompts, pages, panels, phone, easel, notes, tips, speed, getlist, backup, setlist, renew, photos, words, cards, more, moves, serve, devices]
 
 var
@@ -39,32 +38,12 @@ var
 
 proc language() =
   ## The interface in the person's language: Arabic is mirrored.
-  let want = if prefs.lang == 1: 1 elif prefs.lang == 2: 2 elif systemLanguage().startsWith("ar"): 2 else: 1
+  let want = if prefs.lang == 1: 1 elif prefs.lang == 2: 2 elif deviceLanguage().startsWith("ar"): 2 else: 1
   if want == langOf: return
   langOf = want
   arabic = want == 2
   if arabic: setUiLanguage("ar", Arabic) else: setUiLanguage("en")
   if engineVersion.len > 0: tellEngine(isDark())
-
-# (a folding phone's two screens may be of different fineness, and Android lets one set it: the kit reads it
-# from the app's first resources, which some Androids leave as they were -- so it is said here, up to 0.99.51)
-var
-  fineness = 0                     # the screen's scale now, 100: 160 dots an inch
-  kitLayout: proc (): ScreenLayout {.nimcall.}
-
-proc layoutNow(): ScreenLayout {.nimcall.} =
-  result = kitLayout()
-  if fineness > 0: result.uiScale = fineness
-
-proc reshaped(dpi: int) {.nimcall.} =
-  if dpi <= 0: return
-  if kitLayout == nil:
-    kitLayout = windowRelays.getWindowLayout
-    windowRelays.getWindowLayout = layoutNow
-  let was = getWindowLayout().uiScale
-  fineness = max(100, dpi * 100 div 160)
-  shapeWas = (0, 0)
-  if was != fineness: setZoom(0)               # (every size worked out again)
 
 proc screenKind() =
   ## A phone's screen or a tablet's -- a folding phone has one of each --: sites are told which.
@@ -84,7 +63,7 @@ proc begin() =
   language()
   if not prefs.met and m.spaces.len == 1 and m.spaces[0].name == "Home": m.spaces[0].name = tr("Home")
   hookEngine()
-  onShape = reshaped
+  onShape = proc () {.nimcall.} = shapeWas = (0, 0)
   windowCame(m.cur.active)
   onOpenDown = openDown
   onTold = proc (event: string; id: int; j: JsonNode): bool =
@@ -214,11 +193,11 @@ pauseHooks.add proc () {.nimcall.} =
 uiLook = lookHarmony
 systemColors = false
 setFontFallback([ffSystem])
-# (a letter's font found in the frame, not on a thread: one made on that thread and let go on this one, as
-# the app ends, stopped it -- the kit up to 0.99.51)
-systemFontsAsync = false
 setGpuMode(gmGpu)
 loadPrefs()                        # (before the window: what draws it)
+# (the window's own copy on the graphics card, as large as the screen, let go of a minute after the last thing moved
+# in it; sooner where memory is to be spared)
+if prefs.power == 0: restDeepMs = 10_000
 if not prefs.apart and driverFell(peekFaults()):
   prefs.apart = true
   prefsChanged()
@@ -230,6 +209,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
   if not ready: begin()
   if away and not ui.paused:
     away = false
+    deviceChanged()
     ask("rest")
     renewBack()
   when defined(qawsLog):

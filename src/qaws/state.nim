@@ -9,7 +9,7 @@ from retroui/uirelays/services import nil
 import model, omni, engine
 
 const
-  Version* = "1.4.1"
+  Version* = "1.4.2"
   AppId* = "net.foxoman.qaws"
   Home* = "https://github.com/foxoman/qaws"
   PolicyAt* = Home & "/blob/main/PRIVACY.md"
@@ -58,6 +58,7 @@ type
     draw*: int = 0                ## the window drawn with: 0 the system's best (Vulkan), 1 OpenGL
     power*: int = 1               ## what memory is spent for: 0 as little as can be, 1 balanced, 2 the fastest
     smooth*: bool = true          ## the screen's fastest rate asked for
+    less*: bool = false           ## pages drawn with a quarter fewer points
     taps*: bool = true            ## a tap acts at once: no wait for a second one that would zoom
     notices*: bool = false        ## cookie notices hidden
     asTablet*: seq[string] = @["netflix.com"]   ## sites told this is a tablet, whatever `computer` says
@@ -411,11 +412,15 @@ proc speedSettings*(): JsonNode =
   # (`p`: little, balanced, fastest -- a tablet short of memory has one less than it asks for)
   let p = clamp(prefs.power - (if deviceMemory() in 1'i64 .. 5_000_000_000'i64: 1 else: 0), 0, 2)
   let roomy = p == 2
+  let spare = deviceMemory() > 7_000_000_000'i64
   result = %*{
     # a finger: what it does is seen at once. (A page that listens to touches may hold the scroll back:
     # 600 ms by default, till it answers; a tap waits 300 ms for a second one where two would zoom)
     "apz.content_response_timeout": 200, "apz.allow_double_tap_zooming": not prefs.taps, "ui.touch_activation.delay_ms": 30,
     "apz.touch_start_tolerance": "0.05",
+    # ... and as it goes by: on Android the engine has half a screen of the page ready beyond what is seen, a phone's
+    # measure; thrown fast on a large screen, the page came in white. With memory to spare more of it, as on a computer
+    "apz.y_skate_size_multiplier": (if spare: ["1.5", "2.5", "3.5"][p] else: "1.5"),
     # drawing: the graphics card's, its programs kept made between two starts
     "gfx.webrender.all": true, "gfx.webrender.software": false, "gfx.webrender.program-binary-disk": true,
     "gfx.canvas.accelerated": true, "gfx.canvas.accelerated.cache-size": [128, 256, 512][p], "gfx.content.skia-font-cache-size": [5, 12, 20][p],
@@ -434,6 +439,8 @@ proc speedSettings*(): JsonNode =
     "network.dnsCacheExpiration": 3600, "network.ssl_tokens_cache_capacity": 10240, "network.ssl_tokens_cache_persistence": true,
     "network.http.speculative-parallel-limit": (if prefs.ahead and not lowPower: 20 else: 0),
     "network.dns.disablePrefetch": not prefs.ahead, "network.dns.disablePrefetchFromHTTPS": not prefs.ahead, "network.prefetch-next": prefs.ahead,
+    # (the page a site says is the likely next one, fetched before it is pressed)
+    "dom.speculation_rules.enabled": prefs.ahead and not lowPower,
     "network.http.http3.enable": true, "network.http.http3.enable_0rtt": true, "security.tls.enable_0rtt_data": true,
     # (Android's own resolver is also asked for each site's HTTPS record, and waited for up to 20 seconds:
     # many routers and private DNS servers never answer that, and every new site hangs. Not asked)
@@ -456,6 +463,9 @@ proc speedSettings*(): JsonNode =
     # scripts' newest things, each process's: they may grow to 64 MB before they are looked through
     "javascript.options.mem.nursery.max_kb": [16384, 32768, 65536][p],
     "browser.cache.memory.capacity": [8192, 24576, -1][p], "media.memory_caches_combined_limit_kb": [32768, 131072, 524288][p],
+    # (the engine's hunt for its own memory mistakes, on where there are eight gigabytes: it is there for the crash
+    # reports, and Qaws sends none)
+    "memory.phc.enabled": false,
     # an add-on that reads its lists in for the first time is not stopped half way
     "dom.max_ext_content_script_run_time": 0,
     # a sign-in page asks for a passkey as it loads: on Android the system's whole sheet, unasked. Only on a press
@@ -506,7 +516,7 @@ proc tellEngine*(dark: bool) =
     "stripparams": prefs.strip, "js": prefs.js, "webfonts": prefs.webfonts, "logins": prefs.logins, "drm": prefs.drm,
     "roots": prefs.roots,
     "pull": prefs.pull == 1 or (prefs.pull == 0 and smallScreen),
-    "autoplay": prefs.autoplay, "doh": prefs.doh, "dohurl": dnsUrl(), "computer": computerNow(), "addons": prefs.addonsIn, "tablet": prefs.asTablet, "laptop": prefs.asLaptop, "smooth": prefs.smooth and not lowPower, "debug": prefs.usbDebug, "neatnames": prefs.renames, "helpers": prefs.helpers, "zygote": true, "slow": defined(qawsLog), "alwayszoom": prefs.alwaysZoom, "fontsize": prefs.textSize / 100,
+    "autoplay": prefs.autoplay, "doh": prefs.doh, "dohurl": dnsUrl(), "computer": computerNow(), "addons": prefs.addonsIn, "tablet": prefs.asTablet, "laptop": prefs.asLaptop, "smooth": prefs.smooth and not lowPower, "less": prefs.less, "debug": prefs.usbDebug, "neatnames": prefs.renames, "helpers": prefs.helpers, "zygote": true, "slow": defined(qawsLog), "alwayszoom": prefs.alwaysZoom, "fontsize": prefs.textSize / 100,
     "scheme": (if prefs.pageDark == 1: 1 elif prefs.pageDark == 2: 2 elif dark: 2 else: 1),
     "keys": ks, "prefs": speedSettings(), "locales": (if arabic: %*["ar", "en-US"] else: %*["en-US", "ar"]),
     "errors": {"dir": (if arabic: "rtl" else: "ltr"), "again": tr("Try again"), "anyway": tr("Continue anyway"),

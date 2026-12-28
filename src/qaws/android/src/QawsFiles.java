@@ -66,19 +66,19 @@ final class QawsFiles {
 
   private static final java.util.concurrent.ExecutorService looks = java.util.concurrent.Executors.newSingleThreadExecutor();
 
-  /** A page as it looks, for the next time its tab is gone to: whole or not at all. */
+  /** A page as it looks, for the next time its tab is gone to: whole or not at all. The picture is let go of. */
   static void keepLook(final Bitmap b, final String path, final String key) {
     looks.execute(() -> {
       try {
         if (b == null) { new java.io.File(path).delete(); return; }
         java.io.File t = new java.io.File(path + ".new");
         FileOutputStream o = new FileOutputStream(t);
-        Bitmap s = b.getConfig() == Bitmap.Config.HARDWARE ? b.copy(Bitmap.Config.ARGB_8888, false) : b;
-        boolean ok = s.compress(Bitmap.CompressFormat.JPEG, 74, o);
+        boolean ok = b.compress(Bitmap.CompressFormat.JPEG, 74, o);
         o.close();
         if (ok && t.renameTo(new java.io.File(path))) Qaws.post("look", Qaws.j("k", key));
         else t.delete();
       } catch (Throwable x) { }
+      finally { if (b != null) b.recycle(); }
     });
   }
 

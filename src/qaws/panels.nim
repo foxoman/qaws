@@ -732,6 +732,7 @@ proc settingsPanel*(r: Rect) =
           prefsChanged()
           tell2("Works the next time Qaws opens")
         told sw("Fastest Screen Rate", prefs.smooth, about = "The screen's smoothest picture while Qaws is open. Off saves battery.")
+        told sw("Smoother Pages", prefs.less, about = "Pages are drawn with a quarter fewer points: less work as they scroll. Words are a little softer.")
         told sw("Instant Taps", prefs.taps, about = "No wait for a second tap. Zoom with two fingers instead of a double tap.")
         told pick("Screen Readers", prefs.helpers, ["Automatic", "Always", "Never"], "volume-2")
         told sw("Direct Touch", prefs.touch, about = "Fingers go straight to the page. Turn it off if scrolling misbehaves.")
@@ -748,8 +749,9 @@ proc settingsPanel*(r: Rect) =
           prefs.sleep = [5, -1, 120][prefs.power]
           prefs.awake = [3, 0, 0][prefs.power]
           told(true)
-        if sw("Show a Tab's Last Picture While It Loads", prefs.pictures, about = "A small picture of each tab, kept here. Never for a private space."):
+        if sw("Show a Tab's Last Picture While It Loads", prefs.pictures, about = "Taken once, as you leave the tab, and kept here. Off, none is taken. Never for a private space."):
           prefsChanged()
+          picturesTold()
           if not prefs.pictures: forgetPictures()
         const Afters = [-1, 0, 5, 10, 30, 120]
         var s = Afters.find(prefs.sleep)

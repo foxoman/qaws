@@ -124,6 +124,8 @@ public final class Qaws {
         else b.append(v);
         b.append('\n');
       }
+      pointsNow = points(c);
+      if (!pointsNow.equals("-1.0")) b.append("  layout.css.devPixelsPerPx: \"").append(pointsNow).append("\"\n");
       File f = new File(c.getFilesDir(), "engine.yaml");
       FileOutputStream o = new FileOutputStream(f);
       o.write(b.toString().getBytes("UTF-8"));
@@ -193,6 +195,33 @@ public final class Qaws {
     } catch (Throwable x) { trouble("early start", x); }
   }
 
+  // ---- how finely pages are drawn ----
+  // The screen's own points, 160 of them an inch for each of a page's; where the screen has become another since
+  // the engine began, that one's; and for "Smoother" in the settings 85 of 100 of them each way -- a quarter less
+  // to draw --, the page's surface as much smaller and spread over its place by the screen's own hardware.
+  static int dpi, dpiFirst;
+
+  static String points(Context a) {
+    if (dpiFirst == 0) dpi = dpiFirst = a.getResources().getConfiguration().densityDpi;
+    // (not with a screen reader: it is told where things are in the screen's own points)
+    android.view.accessibility.AccessibilityManager m = (android.view.accessibility.AccessibilityManager) a.getSystemService(Context.ACCESSIBILITY_SERVICE);
+    QawsPage.less = cfg("less", false) && !(m != null && m.isTouchExplorationEnabled()) ? 0.85f : 1f;
+    return QawsPage.less == 1f && dpi == dpiFirst ? "-1.0" : String.valueOf(dpi / 160f * QawsPage.less);
+  }
+
+  private static String pointsNow = "";
+
+  /** (the pages with it, where they are: the engine asks how fine the screen is once for a page) */
+  static void points() {
+    float was = QawsPage.less;
+    String p = points(app);
+    if (runtime == null || p.equals(pointsNow)) return;
+    pointsNow = p;
+    GeckoPreferenceController.setGeckoPref("layout.css.devPixelsPerPx", p,
+        GeckoPreferenceController.PREF_BRANCH_DEFAULT).accept(v -> { }, x -> trouble("screen", x));
+    if (was != QawsPage.less) for (Tab t : tabs.values()) if (t.page != null) t.page.fit();
+  }
+
   /** The app's window is there: the engine made, if it is not yet; then all that needs the window. */
   static void start(Activity a) {
     if (met) return;
@@ -211,18 +240,31 @@ public final class Qaws {
     QawsScreen.smooth(a, cfg("smooth", true));
     // (a phone shut or unfolded, a screen set larger: its size and how fine it is, told when Android has them)
     app.registerComponentCallbacks(new android.content.ComponentCallbacks() {
-      final int first = act.getResources().getConfiguration().densityDpi;
-      int dpi = first;
+      String was = look(app.getResources().getConfiguration());
+      // (dark or light, and the languages)
+      String look(android.content.res.Configuration c) { return (c.uiMode & 48) + " " + c.getLocales().toLanguageTags(); }
       @Override public void onConfigurationChanged(android.content.res.Configuration c) {
+        String now = look(c);
+        if (!now.equals(was)) { was = now; post("device", j()); }
         // (as it is handed over: the window's own resources may still be the old ones)
         if (c.densityDpi == dpi || c.densityDpi <= 0) return;
         dpi = c.densityDpi;
-        post("shape", j("dpi", dpi));
-        // (the pages with it, where they are: the engine asks how fine the screen is once for a page)
-        GeckoPreferenceController.setGeckoPref("layout.css.devPixelsPerPx", dpi == first ? "-1.0" : String.valueOf(dpi / 160f),
-            GeckoPreferenceController.PREF_BRANCH_DEFAULT).accept(v -> { }, x -> trouble("screen", x));
+        post("shape", j());
+        points();
       }
       @Override public void onLowMemory() { }
+    });
+    // (left for another app, or for the list of them: how its pages look is taken while they are still on the screen)
+    a.getApplication().registerActivityLifecycleCallbacks(new android.app.Application.ActivityLifecycleCallbacks() {
+      @Override public void onActivityPaused(Activity x) {
+        if (x == act) for (Tab t : tabs.values()) if (t.page != null && t.active) t.page.leave(null);
+      }
+      @Override public void onActivityCreated(Activity x, android.os.Bundle b) { }
+      @Override public void onActivityStarted(Activity x) { }
+      @Override public void onActivityResumed(Activity x) { }
+      @Override public void onActivityStopped(Activity x) { }
+      @Override public void onActivitySaveInstanceState(Activity x, android.os.Bundle b) { }
+      @Override public void onActivityDestroyed(Activity x) { }
     });
     post("ready", j("version", org.mozilla.geckoview.BuildConfig.MOZILLA_VERSION));
   }
@@ -518,7 +560,6 @@ public final class Qaws {
     try {
       t.session.setActive(false);
       if (t.page != null) {
-        t.page.keepLook();
         t.session.releaseDisplay(t.page.let());
         RetroGlue.forget(act, "qaws:" + t.key);
       }
@@ -621,7 +662,7 @@ public final class Qaws {
           List<GeckoSession.PermissionDelegate.ContentPermission> perms, Boolean gesture) {
         String was = t.url;
         t.url = named(t, url);
-        if (t.page != null) { if (!was.equals(t.url)) t.page.other(); t.page.moved(); }
+        if (t.page != null) { if (!was.equals(t.url)) t.page.other(); t.page.moved(true); }
         post("url", j("k", t.key, "url", t.url));
       }
       @Override public void onCanGoBack(GeckoSession g, boolean can) { post("back?", j("k", t.key, "can", can)); }
@@ -661,7 +702,7 @@ public final class Qaws {
         t.failed = false;
         post("start", j("k", t.key, "url", named(t, url)));
       }
-      @Override public void onPageStop(GeckoSession g, boolean ok) { if (t.page != null) t.page.moved(); post("stop", j("k", t.key, "ok", ok)); }
+      @Override public void onPageStop(GeckoSession g, boolean ok) { if (t.page != null) { t.page.here(); t.page.moved(true); } post("stop", j("k", t.key, "ok", ok)); }
       @Override public void onProgressChange(GeckoSession g, int p) { post("progress", j("k", t.key, "p", p)); }
       @Override public void onSecurityChange(GeckoSession g, SecurityInformation i) {
         String by = "";
@@ -690,6 +731,7 @@ public final class Qaws {
       @Override public void onContextMenu(GeckoSession g, int x, int y, ContextElement e) {
         // (Gecko says where in the page's own points: the press itself is known in the screen's)
         if (android.os.SystemClock.uptimeMillis() - t.atTime < 5000) { x = (int) t.atX; y = (int) t.atY; }
+        else { x = Math.round(x / QawsPage.less); y = Math.round(y / QawsPage.less); }
         post("menu", j("k", t.key, "x", x, "y", y, "link", e.linkUri == null ? "" : e.linkUri,
             "text", e.linkText == null ? "" : e.linkText, "alt", e.altText == null ? "" : e.altText,
             "src", e.srcUri == null ? "" : e.srcUri, "type", e.type));
@@ -704,6 +746,7 @@ public final class Qaws {
         RectF r = sel.screenRect == null ? new RectF() : sel.screenRect;
         int[] at = new int[2];
         if (t.page != null) t.page.getLocationOnScreen(at);
+        if (QawsPage.less != 1f) { r = new RectF(r); r.left /= QawsPage.less; r.top /= QawsPage.less; r.right /= QawsPage.less; r.bottom /= QawsPage.less; }
         JSONArray can = new JSONArray();
         for (String x : sel.availableActions) can.put(x.substring(x.lastIndexOf('.') + 1));
         post("select", j("k", t.key, "x", (int) (r.left - at[0]), "y", (int) (r.top - at[1]), "w", (int) r.width(),
@@ -739,7 +782,7 @@ public final class Qaws {
 
   static void painted(Tab t) {
     t.painted = true;
-    if (t.page != null) { t.page.watch(); t.page.moved(); }
+    if (t.page != null) { t.page.here(); t.page.watch(); t.page.moved(true); }
     post("paint", j("k", t.key));
   }
 
@@ -761,6 +804,7 @@ public final class Qaws {
   static void apply() {
     if (runtime == null) return;
     GeckoRuntimeSettings s = runtime.getSettings();
+    points();
     s.setPreferredColorScheme(scheme());
     s.setAllowInsecureConnections(httpsMode());
     s.setJavaScriptEnabled(cfg("js", true));
@@ -817,7 +861,6 @@ public final class Qaws {
     if (what.equals("again")) return a.getIntent() != null && (a.getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0 ? "1" : "";
     if (what.equals("rest")) {
       ui.removeCallbacks(rest);
-      ui.post(new Runnable() { public void run() { for (Tab t : tabs.values()) if (t.page != null && t.active) t.page.keepLook(); } });
       if (key.length() > 0) ui.postDelayed(rest, Long.parseLong(key));
       return "1";
     }
@@ -825,6 +868,16 @@ public final class Qaws {
       final String words = arg;
       final int far = arg2.length() > 0 ? Integer.parseInt(arg2) : -1;
       ui.post(new Runnable() { public void run() { QawsService.set(a.getApplicationContext(), key, words, far); } });
+      return "1";
+    }
+    if (what.equals("battery")) {
+      // (asked off the app's thread: Android takes some milliseconds over it)
+      new Thread(() -> {
+        try {
+          android.os.BatteryManager m = (android.os.BatteryManager) a.getApplicationContext().getSystemService(Context.BATTERY_SERVICE);
+          post("battery", j("level", m.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY), "charging", m.isCharging()));
+        } catch (Throwable x) { }
+      }).start();
       return "1";
     }
     if (what.equals("zone")) return java.util.TimeZone.getDefault().getID();
@@ -975,9 +1028,12 @@ public final class Qaws {
       case "active": {
         boolean on = arg.equals("1");
         t.active = on;
-        if (t.page != null) { if (on) { t.page.moved(); t.page.watch(); } else t.page.keepLook(); }
+        if (t.page != null && on) { t.page.moved(true); t.page.watch(); }
         s.setActive(on);
-        if (t.page != null) t.page.inSight(on);
+        final QawsPage page = t.page;
+        if (page != null && on) page.inSight(true);
+        // (left: its picture taken first, while its surface is there)
+        else if (page != null) page.leave(() -> { if (!t.active) page.inSight(false); });
         s.setFocused(arg2.equals("1"));
         s.setPriorityHint(on ? GeckoSession.PRIORITY_HIGH : GeckoSession.PRIORITY_DEFAULT);
         runtime.getWebExtensionController().setTabActive(s, arg2.equals("1"));

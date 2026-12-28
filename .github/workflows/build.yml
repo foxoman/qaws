@@ -29,7 +29,7 @@ concurrency:
   group: build-${{ github.sha }}
 
 env:
-  KIT: v0.99.51                       # the kit it is built with
+  KIT: v0.99.54                       # the kit it is built with
   SIGNER: 730772104c304486c83d253ae72935d20200695a0414ef1109bd6777199fced5      # its certificate's SHA-256
 
 jobs:

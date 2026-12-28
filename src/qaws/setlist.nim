@@ -30,6 +30,7 @@ const AllSettings*: seq[Setting] = @[
   (3, "Ctrl+Tab Goes Through", "recent switcher keyboard"), (3, "Unread Counts on Favorites", "badge number"), (3, "Reading Progress Under Tabs", "scroll line"), (3, "Readable Names for Downloads", "rename tidy file"),
   (5, "For Developers", "remote debugging scripts terminal qaws command mcp"),
   (1, "Speed Test", "benchmark fast slow memory frames"), (1, "Draw With", "vulkan opengl graphics gpu"), (1, "Fastest Screen Rate", "120 hz smooth battery"),
+  (1, "Smoother Pages", "fast frames resolution sharpness scrolling lag"),
   (1, "Instant Taps", "double tap zoom delay"), (1, "Screen Readers", "talkback accessibility"), (1, "Direct Touch", "scroll finger"),
   (1, "Smooth Scrolling and Motion", "animation"), (1, "Look Up Links Ahead", "preload preconnect"), (1, "Preload Sites You Visit Often", "preload prerender"),
   (1, "Keep Ads and Trackers Out", "adblock block"), (1, "Load Pictures", "images data"), (1, "Load Sites' Own Fonts", "web fonts"),

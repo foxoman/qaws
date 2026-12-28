@@ -177,6 +177,8 @@ proc advice(): seq[Advice] =
   if "swiftshader" in drawn or "llvmpipe" in drawn or "software" in drawn:
     result.add ("The processor draws, not the graphics chip. Try the other choice.", "", 0)
   if not prefs.smooth and topFps > shownFps: result.add ("The screen can refresh faster than it does now.", "Fastest Screen Rate", 1)
+  let slow = (probed != nil and probed{"late"}.getInt * 4 > max(40, probed{"frames"}.getInt)) or (slid.n > 200 and slid.late * 4 > slid.n)
+  if not prefs.less and slow: result.add ("Pages come late to the screen as they scroll. With fewer points each is ready sooner.", "Smoother Pages", 8)
   if not prefs.touch: result.add ("Touches take the slower way to the page.", "Direct Touch", 2)
   if prefs.helpers == 1: result.add ("Pages are prepared for a screen reader all the time.", "Only When One Is On", 3)
   if not prefs.ads: result.add ("Ads and trackers are loaded with every page.", "Keep Ads Out", 4)
@@ -203,6 +205,7 @@ proc follow(what: int) =
     prefs.power = 1
     prefs.sleep = -1
     prefs.awake = 0
+  of 8: prefs.less = true
   else: discard
   prefsChanged()
   tellEngine(isDark())

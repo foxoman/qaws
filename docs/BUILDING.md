@@ -23,7 +23,7 @@ version's tag it also makes the release, and every Qaws from 1.3.0 on finds it w
 ```sh
 # the version in src/qaws/state.nim, qaws.nimble and assets/qaws/manifest.json, its part at the top of CHANGELOG.md
 python3 tools/release.py --check
-git commit -am "Qaws 1.4.2" && git tag v1.4.2
+git commit -am "Qaws 1.4.3" && git tag v1.4.3
 git push origin main --tags
 ```
 
@@ -43,7 +43,7 @@ it installs one, the app checks all of them, and that it is signed as the app it
 stores that take one. Neither renews itself, and neither asks to install packages. [STORES.md](STORES.md) has the rest.
 
 **Its size.** The build leaves out what nothing uses of the libraries' classes (R8, from the SDK) and packs
-the APK again at the highest level (`tools/pack.py`, `pip install deflate` for a little less still): 96 MB.
+the APK again at the highest level (`tools/pack.py`, `pip install deflate` for a little less still), without its crash reporter: 92 MB.
 `FULL=1` does neither, and is quicker.
 
 **A newer engine.** Put its version in `src/qaws/android/GECKOVIEW`

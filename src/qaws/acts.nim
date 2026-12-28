@@ -95,7 +95,9 @@ var
   railNow*: bool                   ## the sidebar's icons stand beside the page
   sheetAt*: Rect                   ## where the sidebar lies over the page now
   pageFoot*: int                   ## how much of the page's foot the phone's bar covers now
-  onShape*: proc (dpi: int) {.nimcall.}   ## the screen is another one, or set larger or smaller
+  onShape*: proc () {.nimcall.}   ## the screen is another one, or set larger or smaller
+  charge: Battery                  ## (the battery, as last told; `chargeCame`: it is to be looked at)
+  chargeCame: bool
   noteCame: bool                   ## (the notes were beside the page, until there was no room)
   siteCard*: bool                  ## the site's own card (its lock, its settings)
   spaceCame*: int                  ## (`ui.now` the space on the screen was gone to)
@@ -181,6 +183,10 @@ proc keepsPicture(id: int) =
   ## (a tab the engine made itself: its page is kept as it looks too)
   let f = pictureFor(id, privateRow(id))
   if f.len > 0: tell(id, "picture", f)
+
+proc picturesTold*() =
+  ## (the setting changed: the tabs that are open told whether theirs is kept)
+  for id in lives.keys: tell(id, "picture", pictureFor(id, privateRow(id)))
 
 proc endPip*() =
   ## The video back in its page.
@@ -1706,7 +1712,11 @@ proc said(event: string; j: JsonNode) =
       pull = (0, 0, false)
     else: pull = (id, by, far)
   of "shape":
-    if onShape != nil: onShape(j{"dpi"}.getInt)
+    if onShape != nil: onShape()
+  of "device": deviceChanged()
+  of "battery":
+    charge = Battery(level: j{"level"}.getInt, charging: j{"charging"}.getBool)
+    chargeCame = true
   of "foot":
     let l = live(id)
     if l != nil and l.footHid == j{"on"}.getBool:
@@ -2049,16 +2059,21 @@ proc tellMedia*() =
 var
   tendedAt = 0
   sweptAt = -10_000_000
-
-var
   powerAt = -10_000_000
 
 proc powerTend() =
-  ## (each half minute: under a fifth of the battery, and not on its cable)
-  if ui.now - powerAt < 30_000: return
-  powerAt = ui.now
-  let b = if prefs.saver == 0: battery() else: Battery(level: 100)
-  let now = prefs.saver == 1 or (prefs.saver == 0 and b.level in 1 .. 20 and not b.charging)
+  ## (asked each half minute: under a fifth of the battery, and not on its cable)
+  if ui.now - powerAt >= 30_000:
+    powerAt = ui.now
+    if prefs.saver != 0: chargeCame = true
+    else:
+      when defined(android): ask("battery")      # (its answer is an event)
+      else:
+        charge = battery()
+        chargeCame = true
+  if not chargeCame: return
+  chargeCame = false
+  let now = prefs.saver == 1 or (prefs.saver == 0 and charge.level in 1 .. 20 and not charge.charging)
   if now == lowPower: return
   lowPower = now
   tellEngine(isDark())

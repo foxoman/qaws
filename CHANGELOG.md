@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.4.2
+
+Less work in every frame, from a speed log of a tablet
+
+- Two thirds of the work of Qaws's own frames was one question: is the device dark? With Colors as the device's, it was
+  asked anew after every word from the engine, 5 to 28 ms each time. It is asked once now, and Android says when it
+  changes. The device's language the same way, and the battery is read off the frame.
+- The app is built with Retro Nim UI 0.99.54: a frame of an ordinary page takes a fifth less.
+
+Less memory
+
+- A page's picture is taken once, as you leave its tab or Qaws, and let go of at once. It was taken after each stop of a
+  scroll, and the ones before waited in memory: five stops, 19 MB. The switch is where it was: Settings, Speed, Show a
+  Tab's Last Picture While It Loads. Off, none is taken.
+- The color at a page's top is looked at once after a scroll, not four times.
+- The engine's hunt for its own memory mistakes is off. It is there for crash reports, and Qaws sends none.
+
+Pages
+
+- Thrown fast on a large screen, a page came in white for a moment. With memory to spare the engine has more of it ready.
+- Smoother Pages, new in Settings, Speed: pages are drawn with a quarter fewer points, for less work as they scroll.
+  Words are a little softer. Off until you turn it on; the speed test offers it where many pictures come late.
+- A site can say which page you will likely open next: it is fetched before you press it. Look Up Links Ahead turns it off.
+
+Smaller
+
+- The engine's crash reporter, which Qaws never starts, is left out: 4 MB less to download, 10 MB less on the device.
+
 ## 1.4.1
 
 Faster, from numbers taken on a tablet

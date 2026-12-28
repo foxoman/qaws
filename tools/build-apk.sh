@@ -54,6 +54,6 @@ if [ -z "$FULL" ] && [ -f "$r8" ]; then
 fi
 [ -n "$DEBUG" ] && set -- "$@" --debuggable --nim:-d:qawsLog
 "$retroapk" "$@"
-# (and all of it deflated as hard as it goes: some 12 MB less to download)
-[ -z "$DEBUG$FULL" ] && [ "$STORE" != 1 ] && python3 tools/pack.py "$out" "${KEY:-$HOME/.retro/android/debug-key.pem}" "${CERT:-$HOME/.retro/android/debug-cert.der}"
+# (and all of it deflated as hard as it goes, without the engine's crash reporter: some 16 MB less to download)
+[ -z "$DEBUG$FULL" ] && python3 tools/pack.py "$out" "${KEY:-$HOME/.retro/android/debug-key.pem}" "${CERT:-$HOME/.retro/android/debug-cert.der}"
 ls -l "$out"

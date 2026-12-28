@@ -32,9 +32,9 @@ final class QawsCards {
   /** The part of the page drawn round: as it is, and -- "-framed" -- on the space's colors. */
   static void part(final Qaws.Tab t, final JSONObject o) throws Exception {
     if (t.page == null || t.page.display == null) return;
-    final double k = t.page.getWidth() / Math.max(1, o.getDouble("vw"));
+    final double k = t.page.w / Math.max(1, o.getDouble("vw"));
     int x = (int) Math.max(0, o.getDouble("x") * k), y = (int) Math.max(0, o.getDouble("y") * k);
-    int w = (int) Math.min(t.page.getWidth() - x, o.getDouble("w") * k), h = (int) Math.min(t.page.getHeight() - y, o.getDouble("h") * k);
+    int w = (int) Math.min(t.page.w - x, o.getDouble("w") * k), h = (int) Math.min(t.page.h - y, o.getDouble("h") * k);
     if (w < 4 || h < 4) return;
     t.page.display.screenshot().source(x, y, w, h).capture().accept(b -> new Thread(() -> {
       try {
