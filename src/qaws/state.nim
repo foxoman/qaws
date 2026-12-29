@@ -10,7 +10,7 @@ import model, omni, engine, names
 export names
 
 const
-  Version* = "1.6.0"
+  Version* = "1.7.0"
   AppId* = "net.foxoman.qaws"
   Home* = "https://github.com/foxoman/qaws"
   PolicyAt* = Home & "/blob/main/PRIVACY.md"
@@ -123,7 +123,7 @@ type
     syncOn*: bool = false         ## the tabs open here are seen on the person's other devices
     syncName*: string             ## ... under this name
     syncId*: string
-    usbDebug*: bool = false       ## pages looked into from a computer (about:debugging)
+    locked*: bool = true          ## pages in Android's isolated processes, which reach nothing of the device
     serve*: bool = false          ## the `qaws` command answers on this device
     serveKey*: string
     scripts*: seq[string]         ## the person's own scripts: "on\tname\tsites\tcode" (`toScript`)
@@ -479,9 +479,15 @@ proc speedSettings*(): JsonNode =
     "permissions.default.image": (if prefs.images: 1 else: 2),
     "general.smoothScroll": prefs.motion, "ui.prefersReducedMotion": (if prefs.motion: 0 else: 1),
     "media.eme.enabled": prefs.drm,
+    # (whether a film may begin by itself: known to the engine beforehand. Asked for each page, as it does on Android
+    # else, a page that comes quickly had decided before the answer was there, and a silent film stood still)
+    "media.geckoview.autoplay.request": false, "media.autoplay.default": [0, 1, 5][clamp(prefs.autoplay, 0, 2)],
+    "media.autoplay.block-webaudio": true,
     # an address filled in a form: the engine finds the boxes, wherever the person is and in Arabic too; no cards
     "extensions.formautofill.addresses.enabled": prefs.places, "extensions.formautofill.addresses.supported": "on",
     "extensions.formautofill.supportRTL": true, "extensions.formautofill.creditCards.enabled": false,
+    # (a PDF's own scripts are not run: a page's worth of doors for a form that adds up)
+    "pdfjs.enableScripting": false,
     # nothing sent about how it is used
     "toolkit.telemetry.enabled": false, "datareporting.healthreport.uploadEnabled": false}
 
@@ -542,7 +548,7 @@ proc tellEngine*(dark: bool) =
     "stripparams": prefs.strip, "js": prefs.js, "webfonts": prefs.webfonts, "logins": prefs.logins, "drm": prefs.drm,
     "roots": prefs.roots,
     "pull": prefs.pull == 1 or (prefs.pull == 0 and smallScreen),
-    "autoplay": prefs.autoplay, "doh": prefs.doh, "dohurl": dnsUrl(), "computer": computerNow(), "addons": prefs.addonsIn, "tablet": prefs.asTablet, "names": seenPlaces(), "laptop": prefs.asLaptop, "smooth": prefs.smooth and not lowPower, "less": prefs.less, "debug": prefs.usbDebug, "neatnames": prefs.renames, "helpers": prefs.helpers, "slow": defined(qawsLog), "alwayszoom": prefs.alwaysZoom, "fontsize": prefs.textSize / 100,
+    "autoplay": prefs.autoplay, "doh": prefs.doh, "dohurl": dnsUrl(), "computer": computerNow(), "addons": prefs.addonsIn, "tablet": prefs.asTablet, "names": seenPlaces(), "laptop": prefs.asLaptop, "smooth": prefs.smooth and not lowPower, "less": prefs.less, "isolated": prefs.locked, "neatnames": prefs.renames, "helpers": prefs.helpers, "slow": defined(qawsLog), "alwayszoom": prefs.alwaysZoom, "fontsize": prefs.textSize / 100,
     "scheme": (if prefs.pageDark == 1: 1 elif prefs.pageDark == 2: 2 elif dark: 2 else: 1),
     "keys": ks, "prefs": speedSettings(), "locales": (if arabic: %*["ar", "en-US"] else: %*["en-US", "ar"]),
     "errors": {"dir": (if arabic: "rtl" else: "ltr"), "again": tr("Try again"), "anyway": tr("Continue anyway"),

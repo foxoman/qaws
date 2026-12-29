@@ -413,7 +413,7 @@ proc drawSend() =
         tell2(tr("Sent to") & " " & d.name)
         sendAsk = false
 
-proc cardOpen*(): bool = switchOn or (outlineOn and headings.len > 0) or repairOn or seenOn or partOn or playingOn or sendAsk or scanOn or qrOn or filmOn
+proc cardOpen*(): bool = switchOn or (outlineOn and headings.len > 0) or repairOn or seenOn or partOn or playingOn or sendAsk or scanOn or qrOn or filmOn or bringOn
 
 proc drawCards*() =
   ## (once a frame, over the page and the sidebar)

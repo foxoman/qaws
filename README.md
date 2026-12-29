@@ -14,9 +14,10 @@ Free and open source. No account, no ads, and nothing is sent to me. In English 
 ## Install it
 
 1. On your tablet or phone open the [latest release](https://github.com/foxoman/qaws/releases/latest) and download the file
-   that ends in `arm64.apk` (about 92 MB).
+   that ends in `arm64.apk` (about 87 MB).
 2. Open it. Android asks once whether your browser or file manager may install apps. Say yes, then press Install.
-3. Bring your bookmarks from another browser if you like: Settings, General, Import Bookmarks.
+3. Bring your bookmarks and passwords from another browser if you like: the first page has both, and the bar finds them later:
+   *bookmarks*, *bring passwords*.
 
 It needs Android 8 or newer and a 64-bit ARM device, which is nearly every tablet and phone of the last years.
 
@@ -81,6 +82,7 @@ Everything Qaws can do is also a command in the bar: type *qr*, *dark*, *pdf*, *
 
 - Passwords and addresses are filled in from a small bar over the keyboard. They are encrypted on the device. Payment
   cards are never kept.
+- Your passwords from Chrome, Edge, Firefox or a password app, from the file they export.
 - A site on your home screen, with its own icon and name.
 - A page as a QR code, for a phone beside you.
 - Your phone's tabs on your tablet, through a folder of your own that is locked with your words. No server of mine.
@@ -107,6 +109,13 @@ Everything Qaws can do is also a command in the bar: type *qr*, *dark*, *pdf*, *
 - Everything is drawn by the graphics card, by [Retro Nim UI](https://github.com/foxoman/retroui) and Firefox's engine.
 - A tab you left is there at once as you last saw it, while the real page comes.
 - Tabs out of sight sleep. Settings, Speed Test says where time and memory go on your device.
+
+**Safe**
+
+- Each page runs in an isolated process of Android's: a page that breaks out of the engine still reaches nothing.
+- The engine is renewed with every version of Mozilla's: GitHub looks for one each night.
+- Every release is built at GitHub from this code. `gh attestation verify FILE -R foxoman/qaws` shows from which commit.
+- [SECURITY.md](SECURITY.md) has the rest, and where to write if you find a hole.
 
 ## What it does not do
 
@@ -162,7 +171,7 @@ never about a private space.
 **Is this Firefox?** No. The pages are drawn by GeckoView, the engine Mozilla gives to other apps. Everything around the
 page is mine. Mozilla has no part in it.
 
-**Why 92 MB?** Nearly all of it is the engine.
+**Why 87 MB?** Nearly all of it is the engine.
 
 **A site does not work.** Open the button beside the address and press Repair This Site. If that does not help,
 [tell me](https://github.com/foxoman/qaws/issues): the site, your device, and the text from Settings, About, Copy the

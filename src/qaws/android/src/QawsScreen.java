@@ -110,13 +110,47 @@ final class QawsScreen {
     d.setSystemUiVisibility(away ? (f | bits) : (f & ~bits));
   }
 
-  /** A private space on the screen: not to be seen in the list of recent apps (`locked`: nor in any picture). */
+  /** A private space or the passwords on the screen: not to be seen in the list of recent apps (`locked`: nor in any
+   *  picture. Before Android 13 the one is not to be had without the other). */
   static void secret(Activity a, boolean on, boolean locked) {
     try {
       if (Build.VERSION.SDK_INT >= 33) a.setRecentsScreenshotEnabled(!on);
-      if (on && locked) a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+      if (on && (locked || Build.VERSION.SDK_INT < 33)) a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
       else a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
     } catch (Throwable x) { Qaws.trouble("private", x); }
+  }
+
+  /** While a question is on the screen that lets a site or an app do something, or the passwords are: nothing another
+   *  app floats over Qaws is there, and a press through one does not count. */
+  static void cover(Activity a, boolean on) {
+    try {
+      if (Build.VERSION.SDK_INT >= 31) a.getWindow().setHideOverlayWindows(on);
+      a.getWindow().getDecorView().setFilterTouchesWhenObscured(on);
+    } catch (Throwable x) { Qaws.trouble("cover", x); }
+  }
+
+  private static final android.os.Handler later = new android.os.Handler(android.os.Looper.getMainLooper());
+  private static int copies;
+
+  /** A password copied: the keyboard and Android are told not to show it, and it is gone a minute later, if nothing
+   *  else was copied since. */
+  static void copySecret(final android.content.Context c, String text) {
+    final android.content.ClipboardManager m = (android.content.ClipboardManager) c.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+    android.content.ClipData d = android.content.ClipData.newPlainText("", text);
+    android.os.PersistableBundle b = new android.os.PersistableBundle();
+    b.putBoolean("android.content.extra.IS_SENSITIVE", true);
+    d.getDescription().setExtras(b);
+    m.setPrimaryClip(d);
+    final int mine = ++copies;
+    final android.content.ClipboardManager.OnPrimaryClipChangedListener other = () -> copies++;
+    later.postDelayed(() -> m.addPrimaryClipChangedListener(other), 500);        // (its own is told of, too)
+    later.postDelayed(() -> {
+      m.removePrimaryClipChangedListener(other);
+      if (copies != mine) return;
+      try {
+        if (Build.VERSION.SDK_INT >= 28) m.clearPrimaryClip(); else m.setPrimaryClip(android.content.ClipData.newPlainText("", ""));
+      } catch (Throwable x) { }
+    }, 60000);
   }
 
   static boolean watching, lost, asked;

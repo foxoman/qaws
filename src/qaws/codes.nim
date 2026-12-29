@@ -5,7 +5,7 @@
 
 import std/[strutils, unicode]
 import retroui, retroui/[system, device, allow, picture, jobs, qrcode, scanner, systemfiles, native]
-import model, omni, state, look, acts, cards
+import model, omni, engine, state, look, acts, cards
 
 var
   shown: Bitmap
@@ -69,7 +69,7 @@ proc drawScan() =
         if pass.len > 0: label(tr("Password:") & " " & pass)
         space(dp(6))
         if button("Copy the Password", accent = true, enabled = pass.len > 0, w = cardW - dp(40), h = dp(44)):
-          putClipboardText(pass)
+          ask("copysecret", pass)
           tell2("Password copied")
           shut()
       else:

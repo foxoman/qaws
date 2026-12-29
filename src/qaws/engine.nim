@@ -221,6 +221,13 @@ else:
       owed.add ("back", %*{"t": "tried", "what": "film", "ok": true, "why": ""})
       owed.add ("back", %*{"t": "tried", "what": "key", "ok": true, "why": ""})
       wakeIn(30)
+    of "bring.pick": later("brought", %*{"ok": true, "name": "Chrome Passwords.csv", "goes": true})
+    of "bring.text":
+      result = "name,url,username,password,note\ngithub.com,https://github.com/login,foxoman,another,\n" &
+        "app,android://x@com.example/,me,x,\n"
+      for i in 1 .. 212: result.add "s,https://site" & $i & ".example.com/,sara,word-" & $i & ",\n"
+      return
+    of "logins.bring": later("broughtin", %*{"ok": true, "added": 212, "changed": 0})
     of "logins": return """[{"guid":"1","origin":"https://github.com","user":"foxoman","pass":"not-a-real-one"}]"""
     else: discard
     "1"

@@ -249,8 +249,6 @@ proc devPanel*(r: Rect) =
   frame0(r)
   pushFrame(title0(r, "For Developers"))
   scrollPage("qaws:dev", dp(680), 0, dp(24)):
-    tableGroup("From a Computer", "Firefox on a computer looks into Qaws' pages over a USB cable: about:debugging there, USB debugging on here, in the device's own settings."):
-      if sw("Remote Debugging", prefs.usbDebug, about = "Off when you do not use it."): told(true)
     tableGroup("The qaws Command", "For a terminal on this device, Termux for one: qaws tabs, qaws open nim-lang.org, qaws text, qaws shot page.jpg. qaws mcp speaks MCP to a program that works a browser. Private spaces and password boxes are never within its reach."):
       if sw("Answer the qaws Command", prefs.serve, about = "Only programs on this device, only with the key in the command."):
         prefsChanged()

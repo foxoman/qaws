@@ -12,7 +12,7 @@ import std/[os, strutils, tables, json]
 import retroui, retroui/[system, device, allow, notify, gpubackend]
 from retroui/uirelays/services import nil
 from retroui/typeset import systemGlyph
-import qaws/[model, omni, engine, state, look, acts, side, bar, prompts, pages, panels, phone, easel, notes, tips, speed, getlist, backup, setlist, renew, photos, words, cards, codes, films, more, moves, serve, devices]
+import qaws/[model, omni, engine, state, look, acts, side, bar, prompts, pages, panels, phone, easel, notes, tips, speed, getlist, backup, setlist, renew, photos, words, cards, codes, films, bring, more, moves, serve, devices]
 
 var
   ready = false
@@ -34,7 +34,8 @@ var
   turned = ""                      # how the screen was turned for a video
   barsAway = false                 # the system's bars are off the screen, for a film
   sentTab = 0                      # the tab another device sent last
-  secretTold = false               # the screen is a private space's: Android was told not to keep a picture of it
+  secretTold = (false, false)      # the screen is a private space's, or the passwords': Android was told to keep no picture of it
+  coverTold = false                # ... and to have nothing of another app's over it
 
 proc language() =
   ## The interface in the person's language: Arabic is mirrored.
@@ -118,6 +119,7 @@ proc begin() =
   onGive = giveSpace
   onLinks = proc (text: string): int = bringLinks(text, tr("Links"))
   onHear = hear
+  onBring = onBrought
   if prefs.startsWith == 1:
     # (the tab one was in stays in the list; what is shown is a new one)
     m.cur.active = 0
@@ -154,6 +156,9 @@ proc fromOutside() =
     if l.len == 0: break
     # (begun again from the list of recent apps: the link is of the last time)
     if freshStart and ask("again") == "1": continue
+    # (any app may send one: an address of the web's is opened, nothing of the device's or the engine's own)
+    let low = l.toLowerAscii
+    if not (low.startsWith("http://") or low.startsWith("https://")): continue
     openLink(l, quick = prefs.links == 0 and not freshStart)
   let s = sharedIn()
   if s.text.len > 0:
@@ -175,7 +180,7 @@ proc fromOutside() =
       of "new": startBar()
       of "private": newPrivate()
       else:
-        if a.action.startsWith("site "): openSite(a.action[5 .. ^1])
+        if a.action.startsWith("site http://") or a.action.startsWith("site https://"): openSite(a.action[5 .. ^1])
 
 pauseHooks.add proc () {.nimcall.} =
   # (the app going away: what changed written here and now -- it may never come back)
@@ -184,6 +189,7 @@ pauseHooks.add proc () {.nimcall.} =
   restTabs()
   if prefs.syncOn: look()
   lockNow()
+  lockLogins()
   keepNow(wait = true)
   # (nothing plays: the engine gives back what it can in a moment -- in one that spends memory to be fast, later)
   var plays = false
@@ -469,6 +475,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
       drawCards()
       drawCodes()
       drawFilms()
+      drawBring()
     drawBar()
     drawAsks()
     drawToast()
@@ -484,10 +491,15 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
     turned = turn
     ask("turn", turn)
   # (a private space is not to be seen among the recent apps)
-  let hidden0 = m.cur.private
+  let words0 = loginsShown() or (asks.len > 0 and asks[0].kind in ["login", "place", "auth"])
+  let hidden0 = (m.cur.private or words0, words0 or prefs.lockPrivate)
   if hidden0 != secretTold:
     secretTold = hidden0
-    ask("secret", (if hidden0: "1" else: "0"), (if prefs.lockPrivate: "1" else: "0"))
+    ask("secret", (if hidden0[0]: "1" else: "0"), (if hidden0[1]: "1" else: "0"))
+  let cover0 = words0 or (asks.len > 0 and asks[0].kind in ["may", "app", "addon", "clipboard", "confirm"])
+  if cover0 != coverTold:
+    coverTold = cover0
+    ask("cover", (if cover0: "1" else: "0"))
   # ---- the engine kept with what is on the screen ----
   var on: seq[int]
   for (id, r) in pageRects: on.add id

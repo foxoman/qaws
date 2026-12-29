@@ -97,6 +97,7 @@ proc renewTold*(j: JsonNode) =
     renewing = rsFailed
     let w = j{"why"}.getStr
     renewWhy = if w == "otherkey": tr("That package has a different signature, so it was deleted.")
+               elif w == "older": tr("That package is older than this Qaws, so it was deleted.")
                elif w == "damaged": tr("The download was damaged. Try again.") else: tr("The download did not finish. Try again to resume it.")
     troubles.add "renew: " & w
   ui.redraw = true

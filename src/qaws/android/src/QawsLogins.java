@@ -44,7 +44,7 @@ final class QawsLogins {
     return kept;
   }
 
-  static synchronized void write(Context c) { save(c, "logins", kept); }
+  static synchronized boolean write(Context c) { return save(c, "logins", kept); }
 
   /** A list kept encrypted in the file `name`.bin (the addresses are, too: QawsPlaces). */
   static synchronized JSONArray load(Context c, String name) {
@@ -67,7 +67,7 @@ final class QawsLogins {
     return new JSONArray();
   }
 
-  static synchronized void save(Context c, String name, JSONArray list) {
+  static synchronized boolean save(Context c, String name, JSONArray list) {
     try {
       Cipher x = Cipher.getInstance("AES/GCM/NoPadding");
       x.init(Cipher.ENCRYPT_MODE, key());
@@ -80,7 +80,9 @@ final class QawsLogins {
       o.getFD().sync();
       o.close();
       if (!t.renameTo(new File(c.getFilesDir(), name + ".bin"))) throw new Exception("not kept");
+      return true;
     } catch (Throwable x) { Qaws.trouble(name, x); }
+    return false;
   }
 
   static String list(Context c) { return read(c).toString(); }
@@ -121,6 +123,48 @@ final class QawsLogins {
       at.put("at", System.currentTimeMillis() / 1000);
     } catch (Throwable x) { }
     write(c);
+  }
+
+  /** Many at once, from another browser's file: those that are not here are added; one that is, with another password,
+   *  is changed only where `over`. Written once. How many of each, and whether they are kept. */
+  static synchronized JSONObject bring(Context c, JSONArray from, boolean over) throws Exception {
+    JSONArray l = new JSONArray(read(c).toString());        // (a copy: what is not written is not had)
+    java.util.HashMap<String, JSONObject> has = new java.util.HashMap<String, JSONObject>();
+    for (int i = 0; i < l.length(); i++) {
+      JSONObject x = l.optJSONObject(i);
+      has.put(x.optString("origin") + "\n" + x.optString("user"), x);
+    }
+    int added = 0, changed = 0, other = 0, same = 0;
+    long now = System.currentTimeMillis() / 1000;
+    for (int i = 0; i < from.length(); i++) {
+      JSONObject x = from.optJSONObject(i);
+      String site = ascii(x.optString("origin")), user = x.optString("user"), pass = x.optString("pass");
+      if (site.length() == 0 || pass.length() == 0) continue;
+      JSONObject at = has.get(site + "\n" + user);
+      if (at == null) {
+        at = Qaws.j("guid", UUID.randomUUID().toString(), "origin", site, "user", user, "pass", pass, "at", now);
+        if (x.optString("realm").length() > 0) at.put("realm", x.optString("realm"));
+        else at.put("form", x.optString("form"));            // ("": wherever the form sends it)
+        l.put(at);
+        has.put(site + "\n" + user, at);
+        added++;
+      } else if (at.optString("pass").equals(pass)) same++;
+      else if (over) { at.put("pass", pass); at.put("at", now); changed++; }
+      else other++;
+    }
+    boolean ok = added + changed == 0 || save(c, "logins", l);
+    if (ok) kept = l;
+    return Qaws.j("ok", ok, "added", added, "changed", changed, "other", other, "same", same);
+  }
+
+  /** (a name of letters that are not Latin, as the engine writes it) */
+  private static String ascii(String origin) {
+    int at = origin.indexOf("://"), port = origin.lastIndexOf(':');
+    if (at < 0) return "";
+    String host = port > at + 2 && !origin.endsWith("]") ? origin.substring(at + 3, port) : origin.substring(at + 3);
+    String rest = origin.substring(at + 3 + host.length());
+    if (host.startsWith("[")) return origin;
+    try { return origin.substring(0, at + 3) + java.net.IDN.toASCII(host).toLowerCase(java.util.Locale.ROOT) + rest; } catch (Throwable x) { return ""; }
   }
 
   static Autocomplete.LoginEntry entry(JSONObject o) {

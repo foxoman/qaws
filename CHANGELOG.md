@@ -1,5 +1,49 @@
 # Changelog
 
+## 1.7.0
+
+Safer pages
+
+- Each page runs in one of Android's isolated processes: a page that breaks into the browser reaches no file, no camera
+  and nothing else of your device. Films play all the same, protected ones and live streams too: that was why I had to
+  turn this off in 1.5.1, and I changed the engine so that both work. Settings, Privacy, Locked Page Processes turns it
+  off, and Qaws does it by itself on a device that cannot do it.
+
+Your passwords from another browser
+
+- Bring Passwords, in the bar, the Library and the settings, reads the file Chrome, Edge, Firefox or a password app
+  exports (CSV). It says how many there are and which you have already, keeps them encrypted, and deletes the file.
+
+The app made harder to break into
+
+- A page could ask to open another app in a way that would have let that app read Qaws's own files, if you had pressed
+  Open and that app was made for it. I found it as I went through every way in; nobody has told me it was used. Closed.
+- Kept passwords and addresses are locked again as soon as you leave them, and no picture of the screen shows them. A
+  copied password is gone from the clipboard after a minute.
+- Nothing another app floats over Qaws is there while a question of a site's is on the screen, and Allow waits half a
+  second, so that a page cannot put it under your finger.
+- An app downloaded from the web asks before it is installed, and says where it came from. A file's name can no longer
+  hide what it is.
+- Android's own backup takes nothing of Qaws any more. Its place is Back Up Everything, a file of yours.
+- A new version is not installed if it is older than the one you have.
+- Scripts inside PDF files are not run.
+
+A newer engine every time there is one
+
+- GitHub looks each night for a newer engine of Mozilla's, builds Qaws with it, tries it on an emulator and lays it
+  before me. So a hole Mozilla closes is closed here soon after.
+
+Smaller
+
+- What Qaws never opens is left out of the engine: the texts of 97 languages it is not in, the far end of Firefox's
+  developer tools, the part that lets a test drive the browser, machine learning. So Remote Debugging from a computer is
+  gone from the settings. The download is 5 MB less.
+
+Mended
+
+- A silent video that should begin by itself sometimes stood still on a page that came quickly.
+- A long list of passwords scrolls smoothly.
+
 ## 1.6.0
 
 Protected video, clearer

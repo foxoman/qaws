@@ -270,7 +270,7 @@ public final class Qaws {
   }
 
   /** The engine keeps its own scripts ready made, and goes by its version for whether they still hold; Qaws's build
-   *  mends one of them (tools/pack.py), so those kept from before this Qaws was installed are thrown away. */
+   *  mends one of them (tools/engine.py), so those kept from before this Qaws was installed are thrown away. */
   private static void freshScripts(Context a) {
     long since = new File(a.getPackageCodePath()).lastModified();
     File[] homes = new File(a.getFilesDir(), "mozilla").listFiles();
@@ -293,17 +293,17 @@ public final class Qaws {
         .javaScriptEnabled(cfg("js", true))
         .webFontsEnabled(cfg("webfonts", true))
         .enterpriseRootsEnabled(cfg("roots", false))
-        .remoteDebuggingEnabled(cfg("debug", false))
+        .remoteDebuggingEnabled(false)            // (its far end is not in Qaws's engine: tools/engine.py)
         .consoleOutput(false)
         .forceUserScalableEnabled(cfg("alwayszoom", true))
         .globalPrivacyControlEnabled(cfg("gpc", true))
         .loginAutofillEnabled(cfg("logins", true))
         .lowMemoryDetection(true)
-        // (as Firefox for Android itself. Android's isolated processes are not allowed to the device's video
-        // decoders, nor to its key for protected films: pages in them play no H.264 and nothing with DRM. The
-        // engine's way round that is in its nightly builds only)
-        .isolatedProcessEnabled(false)
-        .appZygoteProcessEnabled(false)
+        // Pages run in Android's isolated processes: one that a page has broken into reaches nothing of the
+        // device, nor of Qaws. They start from a process that has the engine loaded already (Android 10 on), and
+        // so share its memory. What films need comes to them through this process (tools/engine.py).
+        .isolatedProcessEnabled(cfg("isolated", true))
+        .appZygoteProcessEnabled(cfg("isolated", true))
         .preferredColorScheme(scheme())
         .allowInsecureConnections(httpsMode())
         .fontSizeFactor((float) config.optDouble("fontsize", 1.0))
@@ -682,6 +682,20 @@ public final class Qaws {
     try { t.port.postMessage(o); } catch (Throwable x) { trouble("page script", x); }
   }
 
+  /** An address of the device's or of the engine's own, not of the web's: none that a page gives is gone to. */
+  static boolean inner(String url) {
+    if (url == null) return false;
+    String l = url.trim().toLowerCase(java.util.Locale.ROOT);
+    for (String s : new String[] {"file:", "content:", "resource:", "chrome:", "javascript:", "view-source:", "jar:", "moz-extension:", "moz-icon:", "android.resource:"})
+      if (l.startsWith(s)) return true;
+    return l.startsWith("about:") && !l.startsWith("about:blank") && !l.startsWith("about:srcdoc");
+  }
+
+  private static boolean ofWeb(String url) { return url != null && (url.startsWith("http:") || url.startsWith("https:")); }
+
+  /** ... an address a page of the web's has given: "" for one of those. */
+  static String given(String url, String by) { return url == null || (inner(url) && ofWeb(by)) ? "" : url; }
+
   static String esc(String s) {
     return s.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;").replace("'", "&#39;");
   }
@@ -755,6 +769,9 @@ public final class Qaws {
         if (l.startsWith("http:") || l.startsWith("https:") || l.startsWith("about:") || l.startsWith("data:") ||
             l.startsWith("blob:") || l.startsWith("moz-extension:") || l.startsWith("resource:") ||
             l.startsWith("file:") || l.startsWith("content:") || l.startsWith("javascript:") || l.startsWith("view-source:")) {
+          // (the engine keeps the web from the device's files and its own pages; so does this. An add-on's page may
+          // stand in for one it blocks)
+          if (!r.isDirectNavigation && ofWeb(r.triggerUri) && inner(r.uri) && !l.startsWith("javascript:") && !l.startsWith("moz-extension:")) return GeckoResult.fromValue(AllowOrDeny.DENY);
           // (a link out of a pinned tab's site: the app may show it in a peek instead)
           if (r.target != TARGET_WINDOW_NEW && r.hasUserGesture && !r.isRedirect && !r.isDirectNavigation &&
               t.page != null && t.page.holdOut.length() > 0 && !sameSite(r.uri, t.page.holdOut)) {
@@ -817,9 +834,9 @@ public final class Qaws {
         // (Gecko says where in the page's own points: the press itself is known in the screen's)
         if (android.os.SystemClock.uptimeMillis() - t.atTime < 5000) { x = (int) t.atX; y = (int) t.atY; }
         else { x = Math.round(x / QawsPage.less); y = Math.round(y / QawsPage.less); }
-        post("menu", j("k", t.key, "x", x, "y", y, "link", e.linkUri == null ? "" : e.linkUri,
+        post("menu", j("k", t.key, "x", x, "y", y, "link", given(e.linkUri, e.baseUri),
             "text", e.linkText == null ? "" : e.linkText, "alt", e.altText == null ? "" : e.altText,
-            "src", e.srcUri == null ? "" : e.srcUri, "type", e.type));
+            "src", given(e.srcUri, e.baseUri), "type", e.type));
       }
       @Override public void onExternalResponse(GeckoSession g, WebResponse r) { QawsFiles.download(act, r, t.priv); post("filed", j("k", t.key)); }
       @Override public void onCrash(GeckoSession g) { gone(t, "crash"); }
@@ -897,7 +914,6 @@ public final class Qaws {
     s.setEnterpriseRootsEnabled(cfg("roots", false));
     s.setGlobalPrivacyControl(cfg("gpc", true));
     s.setLoginAutofillEnabled(cfg("logins", true));
-    s.setRemoteDebuggingEnabled(cfg("debug", false));
     s.setForceUserScalableEnabled(cfg("alwayszoom", true));
     s.setFontSizeFactor((float) config.optDouble("fontsize", 1.0));
     int doh = config.optInt("doh", 0);
@@ -942,6 +958,7 @@ public final class Qaws {
       return st == null ? "" : st.toString();
     }
     if (what.equals("logins")) return QawsLogins.list(a);
+    if (what.equals("bring.text")) return QawsBring.take();
     if (what.equals("places")) return QawsPlaces.list(a);
     if (what.equals("countries")) return QawsPlaces.countries(key);
     if (what.equals("reads")) return readers().isEnabled() ? "1" : "";
@@ -1012,6 +1029,8 @@ public final class Qaws {
       case "hear": if (key.equals("1")) QawsVoice.listen(a, arg); else QawsVoice.stop(); return;
       case "serve": QawsServe.set(key); return;
       case "secret": QawsScreen.secret(a, key.equals("1"), arg.equals("1")); return;
+      case "cover": QawsScreen.cover(a, key.equals("1")); return;
+      case "copysecret": QawsScreen.copySecret(a.getApplicationContext(), key); return;
       case "netwatch": QawsScreen.network(a); return;
       default: return;
     }
@@ -1086,6 +1105,9 @@ public final class Qaws {
       case "elsewhere": QawsFiles.openElsewhere(a, key); return;
       case "logins.remove": QawsLogins.remove(a, key); post("logins", j()); return;
       case "logins.add": QawsLogins.add(a, new JSONObject(key)); post("logins", j()); return;
+      case "bring.pick": QawsBring.pick(a); return;
+      case "bring.drop": QawsBring.drop(); return;
+      case "logins.bring": QawsBring.keep(a.getApplicationContext(), new JSONObject(key)); return;
       case "places.remove": QawsPlaces.remove(a, key); post("places", j()); return;
       case "places.add": QawsPlaces.add(a, new JSONObject(key)); post("places", j()); return;
       case "home": QawsHome.put(a, new JSONObject(key)); return;

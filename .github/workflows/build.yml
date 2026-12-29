@@ -3,6 +3,7 @@
 #   every push, every pull request    the tests, and the APK among the run's files
 #   a version's tag (v1.3.0)          ... and a release at GitHub with it: Qaws on the devices finds it there
 #                                     within a day, fetches it and offers to install it
+#   a newer engine's pull request     (engine.yml's) merged: its release, the tag put on it here
 #
 # `git push origin main v1.3.0` is all of it: the version in src/qaws/state.nim, tagged on the commit that has it.
 # By hand: Actions > Build > Run workflow.
@@ -10,6 +11,10 @@
 # An update installs only over an app signed with the same key. The key is one of the repository's secrets
 # (Settings > Secrets and variables > Actions), as docs/BUILDING.md says: ANDROID_KEY_PEM. Its certificate, which
 # every APK carries, is tools/cert.der. No release is made without the key, nor with another one: looked at first.
+#
+# What others wrote and this runs is named by its fingerprint, not by a version that can be moved. The part that builds
+# may write nothing to the repository, the part that may runs nothing of the build's. What each file of a release was
+# made of, and where, is signed by GitHub:  gh attestation verify qaws-1.7.0-arm64.apk -R foxoman/qaws
 #
 # Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 name: Build
@@ -39,9 +44,10 @@ jobs:
       release: ${{ steps.look.outputs.release }}
       build: ${{ steps.look.outputs.build }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
+          persist-credentials: false
       - id: look
         env:
           GH_TOKEN: ${{ github.token }}
@@ -60,6 +66,10 @@ jobs:
               release=false
               build=false
             fi
+          elif [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ] &&
+               git log -1 --format=%B | grep -qE '^Engine: GeckoView |/engine/[0-9]' && ! git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "::notice::a newer engine was merged: v$version is released"
+            release=true
           fi
           if [ "${GITHUB_REF_TYPE}" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
             echo "::notice::the tag $GITHUB_REF_NAME is not this version ($version): nothing is released"
@@ -79,14 +89,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           path: qaws
-      - uses: actions/checkout@v5
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: foxoman/retroui
           ref: ${{ env.KIT }}
           path: retroui
+          persist-credentials: false
       - uses: ./retroui/.github/actions/nim
       - name: The rules, with no window
         working-directory: qaws
@@ -104,26 +116,28 @@ jobs:
     needs: [plan, test]
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    permissions:
-      contents: write                 # (the release)
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           path: qaws
-      - uses: actions/checkout@v5
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: foxoman/retroui
           ref: ${{ env.KIT }}
           path: retroui
+          persist-credentials: false
       - uses: ./retroui/.github/actions/nim
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
           java-version: "17"
-      - uses: actions/cache@v5
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
-          path: ~/.cache/retroui/maven
-          key: maven-${{ hashFiles('qaws/src/qaws/android/GECKOVIEW') }}
+          path: |
+            ~/.cache/retroui/maven
+            ~/.cache/qaws/engine
+          key: engine-${{ hashFiles('qaws/src/qaws/android/GECKOVIEW.sha256') }}
 
       - name: The signing key
         working-directory: qaws
@@ -146,7 +160,7 @@ jobs:
       - name: The APK
         working-directory: qaws
         run: |
-          pip install --quiet deflate || true          # (a little smaller with it, no need of it)
+          pip install --quiet --require-hashes --only-binary :all: -r tools/requirements.txt || true     # (a little smaller with it)
           RETROAPK=$PWD/../retroui/build/retroapk sh tools/build-apk.sh
 
       - name: The bundle for Google Play
@@ -161,19 +175,41 @@ jobs:
           rm -rf "$RUNNER_TEMP/key"
           cat dist/notes.md
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: qaws-${{ needs.plan.outputs.version }}
           path: qaws/dist/
 
+
+  # (what may write to the repository, and nothing else)
+  release:
+    needs: [plan, apk]
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write                 # (the release)
+      id-token: write                 # (what each file was made of, signed by GitHub)
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: qaws-${{ needs.plan.outputs.version }}
+          path: dist
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        continue-on-error: true       # (a release does not wait for it)
+        with:
+          subject-path: |
+            dist/*.apk
+            dist/*.aab
+            dist/update.json
       - name: The release
-        if: needs.plan.outputs.release == 'true'
-        working-directory: qaws
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: v${{ needs.plan.outputs.version }}
         run: |
-          # (put together out of sight, then shown whole: no device finds half of it. One left half made goes first)
+          # (put together out of sight, then shown whole: no device finds half of it. One left half made goes first.
+          # The tag of a newer engine's version is put on this commit as it is shown)
           if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then gh release delete "$TAG" --yes; fi
-          gh release create "$TAG" --draft --verify-tag --title "Qaws ${TAG#v}" --notes-file dist/notes.md $(ls dist/* | grep -v 'notes.md$')
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Qaws ${TAG#v}" --notes-file dist/notes.md $(ls dist/* | grep -v 'notes.md$')
           gh release edit "$TAG" --draft=false --latest

@@ -3,7 +3,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
-import std/[strutils, tables, math, times, sets]
+import std/[json, strutils, tables, math, times, sets]
 import retroui, retroui/[system, device, allow, picture]
 import model, omni, engine, state, look, acts
 
@@ -92,7 +92,12 @@ proc viewHere(d: Down) =
   withRow(m, n, r): r.name = d.name
 
 proc openOut(d: Down) =
-  ask("dl.open", d.uri, d.mime, d.name)
+  # (an app out of the web: whose it is is asked before Android is handed it)
+  if kindOf(d.name, d.mime) == fkApp:
+    asks.add Asked(kind: "confirm", at: ui.now, text: d.uri & "\t" & d.mime & "\t" & d.name.replace("\t", " "), text2: "install-app",
+      j: %*{"title": tr("Install this app?"), "text": d.name & "\n" & tr("From") & " " & (if hostOf(d.url).len > 0: hostOf(d.url) else: tr("an unknown place")) & ". " &
+                                                       tr("An app can do more on this device than any page. Install it only if you know who made it.")})
+  else: ask("dl.open", d.uri, d.mime, d.name)
 
 proc openDown*(d: Down) =
   ## What a press on a downloaded file does: shown in a tab where the engine can, else in the app for it.

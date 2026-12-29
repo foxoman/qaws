@@ -138,7 +138,7 @@ proc replaceWith(path: string): bool =
     try: prefs.fromJson(parseJson(t.getOrDefault("prefs.json", "{}")), Joptions(allowMissingKeys: true, allowExtraKeys: true))
     except CatchableError: prefs = was
     # (what is this device's own, not the person's)
-    (prefs.apart, prefs.addonsIn, prefs.draw, prefs.listAt, prefs.listSites, prefs.met) = (was.apart, was.addonsIn, was.draw, was.listAt, was.listSites, true)
+    (prefs.apart, prefs.locked, prefs.addonsIn, prefs.draw, prefs.listAt, prefs.listSites, prefs.met) = (was.apart, was.locked, was.addonsIn, was.draw, was.listAt, was.listSites, true)
     history = historyOf(t.getOrDefault("history.txt"))
     try: picks = picksOf(t.getOrDefault("picks.json", "{}"))
     except CatchableError: discard

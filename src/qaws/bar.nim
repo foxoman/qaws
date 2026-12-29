@@ -229,6 +229,8 @@ proc gather(q: string) =
         # (its name begun: that is what is meant, before a search for the word)
         (if words.len >= 4 and (a.name.toLowerAscii.startsWith(words.toLowerAscii) or tr(a.name).startsWith(words)): 110.0 else: 0.0))
     for i, x in AllSettings:
+      # (one that is a command by the same name is there already)
+      if x.title == "Bring Passwords...": continue
       let f = settingFits(sq, x)
       if f > 0: found.add Found(kind: fkSetting, title: x.title, detail: SetTabs[x.tab], icon: "settings", id: i, score: f * 3.4 + picks.known(words, "set:" & x.title) +
         (if words.toLowerAscii == x.title.toLowerAscii.strip(chars = {'.'}) or words == tr(x.title) or (words.len >= 10 and x.title.toLowerAscii.startsWith(words.toLowerAscii)): 90.0 else: 0.0))

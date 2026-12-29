@@ -74,6 +74,20 @@ proc readLogins() =
   loginsNow = try: parseJson(ask("logins")) except CatchableError: newJArray()
   placesNow = try: parseJson(ask("places")) except CatchableError: newJArray()
 
+proc lockLogins*() =
+  ## What is kept for forms is behind its lock again, and not in memory.
+  if not loginsOpen: return
+  loginsOpen = false
+  loginShown = ""
+  tuneEdit = ""
+  loginsNow = newJArray()
+  placesNow = newJArray()
+
+proc loginsShown*(): bool =
+  ## Passwords or addresses are on the screen. Left for something else, they are locked.
+  result = loginsOpen and onTop == pnLibrary and libTab == ltPasswords
+  if loginsOpen and not result: lockLogins()
+
 proc library*(r: Rect) =
   frame0(r)
   let area = title0(r, "Library")
@@ -85,9 +99,9 @@ proc library*(r: Rect) =
     if LibTab(t[]) == ltNotes: openLib(ltNotes)
     else: libTab = LibTab(t[])
     libFind = ""
-    loginsOpen = false
+    lockLogins()
   space(dp(4))
-  row(if libTab == ltDownloads: @[-1, 0, 0] else: @[-1, 0]):
+  row(if libTab == ltDownloads or (libTab == ltPasswords and keptPart == 0 and loginsOpen): @[-1, 0, 0] else: @[-1, 0]):
     discard searchBox(libFind, placeholder = tr("Search"))
     case libTab
     of ltArchive:
@@ -121,7 +135,9 @@ proc library*(r: Rect) =
     of ltPasswords:
       if loginsOpen and keptPart == 1:
         if button("New Address", accent = true): asks.add Asked(kind: "place", j: %*{"place": {}}, at: ui.now)
-      elif button("Lock", enabled = loginsOpen): loginsOpen = false
+      else:
+        if keptPart == 0 and button("Bring..."): act(acBring)
+        if (keptPart == 1 or loginsOpen) and button("Lock", enabled = loginsOpen): lockLogins()
   space(dp(4))
   let h = remainingH() - dp(6)
   let q = sought(libFind)
@@ -265,24 +281,29 @@ proc library*(r: Rect) =
         loginsChanged = false
         readLogins()
       if loginsNow.len == 0: emptyState("", tr("Nothing here"), h = dp(120), detail = tr("When you sign in to a site, Qaws offers to keep its password."))
-      beginScroll(max(dp(60), remainingH() - dp(6)), "qaws:lib", framed = false)
+      var l: seq[JsonNode]
       for o in loginsNow:
+        if not q.any or fits(q, hostOf(o{"origin"}.getStr)) > 0 or fits(q, o{"user"}.getStr) > 0: l.add o
+      beginScroll(max(dp(60), remainingH() - dp(6)), "qaws:lib", framed = false)
+      for c in visibleCells(l.len, cellH = dp(60), key = "qaws:passwords"):
+        let o = l[c.i]
         let site = hostOf(o{"origin"}.getStr)
-        if q.any and fits(q, site) == 0 and fits(q, o{"user"}.getStr) == 0: continue
         let g = o{"guid"}.getStr
+        pushFrame(c.r)
         let open0 = loginShown == g
         let x = line("p" & g, site, o{"user"}.getStr & (if open0: "    " & o{"pass"}.getStr else: "    ********"), url = o{"origin"}.getStr, act = "ellipsis", actTip = "More")
         if x.pressed: loginShown = if open0: "" else: g
         if x.done:
           tuneEdit = g
           openPopupMenu("qaws:login", ui.mx, ui.my)
+        discard popFrame()
       endScroll()
       popupMenu "qaws:login":
         for o in loginsNow:
           if o{"guid"}.getStr == tuneEdit:
             if menuItem("Copy Password"):
-              putClipboardText(o{"pass"}.getStr)
-              tell2("Password copied")
+              ask("copysecret", o{"pass"}.getStr)
+              tell2("Password copied. It is gone from there in a minute")
             if menuItem("Copy Name"): putClipboardText(o{"user"}.getStr)
             if menuItem("Change..."):
               asks.add Asked(kind: "login", j: %*{"guid": tuneEdit, "from": o{"origin"}.getStr}, text: o{"user"}.getStr, text2: o{"pass"}.getStr, at: ui.now)
@@ -846,6 +867,9 @@ proc settingsPanel*(r: Rect) =
             if combo(names, prefs.dohBy, w = min(dp(300), body0.w - dp(40))): told(true)
             if prefs.dohBy == DnsNames.high and edit(prefs.dohOwn, hint = "https://dns.example.com/dns-query", h = dp(42)): told(true)
         told sw("Warn of Dangerous Sites", prefs.safe)
+        if sw("Locked Page Processes", prefs.locked, about = "A page that breaks into the browser reaches nothing on this device. Films play all the same."):
+          prefsChanged()
+          tell2("Works the next time Qaws opens")
         told sw("Trust Certificates Added to This Device", prefs.roots, about = "Your company's or home server's, added in Android's settings.")
       tableGroup "What Sites Learn":
         told sw("Ask Sites Not to Sell Your Data", prefs.gpc)
@@ -866,6 +890,7 @@ proc settingsPanel*(r: Rect) =
       tableGroup "Passwords and Addresses":
         told sw("Offer to Keep Passwords", prefs.logins)
         if go0("See Passwords"): act(acPasswords)
+        if go0("Bring Passwords...", subtitle = tr("From Chrome, Firefox or a password app")): act(acBring)
         told sw("Keep Addresses and Fill Them In", prefs.places, about = "Name, phone and address, in the forms that ask. Never a payment card.")
         if go0("See Addresses"): act(acPlaces)
         if prefs.neverKeep.len > 0 and go0("Ask Again Where You Said Never"):
@@ -1539,7 +1564,7 @@ proc spacesPanel*(r: Rect) =
 proc welcome*(r: Rect) =
   roundRect(r, dpf(12), pal.card)
   let w = min(dp(520), r.w - dp(40))
-  let h = dp(470)
+  let h = dp(530)
   pushFrame(rect(r.x + (r.w - w) div 2, max(r.y + dp(20), r.y + (r.h - h) div 2), w, 0))
   let q = place(0, dp(100), fill = true)
   drawMark(float(q.x + q.w div 2), float(q.y) + dpf(50), dpf(96), pal.accent)
@@ -1549,6 +1574,7 @@ proc welcome*(r: Rect) =
   let sub = place(0, dp(56), fill = true)
   say(sub.x, sub.y, tr("Everything on the web, one calm window."), pal.soft, style(size = 1.1), w = sub.w, align = 1)
   if tableRow(tr("Bring In Your Bookmarks"), subtitle = tr("From any browser, or Arc's own sidebar"), accessory = taChevron).clicked: importOpen = true
+  if go0("Bring In Your Passwords", subtitle = tr("From Chrome, Firefox or a password app")): act(acBring)
   if tableRow(tr("Put In uBlock Origin"), subtitle = tr("The ad blocker most people want beside the built-in one"), accessory = taChevron).clicked:
     ask("ext.install", "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi")
   if go0("Make Qaws the Default Browser"): ask("default")

@@ -1,0 +1,4 @@
+# What the build at GitHub adds to Python, by its fingerprint: a little smaller an APK (tools/pack.py), no need of it.
+deflate==0.9.0 \
+    --hash=sha256:2386719167a0b2c483e66cb421cde1982a0238ad23e9e5fac670f58726bd0445 \
+    --hash=sha256:cfca14731727716ca0a112e26911a5a94998d31bb04eb5cc4bc268a5a308ba8a

@@ -1172,7 +1172,7 @@ type ActKind* = enum
   acLater, acLaterList, acAsk, acTidy, acSpaces, acEasel, acEasels, acLive, acSource, acCapture, acSpeed, acTips, acNextPane,
   acRecents, acTabBack, acTabForward, acUndo, acAwake, acRules, acDevices, acSendTo, acOutline, acMarkdown, acLinkMd, acPart, acRepair, acSeen,
   acDarkSites, acPlaying, acPauseAll, acGiveSpace, acPasteLinks, acSelect, acDev, acCompact, acKeepAwake, acHear, acCheckSignIn,
-  acScan, acQr, acHome, acFilms, acPlaces
+  acScan, acQr, acHome, acFilms, acPlaces, acBring
 
 type Act* = tuple[kind: ActKind, name, icon, keys, also: string]
 
@@ -1215,12 +1215,13 @@ const Acts*: seq[Act] = @[
   (acSeen, "Open as Another Browser...", "globe", "", "user agent chrome edge safari firefox identity unsupported not supported browser"), (acDarkSites, "Dark for Every Site", "moon", "", "adaptive night mode force"),
   (acPlaying, "What Is Playing", "volume-2", "", "media sound tabs music"), (acPauseAll, "Pause Everything", "pause", "", "stop media mute sound"),
   (acGiveSpace, "This Space as a File...", "share-2", "", "export share space"), (acPasteLinks, "Open Links From the Clipboard", "clipboard-paste", "", "import list urls"),
-  (acSelect, "Choose Several Tabs", "check-check", "", "select multiple move close share"), (acDev, "For Developers", "code", "", "remote debugging user scripts terminal command qaws mcp"),
+  (acSelect, "Choose Several Tabs", "check-check", "", "select multiple move close share"), (acDev, "For Developers", "code", "", "user scripts terminal command qaws mcp"),
   (acCompact, "Closer Rows in the Sidebar", "rows-3", "", "compact density"), (acKeepAwake, "Keep This Tab Awake", "coffee", "", "never sleep"), (acHear, "Search by Voice", "mic", "", "speak dictate microphone"),
   (acCheckSignIn, "Sign In to This Network", "wifi", "", "captive portal hotel wifi login"),
   (acScan, "Scan a QR Code", "scan-qr-code", "", "camera barcode reader"), (acQr, "Show as QR Code", "qr-code", "", "send to phone page link code"),
   (acHome, "Add to Home Screen", "house-plus", "", "shortcut install web app pwa icon"), (acFilms, "Video on This Device", "monitor-play", "", "drm hdcp widevine codec h264 check test protected film"),
   (acPlaces, "Addresses", "contact", "", "autofill form name phone"),
+  (acBring, "Bring Passwords...", "key-round", "", "import csv chrome firefox edge bitwarden logins"),
   (acDefault, "Make Qaws the Default Browser", "check", "", ""), (acSettings, "Settings", "settings", "Ctrl+,", "preferences options")]
 
 const PageTools*: seq[tuple[kind: ActKind; name, icon: string]] = @[
@@ -1264,6 +1265,8 @@ var
   scanned*: string                 ## ... what it read
   qrOn*: bool                      ## a page's address is shown as one
   filmOn*: bool                    ## "Video on This Device" (films.nim)
+  bringOn*: bool                   ## passwords from another browser (bring.nim)
+  onBring*: proc (event: string; j: JsonNode)
   keptPart*: int                   ## what is kept for forms: 0 the passwords, 1 the addresses
   placesChanged*: bool             ## the kept addresses are not as they were read
   sendAsk*: bool                   ## which device a tab goes to is being asked
@@ -1552,6 +1555,7 @@ proc act*(k: ActKind) =
       if hasEngine and ask("homes").len == 0: tell2("This home screen takes no icons from apps")
       else: tell(a, "tell", """{"t":"home"}""")
   of acFilms: filmOn = true
+  of acBring: bringOn = true
   of acPlaces:
     keptPart = 1
     openLib(ltPasswords)
@@ -1643,11 +1647,15 @@ proc ours(u: string): bool =
   ## (an address that is no page of the web's: an error's own page, a blank one)
   u.len == 0 or u.startsWith("data:text/html") or u == "about:blank"
 
-var mediaTold = ""
+var
+  mediaTold = ""
+  drawnOnce = false              # a page was drawn since Qaws opened
+  fellEarly = 0                  # pages that went before that
 
 proc said(event: string; j: JsonNode) =
   let id = tabOf(j{"k"}.getStr)
   if onTold != nil and onTold(event, id, j): return
+  if event == "paint": drawnOnce = true
   if id != 0 and id == ahead.id and event in ["ask", "window", "popup", "leaves", "other", "close", "download", "gone", "select", "menu"]:
     # (a page nobody has gone to yet asks for something: it is not what a page begun ahead is for)
     if event == "ask": answer(j{"id"}.getInt, %*{"ok": false})
@@ -1955,6 +1963,14 @@ proc said(event: string; j: JsonNode) =
     if pip.id == id:
       layOver(id, false)
       pip = (0, 0, 0)
+    # (none was ever drawn, and two have gone already: this device does not let pages run so)
+    if not drawnOnce and prefs.locked and j{"how"}.getStr == "crash":
+      inc fellEarly
+      if fellEarly == 2:
+        prefs.locked = false
+        prefsChanged()
+        tell2("This device does not run pages in locked processes: Qaws uses ordinary ones the next time it opens")
+        return
     if id == activeId(): tell2("This page stopped working")
   of "filed":
     # (a tab opened for what turned out to be a file: there is no page in it, and it goes)
@@ -2121,6 +2137,8 @@ proc said(event: string; j: JsonNode) =
     if j{"saved"}.getBool: tell2("Address kept")
   of "homeput":
     if not j{"ok"}.getBool: tell2("This home screen takes no icons from apps")
+  of "brought", "broughtin":
+    if onBring != nil: onBring(event, j)
   of "reads": directTouch = prefs.touch or j{"on"}.getBool
   of "filmdevice":
     filmCheck.told = true

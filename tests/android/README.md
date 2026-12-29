@@ -9,6 +9,9 @@ adb shell am start -a android.intent.action.VIEW -d http://10.0.2.2:8080/index.h
 adb logcat | grep QAWS            # each command to the engine, and all it says
 ```
 
+`python3 tests/android/try.py build/qaws-VERSION-x86_64.apk` tries the main things by itself: a page, a press, two films,
+a protected one's key, isolated processes. GitHub does it with every newer engine.
+
 The test page has a text field, a list, an alert, a new window and a download. `foot.html` fixes a line to its
 foot, `scale.html` says how large it is drawn, `kept.html` asks for two things that are kept out.
 

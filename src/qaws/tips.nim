@@ -32,6 +32,7 @@ const Tips: seq[Tip] = @[
   ("several", "check-check", "Several Tabs at Once", "Hold a tab and press Choose Several Tabs: move, share or close them together.", true, true),
   ("qr", "qr-code", "This Page on Your Phone", "On the site's card press QR Code, and point the phone's camera at it. In the command bar, the small frame reads one.", false, true),
   ("home", "house-plus", "A Site on Your Home Screen", "On the site's card press To Home: its icon opens its tab.", true, true),
+  ("bring", "key-round", "Your Passwords From Chrome or Firefox", "Type bring in the command bar: Qaws reads the file the other browser exports, then deletes it.", true, true),
   ("devices", "smartphone", "Your Tabs on Your Phone", "Turn on Your Other Devices in the settings: see each one's tabs, and send a tab over.", true, true)]
 
 const
@@ -71,6 +72,7 @@ proc due(key: string): bool =
   of "several": m.cur.today.len >= 7
   of "qr": l != nil and l.painted and history.len >= 70
   of "home": l != nil and l.painted and history.len >= 80
+  of "bring": history.len >= 8 and prefs.logins
   of "devices": not prefs.syncOn and history.len >= 90
   else: false
 

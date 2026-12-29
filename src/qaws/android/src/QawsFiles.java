@@ -131,7 +131,21 @@ final class QawsFiles {
   static void download(final Activity a, final WebResponse r, boolean priv) {
     String type = header(r, "Content-Type");
     String mime = type == null ? "" : type.split(";")[0].trim();
-    QawsGet.begin(a, r, neat(android.webkit.URLUtil.guessFileName(r.uri, header(r, "Content-Disposition"), mime.length() == 0 ? null : mime)), mime, priv);
+    QawsGet.begin(a, r, safe(neat(android.webkit.URLUtil.guessFileName(r.uri, header(r, "Content-Disposition"), mime.length() == 0 ? null : mime)), mime), mime, priv);
+  }
+
+  /** The name a site gives a file, with nothing in it that hides what the file is: no signs that turn the writing
+   *  round ("photo gpj.apk" read as "photo apk.jpg") or are not seen, no way to another folder, not hidden by a dot;
+   *  an app always with its .apk. */
+  static String safe(String name, String mime) {
+    String n = name.replaceAll("[\\p{Cf}\\p{Cntrl}\u2028\u2029]", "").replaceAll("[/\\\\]", " ").replaceAll("^[.\\s]+", "").replaceAll("[.\\s]+$", "");
+    if (n.length() == 0) n = "download";
+    if (n.length() > 160) {
+      int dot = n.lastIndexOf('.');
+      String end = dot > 0 && n.length() - dot <= 12 ? n.substring(dot) : "";
+      n = n.substring(0, n.offsetByCodePoints(0, n.codePointCount(0, 150 - end.length()))) + end;
+    }
+    return APK.equalsIgnoreCase(mime) && !n.toLowerCase(java.util.Locale.ROOT).endsWith(".apk") ? n + ".apk" : n;
   }
 
   /** A file's name as one would write it: "annual_report%202026.pdf" is "annual report 2026.pdf". One with
@@ -177,7 +191,7 @@ final class QawsFiles {
     if (in == null) return;
     final int id = next++;
     new Thread(() -> {
-      String name = title.replaceAll("[\\\\/:*?\"<>|\\n]", " ").trim();
+      String name = title.replaceAll("[\\\\/:*?\"<>|\\n]", " ").trim().replaceFirst("(?i)\\.pdf$", "");
       name = (name.length() == 0 ? "Page" : name.length() > 80 ? name.substring(0, 80) : name) + ".pdf";
       try {
         Uri u = place(a, name, "application/pdf", false);
@@ -490,16 +504,22 @@ final class QawsFiles {
   static void openApp(Activity a, String url) {
     try {
       Intent i = url.startsWith("intent:") ? Intent.parseUri(url, Intent.URI_INTENT_SCHEME) : new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+      // (the page wrote it, so of what it says only this is taken: what to do, with which address, in which app. Not
+      // the part of an app to open, nor the flags -- one of them would give that app a file of Qaws's own to read --,
+      // nor an address of the device's, or Qaws itself)
+      String to = i.getPackage();
+      if (Qaws.inner(i.getDataString()) || a.getPackageName().equals(to)) { Qaws.post("noapp", Qaws.j("url", url)); return; }
       i.addCategory(Intent.CATEGORY_BROWSABLE);
       i.setComponent(null);
       i.setSelector(null);
-      i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+      i.setClipData(null);
+      i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
       // (a page's own address: an app made for it, never a browser -- this one may be the device's)
       if (url.startsWith("http")) {
         if (Build.VERSION.SDK_INT >= 30) i.addFlags(Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER);
         else {
-          ComponentName to = i.resolveActivity(a.getPackageManager());
-          if (to == null || to.getPackageName().equals(a.getPackageName())) { Qaws.post("noapp", Qaws.j("url", url)); return; }
+          ComponentName by = i.resolveActivity(a.getPackageManager());
+          if (by == null || by.getPackageName().equals(a.getPackageName())) { Qaws.post("noapp", Qaws.j("url", url)); return; }
         }
       }
       try { a.startActivity(i); }

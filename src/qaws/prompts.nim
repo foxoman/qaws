@@ -55,6 +55,9 @@ proc done(i: int; j: JsonNode) =
     case asks[i].text2
     of "remove-addon": ask("ext.remove", asks[i].text)
     of "clear-cookies": ask("clear", "49")
+    of "install-app":
+      let p = asks[i].text.split('\t')
+      if p.len == 3: ask("dl.open", p[0], p[1], p[2])
     of "drop-easel":
       for k in 0 ..< m.easels.len:
         if $m.easels[k].id == asks[i].text:
@@ -136,9 +139,16 @@ proc placeEdit() =
     discard edit(placeNow[7], h = h, hint = tr("Phone"))
     discard edit(placeNow[8], h = h, hint = tr("E-mail"))
 
+var
+  askShown = 0                      # (the question on the screen: when it was asked, and since when it is there)
+  askSince = 0
+
 proc two(yes, no: string; ok = true): int =
-  ## The two answers: 1 yes, 2 no, 0 not yet.
+  ## The two answers: 1 yes, 2 no, 0 not yet. For half a second there is no yes: a page can put its question under a
+  ## finger that is about to press something else.
   space(dp(6))
+  let ok = ok and ui.now - askSince > 500
+  if ui.now - askSince <= 500: wakeIn(520 - (ui.now - askSince))
   row([-1, -1]):
     if button(no, h = dp(44)): result = 2
     if button(yes, isDefault = true, accent = true, enabled = ok, h = dp(44)): result = 1
@@ -149,6 +159,9 @@ proc drawAsks*() =
   let q = addr asks[0]
   let j = q.j
   let from0 = hostOf(j{"from"}.getStr)
+  if askShown != q.at * 64 + asks.len:
+    askShown = q.at * 64 + asks.len
+    askSince = ui.now
   var ans: JsonNode = nil
   var no = false
   let id = idOfLabel("qaws", "ask")
@@ -465,7 +478,13 @@ proc drawAsks*() =
     else: discard
   of "app":
     head("external-link", tr("Open another app?"))
-    paragraph(tr("This page wants to open") & " " & j{"url"}.getStr.split(':')[0] & ":", color = pal.soft)
+    # (whose it is: the app the page names, else the kind of address)
+    var whose = j{"url"}.getStr.split(':')[0]
+    if whose == "intent":
+      for part in ["scheme=", "package="]:
+        let i = j{"url"}.getStr.find(";" & part)
+        if i > 0: whose = j{"url"}.getStr[i + 1 + part.len .. ^1].split(';')[0]
+    paragraph(tr("This page wants to open") & " " & whose[0 ..< min(80, whose.len)], color = pal.soft)
     case two("Open", "Stay Here")
     of 1:
       ask("app", j{"url"}.getStr)

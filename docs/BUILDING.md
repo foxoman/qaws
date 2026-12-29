@@ -11,7 +11,17 @@ nimble apk                     # build/qaws-VERSION-arm64.apk
 ```
 
 `tools/build-apk.sh` says each setting. The first build fetches GeckoView (some 80 MB) from
-Mozilla's Maven.
+Mozilla's Maven, and `tools/engine.py` makes Qaws's own engine of it, in `build/engine`.
+
+**What is changed in the engine**, none of which needs the engine itself to be built:
+
+- Its Java: a page in an isolated process may not bind Android services, and so had no video decoder and no key for
+  protected films. It asks the app's process now, which has them (`src/qaws/android/engine/MediaBroker.java`).
+- One of its scripts: a closed page is let go of whole.
+- What Qaws never opens is left out. A file that is kept and names one that is not stops the build.
+
+Each change looks for the words it replaces, and stops the build when an engine has others: then look whether the change
+is still needed.
 
 **Your signing key.** An update installs over an app only when both are signed with one key.
 `retroapk` makes one the first time, in `~/.retro/android`; keep that folder, or give your own with
@@ -44,15 +54,24 @@ it installs one, the app checks all of them, and that it is signed as the app it
 stores that take one. Neither renews itself, and neither asks to install packages. [STORES.md](STORES.md) has the rest.
 
 **Its size.** The build leaves out what nothing uses of the libraries' classes (R8, from the SDK) and packs
-the APK again at the highest level (`tools/pack.py`, `pip install deflate` for a little less still), without its crash reporter: 92 MB.
-The same script mends one of the engine's own (`mended` there says what and why): with a newer engine it stops the build
-when that script is not the one it knows.
+the APK again at the highest level (`tools/pack.py`, `pip install deflate` for a little less still): 87 MB.
 `FULL=1` does none of it, and is quicker.
 
-**A newer engine.** Put its version in `src/qaws/android/GECKOVIEW`
-(https://maven.mozilla.org/?prefix=maven2/org/mozilla/geckoview/geckoview-arm64-v8a/) and build:
-the Java is compiled against it first, so what changed is said there. Do it at each Firefox
-release: most of them close security holes.
+**A newer engine.** `.github/workflows/engine.yml` looks for one each night. It builds Qaws with it, tries it on an
+emulator (`tests/android/try.py`) and opens a pull request; merged, `build.yml` makes the release. GitHub lets a workflow
+open one only where that is allowed, once for the repository:
+
+```sh
+gh api -X PUT repos/foxoman/qaws/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=true
+```
+
+Without it the branch is there, and an issue has the link. By hand it is
+
+```sh
+python3 tools/engine.py --newest
+python3 tools/engine.py --take 163.0.20270115000000     # its version and its fingerprints written down
+python3 tools/next.py                                   # Qaws's version one more, a line in the changelog
+```
 
 ## The parts
 
@@ -75,12 +94,14 @@ release: most of them close security holes.
 | `src/qaws/codes.nim` | QR codes: one read with the camera, a page shown as one |
 | `src/qaws/films.nim`, `QawsFilm.java`, `assets/qaws/films.js` | what the device can play; the screen's protection told to pages; a film that does not start |
 | `QawsPlaces.java`, `QawsHome.java`, `QawsPad.java` | kept addresses; a site on the home screen; the panel over a page, for fingers and for screen readers |
+| `src/qaws/bring.nim`, `passfile.nim`, `QawsBring.java` | passwords from another browser's file |
 | `src/qaws/names.nim`, `assets/qaws/names.js` | what a site is told of the browser it is seen in |
 | `src/qaws/setlist.nim` | every setting by its name, for the search |
 | `src/qaws/photos.nim` | a photo as an icon |
 | `src/qaws/state.nim` | settings, and all that is kept on the device |
 | `src/qaws/android/src/*.java` | GeckoView: sessions, prompts, add-ons, media, files; downloads in parts (`QawsGet`), the installer (`QawsRenew`) |
 | `src/qaws/android/assets/qaws/` | the part inside pages: icons, blocking, the reader, styles |
+| `tools/engine.py`, `src/qaws/android/engine/` | what is changed in the engine, and how |
 | `src/qaws/android/manifest.txt` | what Qaws adds to the manifest: the engine begun with the process |
 
 ## Trying a phone, and one that folds

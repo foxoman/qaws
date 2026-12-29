@@ -1,0 +1,6 @@
+• Your passwords from Chrome, Edge, Firefox or a password app
+• Each page in an isolated process: one that breaks out reaches nothing. Films play all the same
+• Kept passwords are locked as you leave them, and no screenshot shows them
+• A hole closed: a page could let another app read Qaws's files, if you agreed to open that app
+• Android's backup takes nothing of Qaws
+• Smaller, and a newer engine as soon as there is one

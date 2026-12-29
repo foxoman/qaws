@@ -112,6 +112,9 @@ final class QawsRenew {
     int what = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
     PackageInfo n = m.getPackageArchiveInfo(f.getPath(), what);
     if (n == null || !c.getPackageName().equals(n.packageName)) return "damaged";
+    // (never an older one: what was mended since would be open again)
+    PackageInfo mine = m.getPackageInfo(c.getPackageName(), 0);
+    if ((Build.VERSION.SDK_INT >= 28 ? n.getLongVersionCode() : n.versionCode) <= (Build.VERSION.SDK_INT >= 28 ? mine.getLongVersionCode() : mine.versionCode)) return "older";
     Signature[] x = signers(n), y = signers(m.getPackageInfo(c.getPackageName(), what));
     // (some Androids do not read a package's signature before it is installed: their installer does)
     if (x == null || x.length == 0 || y == null) return "";

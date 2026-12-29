@@ -1,6 +1,6 @@
 # Qaws and your privacy
 
-*Sultan Al Isaiee, 29 December 2026. For Qaws 1.6.0 and newer.*
+*Sultan Al Isaiee, 29 December 2026. For Qaws 1.7.0 and newer.*
 
 **I get nothing.** Qaws has no account, no advertising, no analytics and no crash reports. I run no server for it.
 I do not know who uses it, or what for.
@@ -22,8 +22,10 @@ opens nothing before you press Open.
 
 **A backup** is a file you ask for and put where you want. Who has that file can read what is in it.
 
-**Android's own backup**, if you have it on, may keep a copy of an app's data with your Google account. That is
-between you and Google; Android's settings turn it off. Kept passwords and addresses cannot be read from it.
+**A file of passwords** from another browser is read once, on the device. Qaws makes no copy of it, and deletes it when
+the passwords are in, if you leave that on.
+
+**Android's own backup** gets nothing of Qaws, neither to your Google account nor to a new device set up from this one.
 
 ## What goes out, and to whom
 
@@ -84,6 +86,7 @@ This page changes with Qaws, and its history is public with the code:
 
 **ما يبقى على جهازك:** التبويبات والمساحات والسجل والملاحظات والرسوم وقائمة القراءة والتنزيلات والإعدادات وملفات تعريف
 الارتباط، في مجلد التطبيق الذي يحجبه أندرويد عن غيره. تُحفظ كلمات المرور والعناوين بموافقتك فقط، مشفرة بمفتاح لا يغادر الجهاز، ولا تُحفظ بطاقة دفع أبدًا.
+وملف كلمات المرور من متصفح آخر يُقرأ مرة واحدة على الجهاز ثم يُحذف إن أردت. ولا تأخذ نسخة أندرويد الاحتياطية شيئًا من قوس.
 وصورة الكاميرا حين تمسح رمز QR تُقرأ على الجهاز ولا تُحفظ.
 المساحة الخاصة لا تحتفظ بشيء بعد إغلاقها.
 

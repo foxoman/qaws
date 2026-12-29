@@ -89,5 +89,5 @@ I have not sent Qaws to any of them yet: what they ask on the way may be more th
 
 1. `nimble test`, `python3 tools/words.py`, `python3 tools/release.py --check`.
 2. The version's file in `fastlane/metadata/android/*/changelogs`, named by its number: 1.3.0 is `10300`.
-3. A newer GeckoView, if there is one: `src/qaws/android/GECKOVIEW`.
+3. `python3 tests/android/try.py build/qaws-VERSION-x86_64.apk`, on an emulator or a device.
 4. `git push origin main --tags`. When the release is there, its `.aab` goes to Play, the store APK to the others.

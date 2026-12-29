@@ -3,10 +3,8 @@
 
 Every compressed entry deflated anew at the highest level (with libdeflate where it is there: pip install
 deflate; else zlib's), what must lie uncompressed left as it is; then aligned to 16 KB pages and signed with
-the same key. What is in it does not change by a byte, but for two of the engine's libraries that are left out --
-they write down how it fell over, for Mozilla, and Qaws sends nothing (src/qaws/android/manifest.txt) -- and for six
-lines more in one of its scripts (`mended`): a page that is closed is let go of whole. Needs the Android SDK's
-zipalign and apksigner; for a bundle the JDK's jarsigner.
+the same key. What is in it does not change by a byte. Needs the Android SDK's zipalign and apksigner; for a bundle the
+JDK's jarsigner. (What is changed of the engine is in tools/engine.py.)
 
 Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net"""
 import glob, os, re, secrets, struct, subprocess, sys, tempfile, zipfile, zlib
@@ -19,63 +17,17 @@ except ImportError:
         c = zlib.compressobj(9, zlib.DEFLATED, -15, 9)
         return c.compress(b) + c.flush()
 
-LEFT_OUT = ("/libcrashhelper.so", "/libcrashtools.so")
-
-# Each page has a window of the engine's own round it. As the page is closed, that window's script takes its parts
-# down but leaves them, and itself, written down as listeners: engine and script then hold each other for good, some
-# 400 KB for every tab closed or put to sleep. These lines take the listeners back (Mozilla Public License 2.0, as
-# the file they are in).
-SCRIPT = "chrome/geckoview/content/geckoview.js"
-WAS = b"""        module.onDestroy();
-      });
-
-      this._modules.clear();
-"""
-NOW = b"""        module.onDestroy();
-        module.impl?._eventProxy?.unregisterListener();
-      });
-      WindowEventDispatcher.unregisterListener(this, [
-        "GeckoView:UpdateModuleState",
-        "GeckoView:UpdateInitData",
-        "GeckoView:UpdateSettings",
-      ]);
-
-      this._modules.clear();
-"""
-
-def mended(omni):
-    """The engine's own files (its list of them first, then the files), that one script changed where it lies."""
-    d, p = bytearray(omni), 4
-    while d[p:p + 4] == b"PK\1\2":
-        size, full, nl, xl, cl = struct.unpack_from("<IIHHH", d, p + 20)
-        at = struct.unpack_from("<I", d, p + 42)[0]
-        if d[p + 46:p + 46 + nl] == SCRIPT.encode():
-            q = at + 30 + sum(struct.unpack_from("<HH", d, at + 26))
-            text = zlib.decompress(bytes(d[q:q + size]), -15)
-            if NOW in text: return omni
-            assert text.count(WAS) == 1, "the engine's " + SCRIPT + " is another one now: look at `mended` in tools/pack.py"
-            text = re.sub(rb"(?m)^ *//.*\n", b"", text.replace(WAS, NOW))          # (room for them: the lines of comment)
-            data = pack(text)
-            assert len(data) <= size, f"{SCRIPT}: {len(data)} bytes, {size} of room"
-            d[q:q + size] = data + bytes(size - len(data))
-            for o in (p + 16, at + 14): struct.pack_into("<III", d, o, zlib.crc32(text), len(data), len(text))
-            return bytes(d)
-        p += 46 + nl + xl + cl
-    raise SystemExit("no " + SCRIPT + " in omni.ja")
-
 def again(src, dst):
     out, central, n = open(dst, "wb"), [], 0
     with zipfile.ZipFile(src) as z:
         for i in z.infolist():
             if i.filename.startswith("META-INF/") and i.filename.endswith((".SF", ".RSA", ".MF", ".EC")): continue
-            if i.filename.endswith(LEFT_OUT): continue
-            was = raw = z.read(i)
-            if i.filename.endswith("assets/omni.ja"): raw = mended(was)
+            raw = z.read(i)
             name = i.filename.encode()
             data, kind = raw, 0
             if i.compress_type == zipfile.ZIP_DEFLATED:
                 data, kind = pack(raw), 8
-                if raw is was and i.compress_size <= len(data):          # (what was there is no larger: that)
+                if i.compress_size <= len(data):          # (what was there is no larger: that)
                     with open(src, "rb") as f:
                         f.seek(i.header_offset + 26)
                         a, b = struct.unpack("<HH", f.read(4))
