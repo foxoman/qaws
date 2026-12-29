@@ -1,0 +1,3 @@
+• Protected videos (DRM) open: they did not on any device
+• MP4 videos play that stopped with "the file is corrupt"
+• Videos use the device's own decoder where it has one

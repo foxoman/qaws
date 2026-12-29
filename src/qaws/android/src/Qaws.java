@@ -300,10 +300,11 @@ public final class Qaws {
         .globalPrivacyControlEnabled(cfg("gpc", true))
         .loginAutofillEnabled(cfg("logins", true))
         .lowMemoryDetection(true)
-        // (as Firefox for Android itself: the sites one signs in to have a process of their own, the
-        // rest share a few -- an ad's frame does not start a process while its page loads)
-        .isolatedProcessEnabled(true)
-        .appZygoteProcessEnabled(cfg("zygote", false))
+        // (as Firefox for Android itself. Android's isolated processes are not allowed to the device's video
+        // decoders, nor to its key for protected films: pages in them play no H.264 and nothing with DRM. The
+        // engine's way round that is in its nightly builds only)
+        .isolatedProcessEnabled(false)
+        .appZygoteProcessEnabled(false)
         .preferredColorScheme(scheme())
         .allowInsecureConnections(httpsMode())
         .fontSizeFactor((float) config.optDouble("fontsize", 1.0))
@@ -330,6 +331,8 @@ public final class Qaws {
     String file = startFile(a);
     if (file != null) b.configFilePath(file);
     GeckoRuntimeSettings settings = b.build();
+    // (the sites one signs in to have a process of their own, the rest share a few: an ad's frame does not start
+    // a process while its page loads)
     settings.setWebContentIsolationStrategy(cfg("isolate", false) ? GeckoRuntimeSettings.STRATEGY_ISOLATE_EVERYTHING
                                                                   : GeckoRuntimeSettings.STRATEGY_ISOLATE_HIGH_VALUE);
     freshScripts(a);

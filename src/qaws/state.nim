@@ -10,7 +10,7 @@ import model, omni, engine, names
 export names
 
 const
-  Version* = "1.5.0"
+  Version* = "1.5.1"
   AppId* = "net.foxoman.qaws"
   Home* = "https://github.com/foxoman/qaws"
   PolicyAt* = Home & "/blob/main/PRIVACY.md"
@@ -538,7 +538,7 @@ proc tellEngine*(dark: bool) =
     "stripparams": prefs.strip, "js": prefs.js, "webfonts": prefs.webfonts, "logins": prefs.logins, "drm": prefs.drm,
     "roots": prefs.roots,
     "pull": prefs.pull == 1 or (prefs.pull == 0 and smallScreen),
-    "autoplay": prefs.autoplay, "doh": prefs.doh, "dohurl": dnsUrl(), "computer": computerNow(), "addons": prefs.addonsIn, "tablet": prefs.asTablet, "names": seenPlaces(), "laptop": prefs.asLaptop, "smooth": prefs.smooth and not lowPower, "less": prefs.less, "debug": prefs.usbDebug, "neatnames": prefs.renames, "helpers": prefs.helpers, "zygote": true, "slow": defined(qawsLog), "alwayszoom": prefs.alwaysZoom, "fontsize": prefs.textSize / 100,
+    "autoplay": prefs.autoplay, "doh": prefs.doh, "dohurl": dnsUrl(), "computer": computerNow(), "addons": prefs.addonsIn, "tablet": prefs.asTablet, "names": seenPlaces(), "laptop": prefs.asLaptop, "smooth": prefs.smooth and not lowPower, "less": prefs.less, "debug": prefs.usbDebug, "neatnames": prefs.renames, "helpers": prefs.helpers, "slow": defined(qawsLog), "alwayszoom": prefs.alwaysZoom, "fontsize": prefs.textSize / 100,
     "scheme": (if prefs.pageDark == 1: 1 elif prefs.pageDark == 2: 2 elif dark: 2 else: 1),
     "keys": ks, "prefs": speedSettings(), "locales": (if arabic: %*["ar", "en-US"] else: %*["en-US", "ar"]),
     "errors": {"dir": (if arabic: "rtl" else: "ltr"), "again": tr("Try again"), "anyway": tr("Continue anyway"),

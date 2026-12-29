@@ -44,7 +44,9 @@ set -- src/qaws.nim --name:Qaws --id:net.foxoman.qaws --version:"$version" --cod
   --min-sdk:26 --target-sdk:36 --nim:-d:retroFonts=none -o:"$out" "$@"
 [ "$STORE" = 1 ] && set -- "$@" --aab
 if [ -n "$STORE" ]; then set -- "$@" --nim:-d:qawsStore; else set -- "$@" --permission:REQUEST_INSTALL_PACKAGES; fi
-[ -n "$MAVEN_MIRROR" ] && set -- "$@" --offline --maven-repo:"$MAVEN_MIRROR"
+# (GeckoView is in Mozilla's own repository, and in no other)
+if [ -n "$MAVEN_MIRROR" ]; then set -- "$@" --offline --maven-repo:"$MAVEN_MIRROR"
+else set -- "$@" --maven-repo:https://maven.mozilla.org/maven2; fi
 [ -n "$KEY" ] && set -- "$@" --key:"$KEY" --cert:"$CERT"
 # (what nothing uses of the libraries' classes left out: R8, which comes in the SDK's d8.jar)
 r8=${RETRO_R8_JAR:-$(ls -d "$ANDROID_HOME"/build-tools/*/lib/d8.jar 2>/dev/null | tail -1)}

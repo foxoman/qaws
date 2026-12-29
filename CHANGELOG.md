@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.5.1
+
+Videos
+
+- Protected video (DRM) opens: it did not on any device. Pages ran in a kind of process that Android keeps from its
+  video decoders and from its key for protected films; they run now as in Firefox for Android itself. The engine takes
+  Widevine at its software level (L3): sites that ask for more, or that have a list of their own of browsers, still say no.
+- MP4 (H.264) videos play. They stopped with "the file is corrupt" wherever a site had no second format.
+- Videos are decoded by the device's own decoder where it has one.
+
+GitHub
+
+- The APK is built there again: Firefox's engine is looked for where Mozilla keeps it.
+
 ## 1.5.0
 
 Sites that take only the browsers they know
