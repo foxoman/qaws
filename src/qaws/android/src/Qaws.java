@@ -68,12 +68,11 @@ public final class Qaws {
     GeckoSession.SessionState state;
     GeckoSession.SelectionActionDelegate.Selection selection;
     org.mozilla.geckoview.MediaSession media;
-    String profile = "", ua = "", url = "", find = "";
+    String profile = "", ua = "", url = "", find = "", title = "";
     String local;                         // (a file of the device's it shows, whose bytes it was given)
     String picture = "", pictured = "";   // (the file the page is kept in as it looks: "" for none; which page that is)
     boolean priv, desktop, js = true, tracking = true, active, popup, full, painted;
     boolean failed;                       // (what it shows is the app's word for why the page did not come)
-    boolean read;                         // (what is in it is told to the screen reader, or whatever else asks)
     boolean held, lost;                   // (it is not told that it lost the keyboard; it did, and does not know yet)
     float zoom = 1f, atX, atY;            // (atX, atY: where it was last pressed)
     long atTime;
@@ -363,7 +362,13 @@ public final class Qaws {
           p.setDelegate(new WebExtension.PortDelegate() {
             @Override public void onPortMessage(Object m, WebExtension.Port q) {
               if (!(m instanceof JSONObject)) return;
-              if (((JSONObject) m).optString("t").equals("ruled")) ruled(); else post("back", (JSONObject) m);
+              String w = ((JSONObject) m).optString("t");
+              if (w.equals("ruled")) ruled();
+              else if (w.equals("hdcp")) QawsFilm.answer(((JSONObject) m).optInt("n"));
+              else {
+                if (w.equals("tried") && ((JSONObject) m).optString("what").equals("key")) QawsFilm.tried();
+                post("back", (JSONObject) m);
+              }
             }
             @Override public void onDisconnect(WebExtension.Port q) { if (back == q) back = null; }
           });
@@ -514,16 +519,12 @@ public final class Qaws {
   static android.view.accessibility.AccessibilityManager readers() {
     if (readers == null) {
       readers = (android.view.accessibility.AccessibilityManager) app.getSystemService(Context.ACCESSIBILITY_SERVICE);
-      readers.addAccessibilityStateChangeListener(on -> { if (on) for (Tab t : tabs.values()) if (t.page != null) read(t); });
+      readers.addAccessibilityStateChangeListener(on -> {
+        if (on) for (QawsPad p : QawsPad.pads.values()) if (p.added) { p.read(); QawsPad.name(p.tab); }
+        post("reads", j("on", on));
+      });
     }
     return readers;
-  }
-
-  /** What is in the page told to it. Only then: the engine never lets go of a page that had this, closed or not. */
-  static void read(Tab t) {
-    if (t.read) return;
-    t.read = true;
-    t.session.getAccessibility().setView(t.page);
   }
 
   /** Its surface made and given to the app's layout. */
@@ -531,7 +532,6 @@ public final class Qaws {
     if (t.page != null || act == null) return;
     t.page = new QawsPage(act, t);
     t.session.getTextInput().setView(t.page);     // (the on-screen keyboard types into this view)
-    if (readers().isEnabled()) read(t);
     t.page.take(t.session.acquireDisplay());
     RetroGlue.view(act, "qaws:" + t.key, t.page);
   }
@@ -639,8 +639,8 @@ public final class Qaws {
   private static void quiet(Tab t) {
     GeckoSession s = t.session;
     s.getTextInput().setView(null);
-    if (t.read) s.getAccessibility().setView(null);
-    t.read = false;
+    QawsPad p = QawsPad.pads.get(t.key);
+    if (p != null && p.reads) { s.getAccessibility().setView(null); p.reads = false; }
     if (own != null) s.getWebExtensionController().setMessageDelegate(own, null, "qaws");
     s.setScrollDelegate(null);
     s.setCompositorScrollDelegate(null);
@@ -798,7 +798,11 @@ public final class Qaws {
     s.setContentDelegate(new GeckoSession.ContentDelegate() {
       @Override public void onTitleChange(GeckoSession g, String title) {
         // (the words of a page that could not come are not its name: the tab keeps the one it has)
-        if (!t.failed) post("title", j("k", t.key, "title", title == null ? "" : title));
+        if (!t.failed) {
+          post("title", j("k", t.key, "title", title == null ? "" : title));
+          t.title = title == null ? "" : title;
+          QawsPad.name(t);
+        }
       }
       @Override public void onFullScreen(GeckoSession g, boolean full) { t.full = full; post("full", j("k", t.key, "on", full)); }
       // (the first says that the engine draws into the surface -- an empty page, too: black, until there is one;
@@ -938,6 +942,13 @@ public final class Qaws {
       return st == null ? "" : st.toString();
     }
     if (what.equals("logins")) return QawsLogins.list(a);
+    if (what.equals("places")) return QawsPlaces.list(a);
+    if (what.equals("countries")) return QawsPlaces.countries(key);
+    if (what.equals("reads")) return readers().isEnabled() ? "1" : "";
+    if (what.equals("homes")) {
+      android.content.pm.ShortcutManager m = a.getSystemService(android.content.pm.ShortcutManager.class);
+      return m != null && m.isRequestPinShortcutSupported() ? "1" : "";
+    }
     // (opened again from the list of recent apps: Android gives it the link it was once opened with)
     if (what.equals("again")) return a.getIntent() != null && (a.getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0 ? "1" : "";
     if (what.equals("rest")) {
@@ -1075,6 +1086,11 @@ public final class Qaws {
       case "elsewhere": QawsFiles.openElsewhere(a, key); return;
       case "logins.remove": QawsLogins.remove(a, key); post("logins", j()); return;
       case "logins.add": QawsLogins.add(a, new JSONObject(key)); post("logins", j()); return;
+      case "places.remove": QawsPlaces.remove(a, key); post("places", j()); return;
+      case "places.add": QawsPlaces.add(a, new JSONObject(key)); post("places", j()); return;
+      case "home": QawsHome.put(a, new JSONObject(key)); return;
+      case "film.look": QawsFilm.look(); return;
+      case "film.try": tellBack("{\"t\":\"try\"}"); QawsFilm.tryKey(); return;
       case "pad": QawsPad.place(a, tabs.get(key), args); return;
       default: break;
     }

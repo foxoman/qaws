@@ -35,11 +35,11 @@
     if (!b.size || b.size > 3e6 || /^text\/html/i.test(b.type)) throw 0;
     return b;
   };
-  async function drawn(u) {
+  async function drawn(u, side) {
     // (drawn in Qaws' own background page: what a page forbids itself does not matter there)
     let blob = null;
     try { blob = await get(u); } catch (e) { if (/^data:/.test(u)) return ""; }
-    try { return await browser.runtime.sendMessage({ t: "draw", u, blob, type: /\.svg([?#]|$)/i.test(u) ? "image/svg+xml" : "" }) || ""; } catch (e) { return ""; }
+    try { return await browser.runtime.sendMessage({ t: "draw", u, side, blob, type: /\.svg([?#]|$)/i.test(u) ? "image/svg+xml" : "" }) || ""; } catch (e) { return ""; }
   }
   async function icon() {
     if (!/^https?:/.test(location.protocol)) return;
@@ -341,6 +341,36 @@
     setInterval(see, 1500);
   }
 
+  // ---- a frame that may play protected films --------------------------------------------------------------
+  // (a player in a frame of another site's says so of itself; films.js is put in it, as it is in the page)
+  document.addEventListener("load", e => {
+    if (e.target.nodeName === "IFRAME" && /encrypted-media/.test(e.target.allow)) browser.runtime.sendMessage({ t: "films" }).catch(() => 0);
+  }, true);
+
+  // ---- the site for the device's home screen -------------------------------------------------------------
+  // Its name, where it begins, and its icon as large as it has one: a web app says all three (its manifest).
+  async function home() {
+    let name = "", url = location.href, l = [];
+    const m = document.querySelector("link[rel~='manifest' i]");
+    if (m && m.href) try {
+      const j = JSON.parse(await (await fetch(m.href, { credentials: m.crossOrigin === "use-credentials" ? "include" : "same-origin" })).text());
+      name = j.short_name || j.name || "";
+      const at = new URL(j.start_url || location.href, m.href);
+      if (at.origin === location.origin) url = at.href;
+      for (const i of j.icons || []) if (i.src && !/^monochrome$/.test(i.purpose || "")) {
+        const cut = /maskable/.test(i.purpose || ""), n = big(i.sizes) || (/svg/i.test(i.type || i.src) ? 256 : 48);
+        l.push([Math.min(n, 512) + (cut ? 300 : 0), new URL(i.src, m.href).href, cut]);
+      }
+    } catch (e) { }
+    if (!name) { const e = document.querySelector("meta[name='apple-mobile-web-app-title'], meta[name='application-name'], meta[property='og:site_name']"); name = e ? e.content : ""; }
+    for (const e of document.querySelectorAll("link[rel~='apple-touch-icon' i], link[rel~='apple-touch-icon-precomposed' i]")) l.push([(big(e.sizes ? e.sizes.value : "") || 180) + 100, e.href, false]);
+    for (const [w, u] of icons()) l.push([w >= 95 ? 200 : w, u, false]);
+    l.push([20, location.origin + "/favicon.ico", false]);
+    let icon = "", maskable = false;
+    for (const [, u, cut] of l.sort((a, b) => b[0] - a[0]).slice(0, 8)) if ((icon = await drawn(u, 288))) { maskable = cut; break; }
+    send({ t: "home", url, name: (name || document.title || location.hostname).trim().slice(0, 40), icon, maskable });
+  }
+
   // ---- a page that does not take this browser ------------------------------------------------------------
   // (one that says so and little else: the app offers to open it as another browser. Looked at twice, as such a page
   // may be made by its script; a page with much on it is not read)
@@ -458,6 +488,7 @@
   browser.runtime.onMessage.addListener(m => {
     if (m.t === "unpopped") send({ t: "unpopped" });
     else if (m.t === "set") set = m;
+    else if (m.t === "nofilm") send(m);
   });
 
   port.onMessage.addListener(m => {
@@ -468,6 +499,7 @@
     else if (m.t === "try") tryStyle(m.css || "");
     else if (m.t === "top") scrollTo({ top: 0, behavior: "smooth" });
     else if (m.t === "film") browser.runtime.sendMessage(m).then(o => { if (o) send(Object.assign({ t: "film" }, o)); }, () => 0);
+    else if (m.t === "home") home();
     else if (m.t === "outline") outline();
     else if (m.t === "goto") { const e = heads[m.i]; if (e) { const y = e.getBoundingClientRect().top + scrollY - 72; scrollTo({ top: y, behavior: "smooth" }); } }
     else if (m.t === "farto") { if (document.readyState === "complete") scrollTo(0, m.f * deep()); else goTo = m.f; }

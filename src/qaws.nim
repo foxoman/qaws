@@ -12,7 +12,7 @@ import std/[os, strutils, tables, json]
 import retroui, retroui/[system, device, allow, notify, gpubackend]
 from retroui/uirelays/services import nil
 from retroui/typeset import systemGlyph
-import qaws/[model, omni, engine, state, look, acts, side, bar, prompts, pages, panels, phone, easel, notes, tips, speed, getlist, backup, setlist, renew, photos, words, cards, more, moves, serve, devices]
+import qaws/[model, omni, engine, state, look, acts, side, bar, prompts, pages, panels, phone, easel, notes, tips, speed, getlist, backup, setlist, renew, photos, words, cards, codes, films, more, moves, serve, devices]
 
 var
   ready = false
@@ -174,7 +174,8 @@ proc fromOutside() =
       case a.action
       of "new": startBar()
       of "private": newPrivate()
-      else: discard
+      else:
+        if a.action.startsWith("site "): openSite(a.action[5 .. ^1])
 
 pauseHooks.add proc () {.nimcall.} =
   # (the app going away: what changed written here and now -- it may never come back)
@@ -464,7 +465,10 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
       photoDialogs()
       moveDialogs()
     devicesTend()
-    if not full: drawCards()
+    if not full:
+      drawCards()
+      drawCodes()
+      drawFilms()
     drawBar()
     drawAsks()
     drawToast()

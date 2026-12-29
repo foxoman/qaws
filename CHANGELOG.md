@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.6.0
+
+Protected video, clearer
+
+- Sites that ask how the way to the screen is protected (HDCP) get the device's real answer. Firefox's engine has none on
+  Android.
+- A film that does not start says so: whether the site wanted a stronger protection than the engine has, and the ways on,
+  such as another app. Once for each site, not each time.
+- Settings, Privacy, Video on This Device: Qaws plays a test video and asks for a key, and shows the protection, the
+  connected screens and the formats your device decodes in hardware. Copy puts all of it on the clipboard.
+
+Screen readers
+
+- The page itself is read out, not only the sidebar: its headings, links, boxes and buttons, by touch or one by one, with
+  the page's name for the window. A reader turned on while Qaws runs is heard at once. I tried it with a small reader of
+  my own; if yours says something odd, tell me.
+
+A site on the home screen
+
+- On the site's card, To Home: its own icon and name on your device's home screen. Pressed, it goes to the site's
+  open tab, or opens one.
+
+Addresses
+
+- Send a form with a name, a phone or an address, and Qaws offers to keep it. The next form offers it in the small bar
+  over the keyboard. Encrypted on the device, to see and change in the Library beside the passwords. Never a payment card.
+
+QR codes
+
+- Scan one with the camera, or from a picture: from the command bar, or the button in it. What it says is shown before
+  anything opens. A code for a Wi-Fi network shows its name and its password.
+- A page as a QR code, to go on reading on a phone.
+
+Mended
+
+- A kept password pressed in the bar over the keyboard was not always filled in: the press took the box away first.
+
+For everyone
+
+- The README tells what Qaws is, how to install it and what it cannot do.
+
 ## 1.5.1
 
 Videos

@@ -1,0 +1,10 @@
+name: An idea
+description: Something Qaws should do, or do better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like to do?
+      placeholder: When I read in two pages at once, I would like...
+    validations: { required: true }

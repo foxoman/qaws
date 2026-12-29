@@ -1,95 +1,131 @@
 # Qaws قوس
 
-A browser for Android tablets, phones and folding phones, in the manner of Arc: your tabs down a calm
-sidebar, a space for each part of your day, pages side by side, a bar that finds everything. Its pages
-are drawn by **Firefox's engine** (GeckoView), its window by [Retro Nim UI](https://github.com/foxoman/retroui),
-both on the graphics card. English and Arabic.
+**A calm browser for Android tablets, phones and folding phones.** Your tabs stand in a sidebar, each part of your day has
+a space of its own, pages open side by side, and one bar finds everything. It is made in the manner of Arc, and its pages
+are drawn by Firefox's engine.
+
+Free and open source. No account, no ads, and nothing is sent to me. In English and Arabic.
 
 ![Qaws on a tablet](docs/qaws.png)
 
-**[Get it](https://github.com/foxoman/qaws/releases/latest)**: the file that ends in `arm64.apk`, for Android 8 or newer.
-Open it on the device and let Android install it. From 1.3.0 on Qaws finds its next version by itself, says what is new
-and installs it over this one, with everything as you left it.
+**[Download the latest version](https://github.com/foxoman/qaws/releases/latest)** ·
+[What is new](CHANGELOG.md) · [Privacy](PRIVACY.md) · [Report a problem](https://github.com/foxoman/qaws/issues)
+
+## Install it
+
+1. On your tablet or phone open the [latest release](https://github.com/foxoman/qaws/releases/latest) and download the file
+   that ends in `arm64.apk` (about 92 MB).
+2. Open it. Android asks once whether your browser or file manager may install apps. Say yes, then press Install.
+3. Bring your bookmarks from another browser if you like: Settings, General, Import Bookmarks.
+
+It needs Android 8 or newer and a 64-bit ARM device, which is nearly every tablet and phone of the last years.
+
+**Updates.** Once a day Qaws looks here for a newer version, says what is new, and installs it when you say so. Your tabs
+and settings stay as they are. You can turn this off in Settings, About.
+
+**Is it the real one?** Every version is signed with the same key, and Android refuses an update signed with another.
+The SHA-256 of its certificate:
+
+```
+73:07:72:10:4C:30:44:86:C8:3D:25:3A:E7:29:35:D2:02:00:69:5A:04:14:EF:11:09:BD:67:77:19:9F:CE:D5
+```
+
+## First steps
+
+| To | Do this |
+|---|---|
+| open a page, or find anything | press New Tab, or `Ctrl+T`, and type |
+| keep a tab | hold it and press Pin, or drag it above the line |
+| see two pages at once | drag a tab to the edge of the page, or hold a link |
+| go to another space | swipe the sidebar, or press its icon below |
+| get more room | press the first button: the sidebar goes, and comes back the same way |
+| do something with the page | press the button beside the address: zoom, notes, reader, picture, QR code and more |
+| find a setting | type its name in the bar |
+
+Everything Qaws can do is also a command in the bar: type *qr*, *dark*, *pdf*, *split*.
 
 ## What it does
 
-**The sidebar.** Favorites as tiles, pinned tabs in folders, today's tabs under a line. Drag to
-order, to pin, to favorite. Swipe it to go to the next space. Today's tabs go to the archive after
-12 hours (you choose). `Ctrl+S` puts it away: a strip of small icons stays. It takes its color from the
-space, the page or the wallpaper: with the page's, the whole window is one with what you read.
+**Tabs and spaces**
 
-**In a pocket.** On a phone the page fills the screen, with one bar at the thumb: tabs, back, the address,
-a new tab, the page's card. It goes down as you read and comes back. Draw the address sideways for the tab
-beside this one, up for all of them. The command bar stands on the keyboard, the likeliest answer nearest
-to it. Sites send a phone's pages there, a computer's on a tablet.
+- Favorites as tiles, pinned tabs in folders, today's tabs under a line. Drag to order them.
+- Today's tabs move to the archive after 12 hours, or when you choose.
+- A space for home, work or travel, each with its color and its icon, or a photo of yours.
+- A space can have its own sign-ins: two accounts of one site, one in each. A private space keeps nothing.
+- The tabs you used last, with their pictures. Choose several to move, share or close together. Undo.
+- Links from other apps open in a quick window, or in the space you choose for that site.
 
-![Qaws on a phone: a page, the tabs, two pages at once, and in Arabic](docs/qaws-phone.png)
+**Pages**
 
-**A phone that folds.** Shut, it is a phone; open, the sidebar is back, and the page is where you left it.
-Half open as a book: the page in one half, the sidebar or your notes in the other, a split parted at the
-hinge. Standing on the table: the page or the film above, the tabs or the film's buttons below.
-
-**Spaces.** Each with a name, a color and an icon or a photo of yours, and, if you want, its own sign-ins: two accounts
-of one site, one in each space. A private space keeps nothing.
-
-**Two, three, four pages at once.** Drag a tab to the page's edge, or hold a link and press Open Side
-by Side. Peek opens a link over the page. Links from other apps open in a quick window you can keep
-as a tab. The page in use has a ring, and a button in the address bar swaps the two or turns the split.
+- Two, three or four at once. A peek opens a link over the page without leaving it.
+- A reader, articles read aloud, a reading list kept on the device, translation on the device itself.
+- Every site dark while Qaws is dark. For any site a style of your own: a tint, another font, parts hidden, CSS.
+- A picture of a whole page or a part of it, PDF, print, a list of the page's contents.
+- Firefox's add-ons made for Android, such as uBlock Origin and Dark Reader.
+- A site that takes only some browsers can be told that Qaws is Chrome, Edge, Safari or Firefox on a computer.
 
 ![Two pages side by side, and notes beside a page](docs/qaws-split.png)
 
-**The command bar.** `Ctrl+T`: tabs, history, commands, settings, sums and searches in one place. The page you most
-likely mean begins before you press Enter. Type a site and press Tab to search inside it. `100 usd`, `5 km`, `:fire`
-are answered there, and `!yt cats` goes where it says.
+**Notes beside the page**
 
-**The tabs you used last.** `Ctrl+Tab` shows them with their pictures. Choose several to move, share or close together,
-and undo what you did to the sidebar. What Is Awake says which tabs hold memory, and why.
+- Lists with boxes to tick, headings, pictures. Choose words in a page and add them, with where they came from.
+- Draw on a blank sheet, or on a picture of the page.
 
-**On your other devices.** The tabs open on your phone, here, where you left off reading; or a tab sent over. Through a
-folder of your own, locked with your words: no account, no server of mine.
+**One bar for everything**
 
-**Links with rules.** Your team's repositories in Work, the news in the quick window: links from other apps go where you
-say.
+- Tabs, history, commands, settings and searches in one place.
+- Type a site and press Tab to search inside it. `100 usd`, `5 km` and `:fire` are answered there.
+- Speak, or scan a QR code with the camera.
 
-**At once.** A tab that slept, or the page you left yesterday, is there as you last saw it while the real one comes.
-Settings, Speed Test says how long things take on your device, and what would help.
+**Forms, sites and other devices**
 
-**Downloads.** Several connections for one file, pause, and on again after a cut or a closed app. A button by the
-settings shows them; a file and its folder are a press away.
+- Passwords and addresses are filled in from a small bar over the keyboard. They are encrypted on the device. Payment
+  cards are never kept.
+- A site on your home screen, with its own icon and name.
+- A page as a QR code, for a phone beside you.
+- Your phone's tabs on your tablet, through a folder of your own that is locked with your words. No server of mine.
 
-**Notes beside the page.** `Ctrl+Shift+S`. Things to do with boxes to tick, headings, lists. Choose words
-in a page and press Copy or Add to Note. Each note knows the page it is about. Easels are for drawing, on a
-blank sheet or on a picture of the page.
+**Video and downloads**
 
-**Later, and live.** Read Later keeps an article on the device. A live folder has a site's newest pages, or a GitHub
-project's pull requests and how each stands.
+- A video goes on in a small window as you leave its tab, or Qaws.
+- Protected video (Widevine). Settings, Privacy, Video on This Device shows what your device can play.
+- Downloads over several connections, with pause, and on again after a cut.
 
-**Sites that take only some browsers.** Tell one that Qaws is Chrome, Edge, Safari or Firefox on a computer, or any
-name of your own: Open as Another Browser, on the site's card. A page that says no to your browser is noticed, and Qaws
-offers it.
+**On a phone, and on one that folds**
 
-**Dark, everywhere.** Light sites turn dark while Qaws is dark, if you like. Pages have a list of their contents, a part of
-one can be a picture, and Markdown and JSON are shown as what they are.
+- One bar at the thumb that goes away as you read.
+- Half open as a book or standing on the table, everything keeps off the hinge.
 
-**Firefox's add-ons.** Those made for Android, from Mozilla's own site: uBlock Origin, Dark Reader,
-SingleFile, and the rest. Qaws says what each one asks for before it is put in.
+![Qaws on a phone: a page, the tabs, two pages at once, and in Arabic](docs/qaws-phone.png)
 
-**Quiet and private.** Ads and trackers are kept out before they load, connections are secure, and
-passwords are encrypted with a key that stays on the device: they wait in a small bar over the keyboard and never
-stand in the way of typing. Qaws has no account, and sends nothing to me: [PRIVACY.md](PRIVACY.md) lists every
-connection it makes.
+**With a screen reader**
 
-**And** a reader, translation on the device itself, a style of your own for any site (dark, a tint,
-another font, parts hidden, CSS and scripts), downloads, PDF, print, a picture of a whole
-page, an article read aloud, sound that goes on with the screen off, bookmarks and Arc's sidebar
-brought in, and everything of yours backed up in one file. A video that plays follows you: leave its tab and it goes on in a small window, leave
-Qaws and it is Android's own.
+- The sidebar, the bar and the page itself are read out, in both languages.
 
-## Shortcuts
+**Fast, and light on memory**
+
+- Everything is drawn by the graphics card, by [Retro Nim UI](https://github.com/foxoman/retroui) and Firefox's engine.
+- A tab you left is there at once as you last saw it, while the real page comes.
+- Tabs out of sight sleep. Settings, Speed Test says where time and memory go on your device.
+
+## What it does not do
+
+- **Protected films in HD.** Firefox's engine has Widevine's software level (L3) on Android. Many services send that a
+  smaller picture, and some send nothing. Netflix sends nothing: use its app.
+- **Firefox Sync and Firefox accounts.** Mozilla does not give them to other apps.
+- **Chrome's extensions**, and Firefox's add-ons made only for computers.
+- **iPhone, iPad and computers.** It is for Android.
+
+## Privacy
+
+There is no account, no advertising, no analytics and no crash report. Ads and trackers are kept out before they load.
+[PRIVACY.md](PRIVACY.md) lists every connection Qaws makes by itself, what is sent, and how to turn it off.
+
+## Keyboard
 
 | | |
 |---|---|
-| `Ctrl+T`, `Ctrl+L` | the command bar; this page's address |
+| `Ctrl+T`, `Ctrl+L` | the bar; this page's address |
 | `Ctrl+W`, `Ctrl+Shift+T` | close; bring back |
 | `Ctrl+Tab`, `Alt+1` … `9` | the tabs used last; that tab |
 | `Ctrl+Alt+↑` `↓` | the tab you were in before; after |
@@ -119,17 +155,30 @@ qaws mcp            # for a program that speaks MCP
 It is off until you turn it on. Only programs on the same device are answered, only with the key in the command, and
 never about a private space.
 
-## What it does not have
+## Questions
 
-Firefox Sync and accounts, Chrome's extensions, and Firefox's desktop-only add-ons. The engine
-Mozilla gives to other apps has none of these. Netflix plays in its own app: it sends films only to the
-browsers on its list, and no browser on an Android tablet or phone is on it.
+**Is this Arc?** No. It is a browser of my own that works in a similar way. It has nothing to do with The Browser Company.
+
+**Is this Firefox?** No. The pages are drawn by GeckoView, the engine Mozilla gives to other apps. Everything around the
+page is mine. Mozilla has no part in it.
+
+**Why 92 MB?** Nearly all of it is the engine.
+
+**A site does not work.** Open the button beside the address and press Repair This Site. If that does not help,
+[tell me](https://github.com/foxoman/qaws/issues): the site, your device, and the text from Settings, About, Copy the
+Diagnostics.
+
+**Can I help?** Yes. Reports from real devices help most, then better Arabic, then code: [docs/BUILDING.md](docs/BUILDING.md).
 
 ## Build it
 
-`nimble apk`: [docs/BUILDING.md](docs/BUILDING.md). A tag on a version builds and releases it at GitHub, signed.
-For the app stores: [docs/STORES.md](docs/STORES.md). What it is made with, and the licences:
-[THIRD-PARTY.md](THIRD-PARTY.md).
+`nimble apk` makes the APK, `nimble desktop` a window on a computer to try the interface in. Qaws is written in Nim, with
+Java where Android needs it. [docs/BUILDING.md](docs/BUILDING.md) has the steps and what each file does,
+[docs/STORES.md](docs/STORES.md) what app stores ask.
 
-Developed by Sultan Al Isaiee @foxoman, www.foxoman.net. MIT licence. Not made by, or with, Mozilla
-or The Browser Company.
+## Thanks, and the licence
+
+Developed by Sultan Al Isaiee [@foxoman](https://github.com/foxoman), www.foxoman.net, in Sohar, Oman. MIT licence.
+
+Qaws stands on the work of others: Mozilla's GeckoView, Lucide's icons, the people who keep the ad lists.
+[THIRD-PARTY.md](THIRD-PARTY.md) names them all, with their licences.

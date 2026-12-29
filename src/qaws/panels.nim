@@ -7,6 +7,7 @@
 import std/[json, strutils, times, tables, math, os, algorithm, sequtils]
 import retroui, retroui/[system, device, allow, picture, jobs, gpubackend, memwatch, speedlog, systemfiles]
 import model, omni, answers, engine, state, look, acts, side, prompts, easel, speed, tips, getlist, backup, setlist, renew, photos, moves
+from films import filmText
 
 var
   libFind = ""
@@ -15,7 +16,7 @@ var
   readerTone = 0
   setFind = ""
   addonOpen = ""
-  loginsNow: JsonNode
+  loginsNow, placesNow: JsonNode
   loginShown = ""
   loginsOpen = false
   unlockAsked = false
@@ -71,6 +72,7 @@ proc strip(names, glyphs: openArray[string]; at: var int; key: string): bool =
 
 proc readLogins() =
   loginsNow = try: parseJson(ask("logins")) except CatchableError: newJArray()
+  placesNow = try: parseJson(ask("places")) except CatchableError: newJArray()
 
 proc library*(r: Rect) =
   frame0(r)
@@ -117,7 +119,9 @@ proc library*(r: Rect) =
     of ltNotes:
       discard
     of ltPasswords:
-      if button("Lock", enabled = loginsOpen): loginsOpen = false
+      if loginsOpen and keptPart == 1:
+        if button("New Address", accent = true): asks.add Asked(kind: "place", j: %*{"place": {}}, at: ui.now)
+      elif button("Lock", enabled = loginsOpen): loginsOpen = false
   space(dp(4))
   let h = remainingH() - dp(6)
   let q = sought(libFind)
@@ -208,8 +212,11 @@ proc library*(r: Rect) =
         asks.add Asked(kind: "confirm", j: %*{"title": tr("Delete this easel?"), "text": tr("What is drawn on it goes too.")}, at: ui.now, text: $m.easels[i0].id, text2: "drop-easel")
   of ltNotes: discard          # (their own page: qaws/notes)
   of ltPasswords:
+    let part = addr keptCopy(keptPart, keptPart)
+    if segmented(["Passwords", "Addresses"], part[], w = min(area.w, dp(360))): keptPart = part[]
+    space(dp(4))
     if not loginsOpen:
-      emptyState("", tr("Your passwords"), h = dp(130), detail = tr("Encrypted on this device with a key that never leaves it."))
+      emptyState("", tr(if keptPart == 1: "Your addresses" else: "Your passwords"), h = dp(130), detail = tr("Encrypted on this device with a key that never leaves it."))
       if canUnlock():
         if unlockAsked:
           case unlockAnswer()
@@ -217,12 +224,41 @@ proc library*(r: Rect) =
           of laFailed: unlockAsked = false
           else: wakeIn(200)
         if button("Unlock", accent = true, w = dp(200), h = dp(44)):
-          askUnlock(tr("See your passwords"))
+          askUnlock(tr(if keptPart == 1: "See your addresses" else: "See your passwords"))
           unlockAsked = true
       else:
         if button("Show Them", accent = true, w = dp(200), h = dp(44)):
           loginsOpen = true
           readLogins()
+    elif keptPart == 1:
+      var gone = ""
+      if placesChanged:
+        placesChanged = false
+        readLogins()
+      if placesNow.len == 0: emptyState("", tr("Nothing here"), h = dp(120), detail = tr("When you send an address in a form, Qaws offers to keep it."))
+      beginScroll(max(dp(60), remainingH() - dp(6)), "qaws:lib", framed = false)
+      for o in placesNow:
+        var where: seq[string]
+        for k in ["street", "city", "tel", "mail"]:
+          if o{k}.getStr.len > 0: where.add o{k}.getStr.replace("\n", ", ")
+        let name = if o{"name"}.getStr.len > 0: o{"name"}.getStr elif where.len > 0: where[0] else: tr("No name")
+        if q.any and fits(q, name) == 0 and fits(q, where.join(" ")) == 0: continue
+        let hit = line("a" & o{"guid"}.getStr, name, where.join("  ·  "), glyph = "contact", act = "trash-2", actTip = "Delete")
+        if hit.pressed: asks.add Asked(kind: "place", j: %*{"place": o}, at: ui.now)
+        if hit.done: gone = o{"guid"}.getStr
+      endScroll()
+      if gone.len > 0:
+        ask("places.remove", gone)
+        var l = newJArray()
+        for o in placesNow:
+          if o{"guid"}.getStr != gone: l.add o
+          else:
+            let was = o
+            tell2("Address deleted", proc () =
+              was["guid"] = %""
+              ask("places.add", $was)
+              placesChanged = true)
+        placesNow = l
     else:
       var gone = ""
       if loginsChanged:
@@ -472,6 +508,7 @@ proc diagnostics*(): string =
     let f = parseJson(ask("device"))
     result.add "\nScreen: " & $f{"rate"}.getInt & " of " & $f{"top"}.getInt & " Hz\nProtected video: " & f{"drm"}.getStr
   except CatchableError: discard
+  if filmText().len > 0: result.add "\n" & filmText()
   for id in panes():
     let l = live(id)
     if l != nil and l.took.done > 0: result.add "\nThis page: seen in " & $l.took.seen & " ms, all there in " & $l.took.done & " ms, " & $l.took.parts & " parts, " & $l.kept & " kept out"
@@ -819,15 +856,18 @@ proc settingsPanel*(r: Rect) =
           tellStyles()
         told pick("Videos That Play Automatically", prefs.autoplay, ["All", "Silent", "None"], "play")
         told sw("Protected Video (DRM)", prefs.drm, about = "Paid films and series need it.")
+        if go0("Video on This Device"): filmOn = true
       tableGroup "YouTube":
         if sw("Without Shorts", prefs.ytShorts): (prefsChanged(); tellStyles())
         if sw("Without Suggested Videos", prefs.ytNext): (prefsChanged(); tellStyles())
         if sw("Without Comments", prefs.ytTalk): (prefsChanged(); tellStyles())
       if canUnlock(): tableGroup "Private Spaces":
         if sw("Open With the Device's Lock", prefs.lockPrivate, about = "Your finger, your face or your code. Locked again when you leave Qaws."): prefsChanged()
-      tableGroup "Passwords":
+      tableGroup "Passwords and Addresses":
         told sw("Offer to Keep Passwords", prefs.logins)
-        if go0("See Passwords"): openLib(ltPasswords)
+        if go0("See Passwords"): act(acPasswords)
+        told sw("Keep Addresses and Fill Them In", prefs.places, about = "Name, phone and address, in the forms that ask. Never a payment card.")
+        if go0("See Addresses"): act(acPlaces)
         if prefs.neverKeep.len > 0 and go0("Ask Again Where You Said Never"):
           let was = prefs.neverKeep
           prefs.neverKeep.setLen(0)

@@ -1,0 +1,6 @@
+• A site on your home screen, with its own icon
+• QR codes: scan one, or show a page as one
+• Addresses kept encrypted and filled in forms. Never a payment card
+• Screen readers read the page itself
+• Protected video: sites get the device's real answer about its screen, a film that does not start says why, and Video on This Device shows what yours can play
+• Kept passwords are filled in when pressed, every time

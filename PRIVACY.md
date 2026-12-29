@@ -1,6 +1,6 @@
 # Qaws and your privacy
 
-*Sultan Al Isaiee, 27 December 2026. For Qaws 1.4.0 and newer.*
+*Sultan Al Isaiee, 29 December 2026. For Qaws 1.6.0 and newer.*
 
 **I get nothing.** Qaws has no account, no advertising, no analytics and no crash reports. I run no server for it.
 I do not know who uses it, or what for.
@@ -11,15 +11,19 @@ Your tabs, spaces, history, notes, drawings, reading list, downloads and setting
 which Android keeps from other apps. So are the cookies and the sign-ins of the sites you use. Clear any of them in
 Settings, Privacy. Take Qaws off the device and all of it goes.
 
-**Passwords** are kept only when you say so, encrypted with a key that never leaves the device's own key store.
-They are not in Qaws' backup file.
+**Passwords and addresses** are kept only when you say so, encrypted with a key that never leaves the device's own key
+store. They are not in Qaws' backup file. An address goes into a form only when you press it, and to that site alone.
+Payment cards are never kept.
+
+**The camera's picture**, when you scan a QR code, is read on the device and not kept. Qaws shows what the code says and
+opens nothing before you press Open.
 
 **A private space** keeps nothing once it is closed.
 
 **A backup** is a file you ask for and put where you want. Who has that file can read what is in it.
 
 **Android's own backup**, if you have it on, may keep a copy of an app's data with your Google account. That is
-between you and Google; Android's settings turn it off. Kept passwords cannot be read from it.
+between you and Google; Android's settings turn it off. Kept passwords and addresses cannot be read from it.
 
 ## What goes out, and to whom
 
@@ -37,7 +41,7 @@ A browser talks to the sites you open, and to what those sites use. Beyond that,
 | A page does not open, or the Wi-Fi asks for a sign-in | detectportal.firefox.com | the question whether the network lets it through | |
 | You turn on Your Other Devices | the folder or the WebDAV address you give | this device's tabs, sealed with your words. Whoever carries the file cannot read it | turn it off there: the file is taken out |
 | A page is translated | Mozilla, once for each language | which language is needed. The page is translated on the device | do not translate |
-| A paid film plays | Google, once | the engine fetches the Widevine module | Settings, Privacy, Protected Video |
+| A paid film plays, or you press Video on This Device | Google, by Android, the first time | the device asks for its own certificate for protected films (Widevine). The film's service is asked for the film's key each time | Settings, Privacy, Protected Video |
 | You press Update the Ad List | github.com, and the lists you added | nothing but the question | do not press it |
 | You made a live folder | the site it follows; GitHub or GitLab for a project | the question for its newest pages | delete the folder |
 | Once a day | github.com | the question for the newest version of Qaws | Settings, About, Look for New Versions. A copy from an app store never asks |
@@ -56,7 +60,7 @@ page on the screen, if they have the key you gave them. Private spaces and passw
 
 | | |
 |---|---|
-| Camera, microphone, place | only for a site that asks, and only after you say yes to that site. The microphone also when you search by voice |
+| Camera, microphone, place | only for a site that asks, and only after you say yes to that site. The camera also when you scan a QR code, the microphone when you search by voice |
 | Notifications | downloads, sound that plays on, and sites you allowed |
 | Installing apps | only to open an app package you downloaded, and to renew Qaws. Not in a copy from an app store |
 
@@ -79,7 +83,8 @@ This page changes with Qaws, and its history is public with the code:
 **لا يصلني شيء.** لا حساب في قوس ولا إعلانات ولا إحصاءات ولا تقارير أعطال، ولا خادم لي. لا أعرف من يستخدمه ولا فيمَ يستخدمه.
 
 **ما يبقى على جهازك:** التبويبات والمساحات والسجل والملاحظات والرسوم وقائمة القراءة والتنزيلات والإعدادات وملفات تعريف
-الارتباط، في مجلد التطبيق الذي يحجبه أندرويد عن غيره. تُحفظ كلمات المرور بموافقتك فقط، مشفرة بمفتاح لا يغادر الجهاز.
+الارتباط، في مجلد التطبيق الذي يحجبه أندرويد عن غيره. تُحفظ كلمات المرور والعناوين بموافقتك فقط، مشفرة بمفتاح لا يغادر الجهاز، ولا تُحفظ بطاقة دفع أبدًا.
+وصورة الكاميرا حين تمسح رمز QR تُقرأ على الجهاز ولا تُحفظ.
 المساحة الخاصة لا تحتفظ بشيء بعد إغلاقها.
 
 **ما يخرج منه:** المواقع التي تفتحها، ومحرك البحث الذي اخترته حين تبحث، وقائمة المواقع الخطرة من غوغل، وموقع إضافات

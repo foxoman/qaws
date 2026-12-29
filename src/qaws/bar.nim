@@ -412,8 +412,10 @@ proc drawBar*() =
   let chipW = if chip.len > 0: min(textWidth(chip, small0) + dp(if phoneNow or not canHover(): 24 else: 62), r.w div 2) else: 0
   if hearsAsked != 2: (if hearsAsked == 0: hearsNow = canHear()); hearsAsked = 2
   let micW = if hearsNow and (barText.len == 0 or hearing): dp(44) else: 0
+  # (a code read with the camera, for one who holds the device in the hand)
+  let scanW = if barText.len == 0 and not hearing and siteNow.url.len == 0 and not canHover(): dp(44) else: 0
   let fx = r.x + dp(48) + (if inW > 0: inW + dp(8) else: 0)
-  let fieldW = r.w - dp(60) - (if inW > 0: inW + dp(8) else: 0) - (if chipW > 0: chipW + dp(6) else: 0) - micW
+  let fieldW = r.w - dp(60) - (if inW > 0: inW + dp(8) else: 0) - (if chipW > 0: chipW + dp(6) else: 0) - micW - scanW
   if inW > 0:
     let ir = rtl(rect(r.x + dp(48), fy + (fh - dp(32)) div 2, inW, dp(32)), r)
     let hit = control(idOfLabel("qaws", "barsite"), ir, arButton, siteNow.name, focusable = false)
@@ -433,6 +435,11 @@ proc drawBar*() =
       disc(float(mr.x + mr.w div 2), float(mr.y + mr.h div 2), dpf(15) + p * dpf(4), withAlpha(pal.accent, 70))
       wakeIn(33)
     if iconButton("barmic", "mic", "Speak", mr, ink = if hearing: pal.accent else: pal.soft, on = hearing).clicked: hear()
+  if scanW > 0:
+    let sr = rtl(rect(r.x + r.w - dp(8) - micW - dp(40), fy + (fh - dp(40)) div 2, dp(40), dp(40)), r)
+    if iconButton("barscan", "scan-qr-code", "Scan a QR Code", sr, ink = pal.soft).clicked:
+      barOpen = false
+      act(acScan)
   pushFrame(rect(fx, fy + dp(8), fieldW, 0))
   let bare = ControlStyle(face: paint(pal.card, pal.card), selected: paint(pal.card, pal.card), ink: pal.ink, radius: 10)
   styled(fieldStyle, bare):

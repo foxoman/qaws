@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.graphics.PixelFormat;
 import android.os.Build;
 import android.view.Gravity;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.PointerIcon;
@@ -17,8 +18,11 @@ import java.util.HashMap;
  *  the keyboard. The app takes it away while something of its own lies over the page (a menu, the
  *  command bar, the selection's buttons): the kit then hands the page the presses nothing took.
  *
+ *  It is also where a screen reader finds the page: a window of its own is read as one, beside the app's controls,
+ *  and a finger that feels its way over the page is over this.
+ *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
-final class QawsPad extends View {
+final class QawsPad extends View implements QawsNest {
   static final HashMap<String, QawsPad> pads = new HashMap<String, QawsPad>();
   final Qaws.Tab tab;
   WindowManager.LayoutParams lp;
@@ -48,7 +52,35 @@ final class QawsPad extends View {
     return tab.page != null && tab.page.onGenericMotionEvent(e);
   }
   @Override public boolean onHoverEvent(MotionEvent e) {
+    // (a finger that feels its way over the page, with a screen reader on: what is under it is read out)
+    // (a screen that takes a pen too says so of a finger as well, and the engine then does not know it for one)
+    if (reads && tab.session != null && (e.getSource() & InputDevice.SOURCE_TOUCHSCREEN) == InputDevice.SOURCE_TOUCHSCREEN) {
+      MotionEvent f = MotionEvent.obtain(e);
+      f.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+      boolean r = tab.session.getAccessibility().onMotionEvent(f);
+      f.recycle();
+      if (r) return true;
+    }
     return tab.page != null && tab.page.onHoverEvent(e);
+  }
+
+  boolean reads;
+
+  /** What is in the page told through this panel. Only while a reader is on: the engine never lets go of a page
+   *  that had this, closed or not. */
+  void read() {
+    if (reads || tab.session == null || !Qaws.readers().isEnabled()) return;
+    reads = true;
+    setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+    tab.session.getAccessibility().setView(this);
+  }
+
+  /** (the panel's name is the one a reader gives the window: the page's) */
+  static void name(Qaws.Tab t) {
+    QawsPad p = pads.get(t.key);
+    if (p == null || p.lp == null || !p.reads || t.title.length() == 0 || t.title.contentEquals(p.lp.getTitle())) return;
+    p.lp.setTitle(t.title);
+    if (p.added) try { Qaws.act.getWindowManager().updateViewLayout(p, p.lp); } catch (Throwable x) { }
   }
 
   void hide() {
@@ -100,6 +132,8 @@ final class QawsPad extends View {
       else {
         a.getWindowManager().addView(p, p.lp);
         p.added = true;
+        p.read();
+        name(t);
       }
     } catch (Throwable x) { Qaws.trouble("touch panel", x); }
   }

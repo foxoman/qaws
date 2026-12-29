@@ -214,6 +214,7 @@ proc drawRepair() =
     var zoomed = false
     withRow(m, a, r): zoomed = r.zoom notin [0, 100]
     if zoomed: way("search", "Zoom to 100%", "The size it is made for"): zoomBy(0, 100)
+    if prefs.drm: way("monitor-play", "Check Its Video", "Whether protected films can play on this device"): filmOn = true
     way("trash-2", "Clear What It Keeps Here", "You will be signed out of it"):
       ask("clearsite", siteOf(host))
       tell(a, "reload", "1")
@@ -412,7 +413,7 @@ proc drawSend() =
         tell2(tr("Sent to") & " " & d.name)
         sendAsk = false
 
-proc cardOpen*(): bool = switchOn or (outlineOn and headings.len > 0) or repairOn or seenOn or partOn or playingOn or sendAsk
+proc cardOpen*(): bool = switchOn or (outlineOn and headings.len > 0) or repairOn or seenOn or partOn or playingOn or sendAsk or scanOn or qrOn or filmOn
 
 proc drawCards*() =
   ## (once a frame, over the page and the sidebar)

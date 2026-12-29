@@ -198,6 +198,7 @@ else:
         later("page", %*{"k": a(0), "t": "far", "f": 0.4, "long": true, "at": 1})
       elif o{"t"}.getStr == "film": later("page", %*{"k": a(0), "t": "film", "rate": (if o{"do"}.getStr == "rate": parseFloat(o{"to"}.getStr) else: 1.0), "live": false, "has": true, "words": o{"do"}.getStr == "words"})
       elif o{"t"}.getStr == "markdown": later("page", %*{"k": a(0), "t": "markdown", "text": "# " & fakeTitle(fakes.getOrDefault(a(0)).url)})
+      elif o{"t"}.getStr == "home": later("page", %*{"k": a(0), "t": "home", "name": fakeTitle(fakes.getOrDefault(a(0)).url), "url": "https://" & hostOf(fakes.getOrDefault(a(0)).url) & "/", "icon": "", "maskable": false})
       elif o{"t"}.getStr == "part": later("page", %*{"k": a(0), "t": "part", "x": 10, "y": 10, "w": 300, "h": 200, "vw": 800, "vh": 600})
     of "part", "quote":
       let o = parseJson(if what == "part": a(1) else: a(0))
@@ -211,6 +212,15 @@ else:
     of "ext.list": later("addons", %*{"list": [
       {"id": "ublock", "name": "uBlock Origin", "version": "1.71.0", "on": true, "about": "An efficient content blocker. Easy on CPU and memory.", "by": "Raymond Hill", "options": "moz-extension://x/", "perms": ["storage", "tabs", "webRequest"], "sites": ["<all_urls>"], "icon": ""},
       {"id": "dark", "name": "Dark Reader", "version": "4.9.110", "on": false, "about": "Dark mode for every website.", "by": "Dark Reader Ltd", "options": "", "perms": ["storage"], "sites": ["<all_urls>"], "icon": ""}]})
+    of "places": return """[{"guid":"1","name":"Sara Example","org":"","street":"12 Harbour Street","city":"Sohar","region":"Al Batinah North","post":"311","country":"OM","tel":"+968 0000 0000","mail":"sara@example.com"}]"""
+    of "countries": return """[["OM","Oman"],["BH","Bahrain"],["FR","France"],["IN","India"],["KW","Kuwait"],["QA","Qatar"],["SA","Saudi Arabia"],["AE","United Arab Emirates"],["GB","United Kingdom"],["US","United States"]]"""
+    of "homes": return "1"
+    of "home": later("homeput", %*{"ok": true})
+    of "film.look": later("filmdevice", %*{"codecs": [{"name": "H.264", "has": 2}, {"name": "H.265", "has": 2}, {"name": "VP9", "has": 2}, {"name": "AV1", "has": 1}], "version": "17.0.0", "level": "L1", "hdcp": "own"})
+    of "film.try":
+      owed.add ("back", %*{"t": "tried", "what": "film", "ok": true, "why": ""})
+      owed.add ("back", %*{"t": "tried", "what": "key", "ok": true, "why": ""})
+      wakeIn(30)
     of "logins": return """[{"guid":"1","origin":"https://github.com","user":"foxoman","pass":"not-a-real-one"}]"""
     else: discard
     "1"

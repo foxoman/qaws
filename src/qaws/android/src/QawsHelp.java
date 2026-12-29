@@ -31,6 +31,14 @@ final class QawsHelp {
     return false;
   }
 
+  /** The engine heard of the reader while the setting still told it to keep out of the way: told once more, when the
+   *  setting is in force. */
+  static void wake(final boolean on) {
+    org.mozilla.geckoview.GeckoPreferenceController.setGeckoPref("accessibility.force_disabled", on ? 0 : 1,
+        org.mozilla.geckoview.GeckoPreferenceController.PREF_BRANCH_USER)
+        .accept(v -> Qaws.runtime.getSettings().setForceEnableAccessibility(on), x -> Qaws.trouble("reader", x));
+  }
+
   /** Put among the engine's settings; a reader turned on later is heard of at once. */
   static void set(final Context c) {
     try {
@@ -38,7 +46,7 @@ final class QawsHelp {
       if (told) return;
       told = true;
       AccessibilityManager m = (AccessibilityManager) c.getSystemService(Context.ACCESSIBILITY_SERVICE);
-      if (m != null) m.addTouchExplorationStateChangeListener(on -> { if (Qaws.runtime != null) { set(c); Qaws.apply(); } });
+      if (m != null) m.addTouchExplorationStateChangeListener(on -> { if (Qaws.runtime != null) { set(c); Qaws.apply(); wake(wanted(c)); } });
     } catch (Throwable x) { }
   }
 }

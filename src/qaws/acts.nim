@@ -34,6 +34,7 @@ type
     on*: bool
     id*, tab*: int                 ## what the engine is answered by; whose page it is
     users*: seq[string]
+    places*: bool                  ## (they are addresses)
     at*, goneAt*: int              ## since when; when the engine took it back (0: it has not)
   ReaderPage* = object
     title*, by*, site*, html*, url*: string
@@ -695,6 +696,23 @@ proc openLink*(url: string; quick = false) =
   elif quick and prefs.links == 0: openPeek(u, quick = true)
   else: newTab(u)
 
+proc openSite*(url: string) =
+  ## The icon of a site on the device's home screen: to its tab where one is open -- that page, else the one of the
+  ## same site last looked at --, or a new one.
+  let host = hostOf(url)
+  var best = 0
+  var most = -1'i64
+  proc see(r: Row) =
+    if r.folder or hostOf(r.url) != host: return
+    let n = r.used + (if r.url == url: int64.high div 2 else: 0)
+    if n > most: (most = n; best = r.id)
+  for f in m.favs: see(f.row)
+  for s in m.spaces:
+    if s.private: continue
+    for r in s.pinned: see(r)
+    for r in s.today: see(r)
+  if best > 0: show(best) else: newTab(url)
+
 proc startBar*(text = ""; forTab = 0) =
   barOpen = true
   barFresh = true
@@ -1153,7 +1171,8 @@ type ActKind* = enum
   acClear, acSleepAll, acDuplicate, acDark, acFull, acZoomIn, acZoomOut, acZoomReset, acPasswords, acDefault, acTop,
   acLater, acLaterList, acAsk, acTidy, acSpaces, acEasel, acEasels, acLive, acSource, acCapture, acSpeed, acTips, acNextPane,
   acRecents, acTabBack, acTabForward, acUndo, acAwake, acRules, acDevices, acSendTo, acOutline, acMarkdown, acLinkMd, acPart, acRepair, acSeen,
-  acDarkSites, acPlaying, acPauseAll, acGiveSpace, acPasteLinks, acSelect, acDev, acCompact, acKeepAwake, acHear, acCheckSignIn
+  acDarkSites, acPlaying, acPauseAll, acGiveSpace, acPasteLinks, acSelect, acDev, acCompact, acKeepAwake, acHear, acCheckSignIn,
+  acScan, acQr, acHome, acFilms, acPlaces
 
 type Act* = tuple[kind: ActKind, name, icon, keys, also: string]
 
@@ -1199,16 +1218,23 @@ const Acts*: seq[Act] = @[
   (acSelect, "Choose Several Tabs", "check-check", "", "select multiple move close share"), (acDev, "For Developers", "code", "", "remote debugging user scripts terminal command qaws mcp"),
   (acCompact, "Closer Rows in the Sidebar", "rows-3", "", "compact density"), (acKeepAwake, "Keep This Tab Awake", "coffee", "", "never sleep"), (acHear, "Search by Voice", "mic", "", "speak dictate microphone"),
   (acCheckSignIn, "Sign In to This Network", "wifi", "", "captive portal hotel wifi login"),
+  (acScan, "Scan a QR Code", "scan-qr-code", "", "camera barcode reader"), (acQr, "Show as QR Code", "qr-code", "", "send to phone page link code"),
+  (acHome, "Add to Home Screen", "house-plus", "", "shortcut install web app pwa icon"), (acFilms, "Video on This Device", "monitor-play", "", "drm hdcp widevine codec h264 check test protected film"),
+  (acPlaces, "Addresses", "contact", "", "autofill form name phone"),
   (acDefault, "Make Qaws the Default Browser", "check", "", ""), (acSettings, "Settings", "settings", "Ctrl+,", "preferences options")]
 
 const PageTools*: seq[tuple[kind: ActKind; name, icon: string]] = @[
-  ## What can be done with a page, a press each: the site card's tiles, and what the person may keep at hand.
+  ## What can be done with a page, a press each: the site card's tiles (`CardTools` of them), and what the person
+  ## may keep at hand.
   (acReader, "Reader", "book-open"), (acNotes, "Notes", "notebook-pen"), (acLater, "Later", "coffee"), (acAsk, "Ask", "sparkles"),
   (acCapture, "Draw", "pen"), (acPip, "Small Video", "picture-in-picture-2"), (acShot, "Picture", "camera"), (acShare, "Share", "share-2"),
   (acFind, "Find", "search"), (acPdf, "PDF", "file-text"), (acPrint, "Print", "printer"), (acSource, "Source", "code"),
   (acOutline, "Contents", "list"), (acPart, "Part", "scan"), (acMarkdown, "Markdown", "clipboard-list"), (acSendTo, "Send", "send"),
+  (acQr, "QR Code", "qr-code"), (acHome, "To Home", "house-plus"), (acSplit, "Split View", "columns-2"), (acFull, "Full Screen", "maximize-2"),
   # (these for the buttons at hand alone)
-  (acTranslate, "Translate Page", "languages"), (acSplit, "Split View", "columns-2"), (acDesktop, "Desktop Site", "monitor"), (acSpaces, "Every Space", "layout-grid")]
+  (acTranslate, "Translate Page", "languages"), (acDesktop, "Desktop Site", "monitor"), (acSpaces, "Every Space", "layout-grid")]
+
+const CardTools* = 20
 
 proc openLib*(t: LibTab) =
   if t == ltNotes:
@@ -1234,10 +1260,27 @@ var
   outlineFor*: int
   outlineHere*: int                ## the one that is being read
   repairOn*: bool                  ## the card that mends a site
+  scanOn*: bool                    ## the camera reads a code (codes.nim)
+  scanned*: string                 ## ... what it read
+  qrOn*: bool                      ## a page's address is shown as one
+  filmOn*: bool                    ## "Video on This Device" (films.nim)
+  keptPart*: int                   ## what is kept for forms: 0 the passwords, 1 the addresses
+  placesChanged*: bool             ## the kept addresses are not as they were read
   sendAsk*: bool                   ## which device a tab goes to is being asked
   onGive*: proc (i: int)           ## (a space as a file: moves.nim)
   onLinks*: proc (text: string): int
   onHear*: proc ()
+
+type FilmCheck* = object
+  ## What this device can play, as it was found (films.nim).
+  at*: int                         ## `ui.now` it was asked (0: never)
+  told*: bool                      ## the device has said its part
+  codecs*: seq[tuple[name: string; has: int]]    ## 2: by a chip of its own, 1: by the processor, 0: not
+  version*, level*, hdcp*: string
+  film*, key*: int                 ## a film really decoded, a key really asked for: 0 not yet, 1 yes, -1 no
+  filmWhy*, keyWhy*: string
+
+var filmCheck*: FilmCheck
 
 proc switchStep*(d: int) =
   ## Ctrl+Tab: the next of the tabs last used, shown as long as Ctrl is held.
@@ -1387,7 +1430,9 @@ proc act*(k: ActKind) =
   of acHistory: openLib(ltHistory)
   of acDownloads: openLib(ltDownloads)
   of acNotes: toggleNotes()
-  of acPasswords: openLib(ltPasswords)
+  of acPasswords:
+    keptPart = 0
+    openLib(ltPasswords)
   of acNewNote: startNote()
   of acAddons:
     onTop = pnAddons
@@ -1497,6 +1542,19 @@ proc act*(k: ActKind) =
     startBar()
     if onHear != nil: onHear()
   of acCheckSignIn: checkSignIn(asked = true)
+  of acScan:
+    scanned = ""
+    scanOn = true
+  of acQr:
+    if a > 0 and hostOf(rowUrl(a)).len > 0: qrOn = true
+  of acHome:
+    if a > 0 and hostOf(rowUrl(a)).len > 0:
+      if hasEngine and ask("homes").len == 0: tell2("This home screen takes no icons from apps")
+      else: tell(a, "tell", """{"t":"home"}""")
+  of acFilms: filmOn = true
+  of acPlaces:
+    keptPart = 1
+    openLib(ltPasswords)
   of acTop: tell(a, "tell", """{"t":"top"}""")
 
 proc nextTab*(d: int) =
@@ -1655,6 +1713,15 @@ proc said(event: string; j: JsonNode) =
       if k notin refusedSaid and id == activeId():
         refusedSaid.incl k
         asks.add Asked(kind: "refused", j: j, at: ui.now, text: $id)
+    of "nofilm":
+      # (a protected film that wanted to play and could not: said once for each site)
+      let site = siteOf(hostOf(rowUrl(id)))
+      let k = "nofilm " & site
+      if k notin refusedSaid and id == activeId() and prefs.drm and site != "netflix.com":
+        refusedSaid.incl k
+        asks.add Asked(kind: "nofilm", j: j, at: ui.now, text: $id)
+    of "home":
+      if id == activeId(): asks.add Asked(kind: "home", j: j, at: ui.now, text: j{"name"}.getStr, text2: rowUrl(id))
     of "unliked":
       # (a page that says this browser is not one it takes: another is offered, once)
       let k = "unliked " & siteOf(hostOf(rowUrl(id)))
@@ -1853,6 +1920,14 @@ proc said(event: string; j: JsonNode) =
         for u in j{"users"}.getElems: l.add u.getStr
         if offer.on and offer.goneAt == 0 and offer.id != j{"id"}.getInt: answer(offer.id, %*{"ok": false})
         offer = Offer(on: true, id: j{"id"}.getInt, tab: id, users: l, at: (if offer.on and offer.tab == id: offer.at else: ui.now))
+    of "pickplace":
+      # (as a kept sign-in is offered, and on a page where that was closed no more)
+      if id in offerShut or (id notin panes() and id != peeked.id) or j{"users"}.len == 0: answer(j{"id"}.getInt, %*{"ok": false})
+      else:
+        var l: seq[string]
+        for u in j{"users"}.getElems: l.add u.getStr
+        if offer.on and offer.goneAt == 0 and offer.id != j{"id"}.getInt: answer(offer.id, %*{"ok": false})
+        offer = Offer(on: true, places: true, id: j{"id"}.getInt, tab: id, users: l, at: (if offer.on and offer.tab == id: offer.at else: ui.now))
     of "savelogin":
       if hostOf(j{"from"}.getStr) in prefs.neverKeep: answer(j{"id"}.getInt, %*{"ok": false})
       else: asks.add Asked(id: j{"id"}.getInt, kind: "savelogin", j: j, text: j{"user"}.getStr, at: ui.now)
@@ -2041,6 +2116,19 @@ proc said(event: string; j: JsonNode) =
     loginsChanged = true
     let s = j{"saved"}.getStr
     if s.len > 0: tell2(tr("Password kept for") & " " & hostOf(s))
+  of "places":
+    placesChanged = true
+    if j{"saved"}.getBool: tell2("Address kept")
+  of "homeput":
+    if not j{"ok"}.getBool: tell2("This home screen takes no icons from apps")
+  of "reads": directTouch = prefs.touch or j{"on"}.getBool
+  of "filmdevice":
+    filmCheck.told = true
+    filmCheck.codecs.setLen(0)
+    for c in j{"codecs"}.getElems: filmCheck.codecs.add (c{"name"}.getStr, c{"has"}.getInt)
+    filmCheck.version = j{"version"}.getStr
+    filmCheck.level = j{"level"}.getStr
+    filmCheck.hdcp = j{"hdcp"}.getStr
   of "notify":
     let n = j{"id"}.getInt
     if n > 0: discard notify(j{"title"}.getStr, j{"text"}.getStr & "\n" & hostOf(j{"from"}.getStr), tag = "web:" & $n)
@@ -2048,6 +2136,10 @@ proc said(event: string; j: JsonNode) =
   of "back":
     if j{"t"}.getStr == "hosts": sendHosts()
     elif j{"t"}.getStr == "named": reloadNamed()
+    elif j{"t"}.getStr == "tried":
+      let ok = if j{"ok"}.getBool: 1 else: -1
+      if j{"what"}.getStr == "film": (filmCheck.film = ok; filmCheck.filmWhy = j{"why"}.getStr)
+      else: (filmCheck.key = ok; filmCheck.keyWhy = j{"why"}.getStr)
     elif j{"t"}.getStr == "badrules": troubles.add "rules: " & j{"why"}.getStr
     elif j{"t"}.getStr == "badstyle": troubles.add "style " & j{"site"}.getStr & ": " & j{"why"}.getStr
   of "trouble":

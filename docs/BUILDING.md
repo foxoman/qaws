@@ -23,8 +23,8 @@ version's tag it also makes the release, and every Qaws from 1.3.0 on finds it w
 ```sh
 # the version in src/qaws/state.nim, qaws.nimble and assets/qaws/manifest.json, its part at the top of CHANGELOG.md
 python3 tools/release.py --check
-git commit -am "Qaws 1.5.1" && git tag v1.5.1
-git push origin main v1.5.1
+git commit -am "Qaws 1.6.1" && git tag v1.6.1
+git push origin main v1.6.1
 ```
 
 It signs with one of the repository's secrets, `ANDROID_KEY_PEM` (Settings, Secrets and variables, Actions, New
@@ -72,6 +72,9 @@ release: most of them close security holes.
 | `src/qaws/speed.nim` | the speed test, how long starts take, where the memory goes |
 | `src/qaws/backup.nim` | everything in one file, and back |
 | `src/qaws/renew.nim`, `versions.nim` | a newer Qaws: looked for, fetched, installed; which is newer, what is trusted |
+| `src/qaws/codes.nim` | QR codes: one read with the camera, a page shown as one |
+| `src/qaws/films.nim`, `QawsFilm.java`, `assets/qaws/films.js` | what the device can play; the screen's protection told to pages; a film that does not start |
+| `QawsPlaces.java`, `QawsHome.java`, `QawsPad.java` | kept addresses; a site on the home screen; the panel over a page, for fingers and for screen readers |
 | `src/qaws/names.nim`, `assets/qaws/names.js` | what a site is told of the browser it is seen in |
 | `src/qaws/setlist.nim` | every setting by its name, for the search |
 | `src/qaws/photos.nim` | a photo as an icon |

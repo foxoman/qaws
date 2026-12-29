@@ -4,7 +4,7 @@
 |---|---|---|
 | **GeckoView** (Mozilla), Firefox's engine | in the APK, fetched from maven.mozilla.org as it is built; unchanged but for one of its scripts, `chrome/geckoview/content/geckoview.js`, and its crash reporter left out: both in `tools/pack.py` | MPL 2.0, that script as well. Its source: https://github.com/mozilla-firefox/firefox. The full list of its own parts: `about:license` in the app |
 | **Retro Nim UI** (Sultan Al Isaiee), the interface | the program | MIT |
-| **Lucide** icons, some 150 of them, redrawn as lines (`src/qaws/icondata.nim`) | the program | ISC, © Lucide contributors; parts from Feather, MIT, © Cole Bemis |
+| **Lucide** icons, some 155 of them, redrawn as lines (`src/qaws/icondata.nim`) | the program | ISC, © Lucide contributors; parts from Feather, MIT, © Cole Bemis |
 | **AdAway's default blocklist** | `src/qaws/blocklist.txt` | CC BY 3.0, https://adaway.org |
 | **Anudeep's blacklist** | `src/qaws/blocklist.txt` | MIT, © Anudeep ND, https://github.com/anudeepND/blacklist |
 | **StevenBlack/hosts** | only when "Update the Ad List" is pressed: fetched to the device | MIT |

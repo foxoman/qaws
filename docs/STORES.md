@@ -50,7 +50,8 @@ openssl pkcs12 -export -name qaws -inkey debug-key.pem -in cert.pem -out qaws.p1
   | Data sync | A download the person started goes on when they leave the app. The notification shows how far it is; it ends with the download. | Start a large download, press Home, show the notification until it is done |
 
 - **Permissions:** camera, microphone and location are asked for only when a site wants them, after Qaws has asked the
-  person about that site. None is used in the background. The copy for Play does not ask to install packages, and does
+  person about that site. The camera also when the person scans a QR code: its picture is read on the device and not kept.
+  None is used in the background. The copy for Play does not ask to install packages, and does
   not renew itself.
 
 ### Pictures
@@ -75,6 +76,12 @@ and the one from GitHub install over each other.
 - **Samsung Galaxy Store, Amazon Appstore.** The APK, the same texts and pictures.
 - **F-Droid.** Not as it is: GeckoView comes built from Mozilla, and F-Droid builds everything itself.
 - **Obtainium** needs nothing: it follows the releases at GitHub by the repository's address.
+
+**The copy from GitHub, too.** Google asks every developer to say who they are and to register the names of their apps, also
+those given out without a store: since 30 September 2026 it is looked at in Brazil, Indonesia, Singapore and Thailand,
+for apps from stores that take part first, and from 2027 everywhere on devices with Google's services. An app that is not
+registered can then only be installed by a longer way. It is done once, in the Android Developer Console or the Play
+Console, with the key's certificate: [what Google asks](https://developer.android.com/developer-verification).
 
 I have not sent Qaws to any of them yet: what they ask on the way may be more than this.
 

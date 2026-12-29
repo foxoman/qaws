@@ -10,7 +10,7 @@ import model, omni, engine, names
 export names
 
 const
-  Version* = "1.5.1"
+  Version* = "1.6.0"
   AppId* = "net.foxoman.qaws"
   Home* = "https://github.com/foxoman/qaws"
   PolicyAt* = Home & "/blob/main/PRIVACY.md"
@@ -39,6 +39,7 @@ type
     motion*: bool = true
     autoplay*: int = 1            ## 0 all, 1 silent ones, 2 none
     logins*: bool = true
+    places*: bool = true          ## addresses offered to be kept, and filled in forms
     neverKeep*: seq[string]       ## the sites whose passwords are not to be asked about
     sideW*: int = 288
     side*: bool = true            ## the sidebar beside the page (else it floats over it)
@@ -478,6 +479,9 @@ proc speedSettings*(): JsonNode =
     "permissions.default.image": (if prefs.images: 1 else: 2),
     "general.smoothScroll": prefs.motion, "ui.prefersReducedMotion": (if prefs.motion: 0 else: 1),
     "media.eme.enabled": prefs.drm,
+    # an address filled in a form: the engine finds the boxes, wherever the person is and in Arabic too; no cards
+    "extensions.formautofill.addresses.enabled": prefs.places, "extensions.formautofill.addresses.supported": "on",
+    "extensions.formautofill.supportRTL": true, "extensions.formautofill.creditCards.enabled": false,
     # nothing sent about how it is used
     "toolkit.telemetry.enabled": false, "datareporting.healthreport.uploadEnabled": false}
 
@@ -553,7 +557,8 @@ proc tellEngine*(dark: bool) =
       "https": [tr("This site has no secure connection"), tr("What you read and send there can be seen on the way.")],
       "unsafe": [tr("A dangerous site"), tr("It is known for stealing passwords or putting harmful apps on devices.")],
       "other": [tr("This page did not open"), tr("Something went wrong on the way to it.")]}}
-  directTouch = prefs.touch
+  # (a screen reader finds a page where fingers do: the panel over it, QawsPad.java)
+  directTouch = prefs.touch or ask("reads") == "1"
   configure()
 
 proc dragStyle*(s: Style): string =

@@ -140,7 +140,14 @@ final class QawsPrompts {
         return ask(t, p, Qaws.j("kind", "picklogin", "users", l), a -> p.confirm(p.options[a.optInt("at")]));
       }
       @Override public GeckoResult<PromptResponse> onAddressSave(GeckoSession g, AutocompleteRequest<Autocomplete.AddressSaveOption> p) {
-        return GeckoResult.fromValue(p.dismiss());
+        if (t.priv || p.options.length == 0) return GeckoResult.fromValue(p.dismiss());
+        return ask(t, p, Qaws.j("kind", "saveplace", "place", QawsPlaces.of(p.options[0].value)),
+                   a -> p.confirm(new Autocomplete.AddressSaveOption(QawsPlaces.entry(a.optJSONObject("place")))));
+      }
+      @Override public GeckoResult<PromptResponse> onAddressSelect(GeckoSession g, AutocompleteRequest<Autocomplete.AddressSelectOption> p) {
+        JSONArray l = new JSONArray();
+        for (Autocomplete.AddressSelectOption o : p.options) l.put(QawsPlaces.title(QawsPlaces.of(o.value)));
+        return ask(t, p, Qaws.j("kind", "pickplace", "users", l), a -> p.confirm(p.options[a.optInt("at")]));
       }
       @Override public GeckoResult<PromptResponse> onCreditCardSave(GeckoSession g, AutocompleteRequest<Autocomplete.CreditCardSaveOption> p) {
         return GeckoResult.fromValue(p.dismiss());            // (Qaws keeps no cards)

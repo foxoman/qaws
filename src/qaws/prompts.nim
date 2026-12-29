@@ -91,6 +91,51 @@ proc head(glyph, title: string; site = "") =
     say(x, r.y + lineHeight(st), site, pal.soft, style(size = 0.9), w = room)
   else: say(x, r.y + (dp(40) - lineHeight(st)) div 2, title, pal.ink, st, w = room)
 
+# ---- an address -------------------------------------------------------------------------------------------
+
+const PlaceParts = ["name", "org", "street", "city", "region", "post", "country", "tel", "mail"]
+var
+  placeOf = 0                          # (whose question it is, by its moment)
+  placeNow: array[9, string]
+  lands: seq[tuple[code, name: string]]
+  landsIn = ""
+
+proc placeRead(j: JsonNode; at: int) =
+  if placeOf == at: return
+  placeOf = at
+  for i, k in PlaceParts: placeNow[i] = j{k}.getStr
+  let lang = if arabic: "ar" else: "en"
+  if landsIn != lang:
+    landsIn = lang
+    lands = @[("", "")]
+    try:
+      for x in parseJson(ask("countries", lang)).getElems: lands.add (x{0}.getStr, x{1}.getStr)
+    except CatchableError: discard
+
+proc placeJson(guid: string): JsonNode =
+  result = %*{"guid": guid}
+  for i, k in PlaceParts: result[k] = %placeNow[i].strip
+
+proc placeEdit() =
+  ## Its parts, to be written.
+  let h = dp(44)
+  row([-1]): discard edit(placeNow[0], h = h, hint = tr("Full name"))
+  row([-1]): discard edit(placeNow[2], h = h, hint = tr("Street and number"))
+  row([-1, -1]):
+    discard edit(placeNow[3], h = h, hint = tr("City"))
+    discard edit(placeNow[4], h = h, hint = tr("Region"))
+  row([-1, -1]):
+    discard edit(placeNow[5], h = h, hint = tr("Postal code"))
+    var names: seq[string]
+    var at = 0
+    for i, (c, n) in lands:
+      names.add (if i == 0: tr("Country") else: n)
+      if c == placeNow[6]: at = i
+    if combo(names, at): placeNow[6] = lands[at].code
+  row([-1, -1]):
+    discard edit(placeNow[7], h = h, hint = tr("Phone"))
+    discard edit(placeNow[8], h = h, hint = tr("E-mail"))
+
 proc two(yes, no: string; ok = true): int =
   ## The two answers: 1 yes, 2 no, 0 not yet.
   space(dp(6))
@@ -321,6 +366,57 @@ proc drawAsks*() =
       if from0 notin prefs.neverKeep: prefs.neverKeep.add from0
       prefsChanged()
       no = true
+  of "saveplace":
+    # (an address written in a form just sent: shown as it will be kept, to be put right first)
+    placeRead(j{"place"}, q.at)
+    head("contact", tr("Keep this address?"), from0)
+    placeEdit()
+    paragraph("It is encrypted, and stays on this device. Qaws fills it in where a form asks.", color = pal.soft)
+    case two("Keep", "Not Now")
+    of 1: ans = %*{"ok": true, "place": placeJson("")}
+    of 2: no = true
+    else: discard
+  of "place":
+    placeRead(j{"place"}, q.at)
+    let guid = j{"place"}{"guid"}.getStr
+    head("contact", tr(if guid.len > 0: "Change This Address" else: "New Address"))
+    placeEdit()
+    case two("Save", "Cancel", ok = (placeNow[0] & placeNow[2] & placeNow[3] & placeNow[7] & placeNow[8]).strip.len > 0)
+    of 1:
+      ask("places.add", $placeJson(guid))
+      placesChanged = true
+      no = true
+    of 2: no = true
+    else: discard
+  of "home":
+    # a site for the device's home screen: its name, and whether it begins at its first page or at this one
+    head("house-plus", tr("Add to Home Screen"), hostOf(q.text2))
+    if q.marks.len == 0: q.marks = @[false]
+    discard edit(q.text, w = w - dp(44), h = dp(44), hint = tr("Name"))
+    if j{"url"}.getStr != q.text2: discard toggle("Open at this page", q.marks[0])
+    paragraph("Pressing it opens the site's tab in Qaws.", color = pal.soft)
+    case two("Add", "Cancel", ok = q.text.strip.len > 0)
+    of 1:
+      let o = %*{"url": (if q.marks[0]: q.text2 else: j{"url"}.getStr), "name": q.text.strip, "icon": j{"icon"}.getStr,
+                 "maskable": j{"maskable"}.getBool, "color": int(pal.accent.r) shl 16 or int(pal.accent.g) shl 8 or int(pal.accent.b)}
+      ask("home", $o)
+      no = true
+    of 2: no = true
+    else: discard
+  of "nofilm":
+    # a protected film that would not start: whose it is to mend, and the ways on
+    let id = (try: parseInt(q.text) except ValueError: 0)
+    head("video", tr("This film did not start"), siteOf(hostOf(rowUrl(id))))
+    paragraph(if j{"why"}.getStr == "refused": "The site asked for a stronger protection than Firefox's engine has on Android. Its own app may play it."
+              else: "It is a protected film, and the site or the device did not let it begin. Its own app may play it.", color = pal.soft)
+    space(dp(4))
+    if button(tr("Open in Another App..."), isDefault = true, accent = true, w = w - dp(44), h = dp(44)):
+      ask("elsewhere", rowUrl(id))
+      no = true
+    if button(tr("Check Video on This Device"), w = w - dp(44), h = dp(44)):
+      filmOn = true
+      no = true
+    if button(tr("Not Now"), w = w - dp(44), h = dp(44)): no = true
   of "login":
     # (one that is kept, put right by hand)
     head("key-round", tr("Change This Sign-In"), from0)

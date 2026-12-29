@@ -447,7 +447,8 @@ proc drawOffer*() =
     shutOffer(forNow = true)
     return
   # (something else of the app's pressed: the page has lost the keyboard for good, and its offer goes)
-  if ui.pressed and was.w > 0 and not mouseIn(was) and underHasKeys().len == 0 and defined(android):
+  # (`over`: the bar itself is a window of its own, over which nothing here counts as pressed)
+  if ui.pressed and was.w > 0 and not over(was) and underHasKeys().len == 0 and defined(android):
     shutOffer(forNow = true)
     return
   let st = style(bold = true, size = 0.95)
@@ -471,13 +472,16 @@ proc drawOffer*() =
   let r = rect(x0, pr.y + pr.h - pageFoot - h - dp(8) + int((1 - t) * dpf(16)), w, h)
   offerBar = rect(r.x, pr.y + pr.h - pageFoot - h - dp(8), w, h)
   if offerBar != was: ui.redraw = true                      # (the page's touch panel ends above it)
+  # (a press here leaves the keyboard with the page: the box written in stays the one that is filled)
+  beginKeepsKeys()
   beginFloating(r)
   floating(r, float(h) / 2 / dpf(1))
   var x = r.x + dp(6)
   let y = r.y + dp(6)
   template next(wide: int): Rect = (let q = rtl(rect(x, y, wide, bh), r); x += wide; q)
   var pick = -1
-  if iconButton("offerall", "key-round", "Passwords", next(bh), ink = pal.soft).clicked:
+  if iconButton("offerall", (if offer.places: "contact" else: "key-round"), (if offer.places: "Addresses" else: "Passwords"), next(bh), ink = pal.soft).clicked:
+    keptPart = ord(offer.places)
     shutOffer(forNow = true)
     openLib(ltPasswords)
   x += dp(4)
@@ -505,6 +509,7 @@ proc drawOffer*() =
   popupMenu "qaws:offer":
     for i, u in offer.users:
       if i >= ws.len and menuItem(if u.len > 0: u else: tr("No name")): pick = i
+  endKeepsKeys()
   if pick >= 0 and offer.on: fillIn(pick)
 
 proc pageMenus*() =
@@ -652,13 +657,13 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
     let zh = control(idOfLabel("qaws:site", "zoom"), rect(zr.x + bw, zr.y, zr.w - 2 * bw, zr.h), arButton, "Zoom to 100%", focusable = false)
     say(zr.x + bw, midY(zr), $z & "%", pal.ink, w = zr.w - 2 * bw, align = 1)
     if zh.clicked: zoomBy(0, 100)
-  # what can be done with the page: sixteen things, a press each
+  # what can be done with the page: twenty things, a press each
   block:
     let th = dp(62)
-    let q = place(0, 4 * th + dp(6), fill = true)
+    let q = place(0, CardTools div 4 * th + dp(6), fill = true)
     let tw = q.w div 4
     let st = style(size = 0.84)
-    for i in 0 ..< 16:
+    for i in 0 ..< CardTools:
       let (k, name, glyph) = PageTools[i]
       let c = rtl(rect(q.x + (i mod 4) * tw, q.y + dp(4) + (i div 4) * th, tw, th), q)
       let hit = control(idOfLabel("qaws:tile", name), c, arButton, name, focusable = false)

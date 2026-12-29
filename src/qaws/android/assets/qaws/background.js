@@ -5,6 +5,7 @@
 let on = true, put = [];
 const counts = new Map();                       // (tab id -> [the page's site, how many since told])
 const port = browser.runtime.connectNative("qawsBack");
+const secs = n => new Promise(ok => setTimeout(ok, n * 1000));
 
 const hostOf = u => { try { return new URL(u).hostname; } catch (e) { return ""; } };
 async function inject(list) {
@@ -126,10 +127,52 @@ port.onMessage.addListener(m => {
   else if (m.t === "set") settle(m);
 });
 
-// A site's icon, whatever kind it is, as a small picture the app can show: 96 a side, "" when it is none.
-const Side = 96, drawnOnes = new Map();
+// How the way to the screen is protected, for a page that asks (films.js): the device's answer, by the app.
+let hdcpAsked = 0;
+const hdcpWaits = new Map();
+const hdcp = () => new Promise(ok => { hdcpWaits.set(++hdcpAsked, ok); port.postMessage({ t: "hdcp", n: hdcpAsked }); });
+
+// "Video on This Device": a film of a blink is really decoded here -- twice where it fails: the first after a start
+// waits for the engine's own process for them. (A key for a protected one is asked for in try.html, a page of its
+// own: the engine asks the app whether a page may, and it cannot for this one.)
+const Clip = "data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAMNbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAAZAAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAjd0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAAZAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAEAAAABAAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAGQAAAAAAABAAAAAAGvbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAAoAAAAEABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABWm1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAARpzdGJsAAAAtnN0c2QAAAAAAAAAAQAAAKZhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAEAAQABIAAAASAAAAAAAAAABFUxhdmM2MC4zMS4xMDIgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAALGF2Y0MBQsAe/+EAFWdCwB7cQmwEQAAAAwBAAAAFA8WL4AEABGjOPIAAAAAQcGFzcAAAAAEAAAABAAAAFGJ0cnQAAAAAAAAMMAAADDAAAAAYc3R0cwAAAAAAAAABAAAABAAABAAAAAAcc3RzYwAAAAAAAAABAAAAAQAAAAQAAAABAAAAFHN0c3oAAAAAAAAAJwAAAAQAAAAUc3RjbwAAAAAAAAABAAADPQAAAGJ1ZHRhAAAAWm1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAALWlsc3QAAAAlqXRvbwAAAB1kYXRhAAAAAQAAAABMYXZmNjAuMTYuMTAxAAAACGZyZWUAAACkbWRhdAAAACNliIQFf///BFFAAEPvxwABRYjgACTPJycnXXXXXXXXXXXXgAAAACNliIIBr///wRRQABHf8cAAX7I4AAo2ycnJ1111111111114AAAACNliIQGv///BFFAAEd/xwABfsjgACjbJycnXXXXXXXXXXXXgAAAACNliIIBr///wRRQABHf8cAAX7I4AAo2ycnJ1111111111114A==";
+async function clip() {
+  const v = document.createElement("video");
+  v.muted = true;
+  v.preload = "auto";
+  const r = await Promise.race([secs(15).then(() => "late"), new Promise(ok => {
+    v.onloadeddata = () => ok("");
+    v.onerror = () => ok(v.error ? v.error.message || "error " + v.error.code : "error");
+    v.src = Clip;
+  })]);
+  v.removeAttribute("src");
+  v.load();
+  return r;
+}
+async function tryFilms() {
+  let film = await clip();
+  if (film) film = await clip();
+  port.postMessage({ t: "tried", what: "film", ok: !film, why: film });
+}
+port.onMessage.addListener(m => {
+  if (m.t === "hdcp") { const f = hdcpWaits.get(m.n); hdcpWaits.delete(m.n); if (f) f(m.has); }
+  else if (m.t === "try") tryFilms();
+});
+browser.runtime.onMessage.addListener((m, from) => {
+  if (m.t === "hdcp") return Promise.race([hdcp(), secs(8).then(() => "")]);
+  if (m.t === "tried") { port.postMessage(m); return; }
+  if (!from.tab) return;
+  // (a frame that may play protected films is there: what the page has, for it too)
+  if (m.t === "films") browser.tabs.executeScript(from.tab.id, { file: "films.js", allFrames: true, matchAboutBlank: true, runAt: "document_start" }).catch(() => 0);
+  else if (m.t === "nofilm") browser.tabs.sendMessage(from.tab.id, m, { frameId: 0 }).catch(() => 0);
+});
+
+// A site's icon, whatever kind it is, as a small picture the app can show: 96 a side, "" when it is none (`m.side`:
+// a larger one, for the device's home screen).
+const drawnOnes = new Map();
 async function draw(m) {
-  if (drawnOnes.has(m.u)) return drawnOnes.get(m.u);
+  const Side = m.side || 96, name = Side + " " + m.u;
+  if (drawnOnes.has(name)) return drawnOnes.get(name);
   let b = m.blob;
   if (!b) {
     const r = await fetch(m.u, { credentials: "include" });
@@ -170,7 +213,7 @@ async function draw(m) {
     const out = c.toDataURL("image/png");
     if (m.u.length < 2000) {
       if (drawnOnes.size > 60) drawnOnes.delete(drawnOnes.keys().next().value);
-      drawnOnes.set(m.u, out);
+      drawnOnes.set(name, out);
     }
     return out;
   } catch (e) { return ""; }

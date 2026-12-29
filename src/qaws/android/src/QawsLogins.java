@@ -39,12 +39,17 @@ final class QawsLogins {
     return g.generateKey();
   }
 
-  static File file(Context c) { return new File(c.getFilesDir(), "logins.bin"); }
-
   static synchronized JSONArray read(Context c) {
-    if (kept != null) return kept;
-    File f = file(c);
-    if (!f.exists()) return kept = new JSONArray();
+    if (kept == null) kept = load(c, "logins");
+    return kept;
+  }
+
+  static synchronized void write(Context c) { save(c, "logins", kept); }
+
+  /** A list kept encrypted in the file `name`.bin (the addresses are, too: QawsPlaces). */
+  static synchronized JSONArray load(Context c, String name) {
+    File f = new File(c.getFilesDir(), name + ".bin");
+    if (!f.exists()) return new JSONArray();
     try {
       byte[] b = new byte[(int) f.length()];
       FileInputStream in = new FileInputStream(f);
@@ -53,30 +58,29 @@ final class QawsLogins {
       in.close();
       Cipher x = Cipher.getInstance("AES/GCM/NoPadding");
       x.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, b, 1, b[0]));
-      kept = new JSONArray(new String(x.doFinal(b, 1 + b[0], b.length - 1 - b[0]), "UTF-8"));
+      return new JSONArray(new String(x.doFinal(b, 1 + b[0], b.length - 1 - b[0]), "UTF-8"));
     } catch (Throwable x) {
       // (it cannot be read -- a key the system let go of: put aside, never written over)
-      f.renameTo(new File(c.getFilesDir(), "logins-unread-" + System.currentTimeMillis() + ".bin"));
-      Qaws.trouble("passwords", x);
-      kept = new JSONArray();
+      f.renameTo(new File(c.getFilesDir(), name + "-unread-" + System.currentTimeMillis() + ".bin"));
+      Qaws.trouble(name, x);
     }
-    return kept;
+    return new JSONArray();
   }
 
-  static synchronized void write(Context c) {
+  static synchronized void save(Context c, String name, JSONArray list) {
     try {
       Cipher x = Cipher.getInstance("AES/GCM/NoPadding");
       x.init(Cipher.ENCRYPT_MODE, key());
-      byte[] iv = x.getIV(), d = x.doFinal(kept.toString().getBytes("UTF-8"));
-      File t = new File(c.getFilesDir(), "logins.new");
+      byte[] iv = x.getIV(), d = x.doFinal(list.toString().getBytes("UTF-8"));
+      File t = new File(c.getFilesDir(), name + ".new");
       FileOutputStream o = new FileOutputStream(t);
       o.write(iv.length);
       o.write(iv);
       o.write(d);
       o.getFD().sync();
       o.close();
-      if (!t.renameTo(file(c))) throw new Exception("not kept");
-    } catch (Throwable x) { Qaws.trouble("passwords", x); }
+      if (!t.renameTo(new File(c.getFilesDir(), name + ".bin"))) throw new Exception("not kept");
+    } catch (Throwable x) { Qaws.trouble(name, x); }
   }
 
   static String list(Context c) { return read(c).toString(); }
@@ -149,6 +153,11 @@ final class QawsLogins {
         } catch (Throwable x) { }
         add(c, o);
         Qaws.post("logins", Qaws.j("saved", e.origin));
+      }
+      @Override public GeckoResult<Autocomplete.Address[]> onAddressFetch() { return GeckoResult.fromValue(QawsPlaces.all(c)); }
+      @Override public void onAddressSave(Autocomplete.Address e) {
+        QawsPlaces.add(c, QawsPlaces.of(e));
+        Qaws.post("places", Qaws.j("saved", true));
       }
     };
   }
