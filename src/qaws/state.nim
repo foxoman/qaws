@@ -10,7 +10,7 @@ import model, omni, engine, names
 export names
 
 const
-  Version* = "1.7.0"
+  Version* = "1.7.1"
   AppId* = "net.foxoman.qaws"
   Home* = "https://github.com/foxoman/qaws"
   PolicyAt* = Home & "/blob/main/PRIVACY.md"
@@ -465,6 +465,9 @@ proc speedSettings*(): JsonNode =
     # picture, and one more for each touch to go through. Its use -- a driver that falls over takes that
     # process alone -- is worth it only where memory is plenty, or once a driver did: `driverFell`)
     "layers.gpu-process.enabled": roomy or prefs.apart,
+    # (without that process the engine turns 3D pages, WebGL, and the graphics card for a page's drawings off, but where
+    # it is told that they may be in the app's own, as on a computer with Linux)
+    "webgl.allow-in-parent": true, "gfx.canvas.accelerated.allow-in-parent": true,
     # scripts' newest things, each process's: they may grow to 64 MB before they are looked through
     "javascript.options.mem.nursery.max_kb": [16384, 32768, 65536][p],
     "browser.cache.memory.capacity": [8192, 24576, -1][p], "media.memory_caches_combined_limit_kb": [32768, 131072, 524288][p],

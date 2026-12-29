@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.7.1
+
+3D pages open again
+
+- WebGL, which maps, models and games are drawn with, was off since 1.2.0 unless Speed was set to Fastest. To save memory
+  I had moved the graphics card's work into the app's own process, and there the engine turns WebGL off if it is not told
+  to leave it on. It is on again, and what a page draws on a canvas is the graphics card's work again too.
+- What an update changes in the engine's settings holds from the first start on, not from the second.
+
+Smaller again
+
+- The engine's library is 15 MB less: the tables a debugger needs to walk back through its functions are left out, for
+  nothing in Qaws reads them. The download is another 4.5 MB less.
+- 28 MB of the engine's constants were code as well to Android. They are only data now, and of no use to somebody who
+  looks for a way in.
+
 ## 1.7.0
 
 Safer pages

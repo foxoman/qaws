@@ -54,7 +54,7 @@ it installs one, the app checks all of them, and that it is signed as the app it
 stores that take one. Neither renews itself, and neither asks to install packages. [STORES.md](STORES.md) has the rest.
 
 **Its size.** The build leaves out what nothing uses of the libraries' classes (R8, from the SDK) and packs
-the APK again at the highest level (`tools/pack.py`, `pip install deflate` for a little less still): 87 MB.
+the APK again at the highest level (`tools/pack.py`, `pip install deflate` for a little less still): 82 MB.
 `FULL=1` does none of it, and is quicker.
 
 **A newer engine.** `.github/workflows/engine.yml` looks for one each night. It builds Qaws with it, tries it on an
@@ -124,6 +124,11 @@ half folds it.
 the graphics card's work in it, and one for each few sites. The engine's crash helper is off (`manifest.txt`),
 the add-ons' process is there once there is an add-on, the graphics card's with Speed set to Fastest
 (`speedSettings` in `state.nim`).
+
+## A crash in the engine
+
+Android's log says where it fell over, and no more: the tables that lead back from there are left out of the engine's
+library. `UNWIND=1 sh tools/build-apk.sh` leaves them in, for a build that is to be looked into.
 
 ## Testing on Android
 

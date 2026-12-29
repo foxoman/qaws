@@ -14,7 +14,7 @@ Free and open source. No account, no ads, and nothing is sent to me. In English 
 ## Install it
 
 1. On your tablet or phone open the [latest release](https://github.com/foxoman/qaws/releases/latest) and download the file
-   that ends in `arm64.apk` (about 87 MB).
+   that ends in `arm64.apk` (about 82 MB).
 2. Open it. Android asks once whether your browser or file manager may install apps. Say yes, then press Install.
 3. Bring your bookmarks and passwords from another browser if you like: the first page has both, and the bar finds them later:
    *bookmarks*, *bring passwords*.
@@ -171,7 +171,7 @@ never about a private space.
 **Is this Firefox?** No. The pages are drawn by GeckoView, the engine Mozilla gives to other apps. Everything around the
 page is mine. Mozilla has no part in it.
 
-**Why 87 MB?** Nearly all of it is the engine.
+**Why 82 MB?** Nearly all of it is the engine.
 
 **A site does not work.** Open the button beside the address and press Repair This Site. If that does not help,
 [tell me](https://github.com/foxoman/qaws/issues): the site, your device, and the text from Settings, About, Copy the

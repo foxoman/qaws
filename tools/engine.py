@@ -2,7 +2,7 @@
 """Makes the engine Qaws is built with out of the one Mozilla gives: python3 tools/engine.py ABI
 
 GeckoView as it comes from Mozilla's Maven (its version in src/qaws/android/GECKOVIEW, its fingerprints in
-GECKOVIEW.sha256 beside it), with three things done to it, none of which needs the engine itself to be built:
+GECKOVIEW.sha256 beside it), with four things done to it, none of which needs the engine itself to be built:
 
 - `JAVA`: a page in an isolated process reaches the device's decoders and its key for protected films, through the
   app's process (src/qaws/android/engine/MediaBroker.java). So pages can be in such processes, which Android lets do
@@ -11,13 +11,14 @@ GECKOVIEW.sha256 beside it), with three things done to it, none of which needs t
 - `UNUSED`: what Qaws never opens is left out: the texts of 97 languages it is not in, the far end of Firefox's
   developer tools, the parts by which a test drives a browser, machine learning, the crash reporter. What is kept is
   looked through for a name of what is not (`LEFT`).
+- `bare`: the tables by which a debugger walks back through the engine's functions are left out of its library.
 
 Each change says what it looks for, and stops the build where the engine is another one now: look at it then, and at
 whether it is still needed. The result is a folder laid out as a Maven repository, build/engine, and its version is the
 engine's with a number more; it is made again only when the engine or this file changed. The changed files are under the
 Mozilla Public License 2.0, as those they were.
 
-  python3 tools/engine.py arm64-v8a      ... and says the version
+  python3 tools/engine.py arm64-v8a      ... and says the version (UNWIND=1: with those tables, to follow a crash)
   python3 tools/engine.py --newest       the newest engine Mozilla has given, and whether it is this one
   python3 tools/engine.py --take V       takes version V: writes it down, with its fingerprints
 
@@ -37,6 +38,7 @@ OF = os.path.join(HERE, "src/qaws/android")
 MOZILLA, GOOGLE = "https://maven.mozilla.org/maven2/", "https://dl.google.com/android/maven2/"
 CENTRAL = "https://repo1.maven.org/maven2/"
 ABIS = ("arm64-v8a", "x86_64")
+UNWIND = os.environ.get("UNWIND", "")
 
 # ---- its Java ------------------------------------------------------------------------------------------------
 
@@ -324,6 +326,46 @@ def scripts(omni):
     print(f"  scripts: {len(files) - len(keep)} of {len(files)} files left out, {len(omni) / 1e6:.1f} MB now {len(out) / 1e6:.1f}")
     return bytes(out)
 
+# ---- its library ---------------------------------------------------------------------------------------------
+
+def bare(b):
+    """libxul.so without .eh_frame: 15 MB that say, for each of its 300,000 functions, how to walk back out of it. The
+    engine is built without exceptions and ends at once where Rust panics, so nothing in it ever walks: only a debugger
+    does, and Android's crash log. Every address stays what it was. What lay between the constants and the code goes from
+    the file, and the segment that held all three is two, the second in the place the list of those tables had: the
+    constants, 28 MB of them, are no longer code as well, where somebody breaking in could look for some of use."""
+    page = 0x4000
+    phoff, shoff = struct.unpack_from("<QQ", b, 32)
+    phnum, _, shnum, names = struct.unpack_from("<HHHH", b, 56)
+    heads = [list(struct.unpack_from("<IIQQQQQQ", b, phoff + 56 * i)) for i in range(phnum)]            # type flags offset address . size inMemory align
+    parts = [list(struct.unpack_from("<IIQQQQIIQQ", b, shoff + 64 * i)) for i in range(shnum)]          # name type flags address offset size ...
+    def name(s): p = parts[names][4] + s[0]; return b[p:b.index(b"\0", p)].decode()
+    by = {name(s): s for s in parts}
+    index, tables, catches = by[".eh_frame_hdr"], by[".eh_frame"], by[".gcc_except_table"]
+    first, end = index[4], tables[4] + tables[5]
+    one = next(h for h in heads if h[0] == 1)
+    listed = next(h for h in heads if h[0] == 0x6474e550)           # (PT_GNU_EH_FRAME)
+    if (one[2], one[3]) != (0, 0) or not first < tables[4] < end < one[5] or index[3] != first or catches[5] > 16384 or any(
+            first < s[4] < end and s is not tables or s[4] < first < s[4] + s[5] for s in parts if s[1] != 8):
+        sys.exit("the engine's libxul.so is laid out another way now, or catches exceptions: look at `bare` in tools/engine.py")
+    up, down = -(-first // page) * page, end // page * page
+    cut = down - up
+    two = [1, one[1], down - cut, down, down, one[5] - down, one[6] - down, one[7]]
+    one[1], one[5], one[6] = 4, first, first                        # (read, and no more)
+    for h in heads:
+        if h[2] >= end: h[2] -= cut
+    heads.remove(listed)
+    heads.insert(heads.index(one) + 1, two)
+    for s in parts:
+        if s is index or s is tables: s[:] = [0] * 10
+        elif s[4] >= end: s[4] -= cut
+    out = bytearray(b[:first] + bytes(up - first) + bytes(end - down) + b[end:])
+    struct.pack_into("<Q", out, 40, shoff - cut)
+    for i, h in enumerate(heads): struct.pack_into("<IIQQQQQQ", out, phoff + 56 * i, *h)
+    for i, s in enumerate(parts): struct.pack_into("<IIQQQQIIQQ", out, shoff - cut + 64 * i, *s)
+    print(f"  libxul.so: {len(b) / 1e6:.1f} MB now {len(out) / 1e6:.1f}")
+    return bytes(out)
+
 # ---- from Mozilla's Maven ------------------------------------------------------------------------------------
 
 CACHE = os.environ.get("QAWS_ENGINE_CACHE") or os.path.expanduser("~/.cache/qaws/engine")
@@ -443,7 +485,7 @@ def java(aar, sources, pom, t):
 def make(abi):
     v = said("GECKOVIEW")
     own = open(__file__, "rb").read() + b"".join(open(f, "rb").read() for f in sorted(glob.glob(os.path.join(OF, "engine", "*"))))
-    mark = hashlib.sha256(own + said("GECKOVIEW.sha256").encode()).hexdigest()
+    mark = hashlib.sha256(own + said("GECKOVIEW.sha256").encode() + UNWIND.encode()).hexdigest()
     now = f"{v}.{int(mark[:6], 16)}"
     repo = os.path.join(HERE, "build", "engine")
     out = os.path.join(repo, path(abi, now, ".aar"))
@@ -458,6 +500,7 @@ def make(abi):
                 b = z.read(i)
                 if i.filename == "classes.jar": b = java(aar, sources, pom, t)
                 elif i.filename == "assets/omni.ja": b = scripts(b)
+                elif i.filename.endswith("/libxul.so") and not UNWIND: b = bare(b)
                 o.writestr(zipfile.ZipInfo(i.filename, (1980, 2, 1, 0, 0, 0)), b, zipfile.ZIP_STORED if i.filename.endswith(("omni.ja", ".jar", ".so")) else zipfile.ZIP_DEFLATED)
         open(os.path.join(repo, path(abi, now, ".pom")), "w").write(pom.replace(f"<version>{v}</version>", f"<version>{now}</version>", 1))
         os.replace(out + ".part", out)

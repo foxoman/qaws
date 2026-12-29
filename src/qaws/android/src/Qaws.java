@@ -185,6 +185,10 @@ public final class Qaws {
     File mark = new File(c.getFilesDir(), "early");
     // (the last time it did not come to its end: this once in the old order)
     if (mark.exists()) { mark.delete(); return; }
+    // (kept by an older Qaws, which told its engine other things: this once in the old order too)
+    try {
+      if (keptConfig(c).lastModified() < c.getPackageManager().getPackageInfo(c.getPackageName(), 0).lastUpdateTime) return;
+    } catch (Throwable x) { return; }
     String text = read(keptConfig(c));
     if (text.length() == 0) return;
     try {

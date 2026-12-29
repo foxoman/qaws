@@ -2,7 +2,7 @@
 """Qaws tried on a device or an emulator, by itself:  python3 tests/android/try.py build/qaws-VERSION-x86_64.apk
 
 For a build with DEBUG=1, which says what it does in Android's log. A page is opened and must be drawn; it answers a
-press; a film plays (VP9 and H.264, through the device's decoder); a key for a protected one can be asked for; the pages
+press; it draws in 3D (WebGL); a film plays (VP9 and H.264, through the device's decoder); a key for a protected one can be asked for; the pages
 are in isolated processes; none fell over. Says what did not, and ends with 1. Needs adb and, for the films, ffmpeg.
 
 Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net"""
@@ -20,6 +20,8 @@ async function film(name,url){v.src=url;let ok=false;try{await v.play();const t=
   for(let i=0;i<60&&!ok;i++){await new Promise(r=>setTimeout(r,500));ok=v.currentTime>t+1&&v.getVideoPlaybackQuality().totalVideoFrames>2}}catch(e){say(name+' '+e.name)}
   say(name+(ok?' plays':' does not play'))}
 (async()=>{say('open');
+const c=document.createElement('canvas'),g=c.getContext('webgl2')||c.getContext('webgl');
+if(g){g.clearColor(0,1,0,1);g.clear(g.COLOR_BUFFER_BIT);const p=new Uint8Array(4);g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,p);say('3d '+p)}else say('no 3d');
 try{const a=await navigator.requestMediaKeySystemAccess('com.widevine.alpha',[{initDataTypes:['cenc'],videoCapabilities:[{contentType:'video/mp4; codecs="avc1.42E01E"'}]}]);
   await a.createMediaKeys();say('key ready')}catch(e){say('key '+e.name)}
 await film('vp9','/f.webm');await film('h264','/f.mp4');say('end')})()</script>"""
@@ -77,6 +79,7 @@ adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", f"http://1
 log = lambda: adb("logcat", "-d", "-s", "uirelays:I", "AndroidRuntime:E", "DEBUG:F")
 must(until(lambda: "open" in told, 60), "a page opens")
 must(until(lambda: "QAWS < paint" in log(), 30), "it is drawn")
+must("3d 0,255,0,255" in told, "it draws in 3D")
 must(until(lambda: any(t.startswith("key") for t in told), 30) and "key ready" in told, "a key for protected films can be asked for")
 if os.listdir(FILMS):
     until(lambda: "end" in told, 90)
