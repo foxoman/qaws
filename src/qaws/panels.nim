@@ -689,11 +689,10 @@ proc settingsPanel*(r: Rect) =
   if wide:
     # (its parts at the side, one press each: nothing to wait for)
     let w = dp(186)
-    for i, t in tabs0:
-      let q = rtl(rect(area.x, area.y + dp(6) + i * dp(48), w, dp(44)), area)
+    template part(i: int; t: string; q: Rect) =
       let h = control(idOfLabel("qaws:settab", t), q, arTab, t, focusable = false, chosen = setTab == i)
       if setTab == i: roundRect(q, dpf(12), withAlpha(pal.accent, if pal.dark: 60 else: 34))
-      elif h.down or (h.hover and canHover()): roundRect(q, dpf(12), onGround(12))
+      elif pressSeen(h) or (h.hover and canHover()): roundRect(q, dpf(12), onGround(12))
       let c = if setTab == i: pal.accent else: pal.ink
       icon(glyphs[i], rtl(rect(q.x + dp(12), q.y, dp(20), q.h), q).x + dp(10), q.y + q.h div 2, dp(18), c)
       say(q.x + dp(44), midY(q), tr(t), c, w = q.w - dp(54))
@@ -702,6 +701,16 @@ proc settingsPanel*(r: Rect) =
         let e = rtl(rect(q.x + q.w - dp(22), q.y, dp(8), q.h), q)
         disc(float(e.x) + dpf(4), float(q.y) + float(q.h) / 2, dpf(4), pal.accent)
       if h.clicked: setTab = i
+    if area.h >= dp(6) + tabs0.len * dp(48):
+      for i, t in tabs0: part(i, t, rtl(rect(area.x, area.y + dp(6) + i * dp(48), w, dp(44)), area))
+    else:
+      # (a phone on its side is lower than all of them: they scroll, the last ones ran off the window's foot)
+      pushFrame(rtl(rect(area.x, area.y, w, area.h), area))
+      scrollPage("qaws:setrail", 186, 0, 12):
+        for i, t in tabs0:
+          let q = place(0, dp(46), fill = true)
+          part(i, t, rect(q.x, q.y, q.w, dp(44)))
+      discard popFrame()
     body0 = rtl(rect(area.x + w + dp(18), area.y, area.w - w - dp(18), area.h), area)
   pushFrame(body0)
   if not wide:

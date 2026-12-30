@@ -9,7 +9,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
 import std/[os, strutils, tables, json]
-import retroui, retroui/[system, device, allow, notify, gpubackend]
+import retroui, retroui/[system, device, allow, notify, gpubackend, switches]
 from retroui/uirelays/services import nil
 from retroui/typeset import systemGlyph
 import qaws/[model, omni, engine, state, look, acts, side, bar, prompts, pages, panels, phone, easel, notes, tips, speed, getlist, backup, setlist, renew, photos, words, cards, codes, films, bring, more, moves, serve, devices]
@@ -212,6 +212,11 @@ if not prefs.apart and driverFell(peekFaults()):
   prefs.apart = true
   prefsChanged()
 if prefs.draw == 1: setGpuApis([gaGl])
+# (which part of the window changed is not told to Android with Vulkan. Its Vulkan hands the place on as it is, its rows from
+# the top, to a call that counts them from the bottom: the part above or below was refreshed instead, and on a phone whose
+# screen takes only what changed the lists flickered as they scrolled, issue #1. OpenGL counts from the bottom itself.)
+if getEnv("RETRO_VULKAN_INCREMENTAL").len == 0: setVulkanIncremental(false)
+when defined(qawsLog): echo "QAWS draws with ", gpuApisTried(), ", the part that changed told: ", getEnv("RETRO_VULKAN_INCREMENTAL")
 setBareWindow()
 unitNow = fineUnit()
 systemFiles(true)                  # (files opened and saved through the device's own file manager)

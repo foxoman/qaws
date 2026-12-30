@@ -25,6 +25,9 @@ Mozilla's Maven, and `tools/engine.py` makes Qaws's own engine of it, in `build/
 Each change looks for the words it replaces, and stops the build when an engine has others: then look whether the change
 is still needed.
 
+**What is changed in the kit:** one line of its Vulkan, in a copy that `tools/kit.py` makes in `build/kit`; the kit beside
+Qaws stays as it is. A kit that has the line right is used as it is.
+
 **Your signing key.** An update installs over an app only when both are signed with one key.
 `retroapk` makes one the first time, in `~/.retro/android`; keep that folder, or give your own with
 `KEY=key.pem CERT=cert.der`.

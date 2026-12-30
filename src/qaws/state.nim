@@ -10,7 +10,7 @@ import model, omni, engine, names
 export names
 
 const
-  Version* = "1.8.0"
+  Version* = "1.8.1"
   AppId* = "net.foxoman.qaws"
   Home* = "https://github.com/foxoman/qaws"
   PolicyAt* = Home & "/blob/main/PRIVACY.md"

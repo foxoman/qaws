@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.8.1
+
+The settings no longer flicker as they scroll on a phone (#1)
+
+1.7.2 was to mend this and did not: it cured a row that lit up under the finger, which is another matter. There are two
+faults, both only where the window is drawn with Vulkan, and both are mended with Vulkan as it was:
+
+- **The wrong part of the screen was refreshed.** With each frame the system is told which part of the window changed, and a
+  phone's screen may take only that. Android's Vulkan hands the place on with its rows counted from the top, to a call that
+  counts them from the bottom: the part mirrored above or below was refreshed, and the list on the glass stayed a frame
+  behind. No recording of the screen shows it. Android is not told any more: it shows the whole window, as it does for most
+  apps.
+- **A black or white block, with words upside down in it,** on a OnePlus 15. A list that scrolls is not drawn again, its rows
+  are moved where the last frame is kept, and the shader that moves them was not given all of its numbers. What a graphics
+  chip has in their place is its own affair; with the last frame's there the rows are read from the wrong end. The line is in
+  Retro Nim UI 0.99.58. Until the kit has it right, Qaws is built with a copy of the kit in which it is (tools/kit.py).
+
+And with a phone on its side the settings' parts scroll: the last ones, Spaces and About, ran off the window's foot.
+
 ## 1.8.0
 
 Each space keeps to itself
