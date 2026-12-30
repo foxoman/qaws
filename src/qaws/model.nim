@@ -135,6 +135,11 @@ proc start*(): Model =
 
 template cur*(m: Model): untyped = m.spaces[m.at]
 
+func ofPrivate*(f: Fav): bool =
+  ## A favorite of a private space (its sign-ins are "private" and the space's number): kept no more than its tabs.
+  const mark = "private"
+  f.profile.len > mark.len and f.profile.startsWith(mark) and f.profile[mark.len] in Digits
+
 # ---- finding --------------------------------------------------------------------------------------
 
 type Where* = object
@@ -432,6 +437,11 @@ proc dropSpace*(m: var Model; i: int): seq[RowId] =
     result.add r.id
     if not m.spaces[i].private: m.keepArchived(r, m.spaces[i].id, false)
   let id = m.spaces[i].id
+  if m.spaces[i].private:
+    let its = m.spaces[i].profile
+    for f in m.favs:
+      if f.profile == its: (m.leaveSplit(f.row.id); result.add f.row.id)
+    m.favs.keepItIf(it.profile != its)
   m.spaces.delete(i)
   m.routes.keepItIf(it.space != id)
   if m.at >= m.spaces.len or m.at > i: m.at = max(0, m.at - 1)
@@ -787,6 +797,8 @@ proc toText*(m: Model): string =
       if s.private:
         for r in s.pinned: private.incl r.id
         for r in s.today: private.incl r.id
+        for f in m.favs:
+          if f.profile == s.profile: private.incl f.row.id
         continue
       if i == m.at: at = n
       inc n
@@ -808,6 +820,7 @@ proc toText*(m: Model): string =
   o.key "at", at
   list "favorites":
     for f in m.favs:
+      if f.ofPrivate: continue
       each:
         o.key "row", f.row
         o.key "profile", f.profile
@@ -913,7 +926,9 @@ proc fromText*(text: string): Model =
   for f in j{"favorites"}.getElems:
     var r = rowOf(f{"row"})
     discard fresh(r)
-    result.favs.add Fav(row: r, profile: f{"profile"}.getStr)
+    let x = Fav(row: r, profile: f{"profile"}.getStr)
+    # (one of a private space, as versions before 1.8 kept them, goes)
+    if not x.ofPrivate: result.favs.add x
   for s in j{"splits"}.getElems:
     var x = Split(id: s{"id"}.getInt, down: s{"down"}.getBool)
     for p in s{"panes"}.getElems:

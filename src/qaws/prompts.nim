@@ -83,7 +83,7 @@ proc mayWords(what: string): (string, string, string) =
 
 proc head(glyph, title: string; site = "") =
   let st = style(bold = true, size = 1.1)
-  let (title, more) = twoLines(title, cellRoom() - dp(52), st)
+  let (title, more) = twoLines(endOf(title, cellRoom() - dp(52), st), cellRoom() - dp(52), st)
   let r = place(0, dp(46) + (if more.len > 0: lineHeight(st) - (if site.len > 0: 0 else: dp(12)) else: 0), fill = true)
   let ir = rtl(rect(r.x, r.y, dp(40), dp(40)), r)
   roundRect(ir, dpf(12), withAlpha(pal.accent, if pal.dark: 60 else: 34))
@@ -96,7 +96,7 @@ proc head(glyph, title: string; site = "") =
   if more.len > 0:
     say(x, y, more, pal.ink, st, w = room)
     y += lineHeight(st)
-  if site.len > 0: say(x, y, site, pal.soft, style(size = 0.9), w = room)
+  if site.len > 0: say(x, y, endOf(site, room, style(size = 0.9)), pal.soft, style(size = 0.9), w = room)
 
 # ---- an address -------------------------------------------------------------------------------------------
 

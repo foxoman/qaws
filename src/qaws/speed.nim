@@ -291,8 +291,8 @@ proc speedPage*(r: Rect) =
     tile(rtl(rect(g.x + (i mod cols) * (tw + gap), g.y + (i div cols) * (th + gap), tw, th), rect(g.x, g.y, w, g.h)), t.name, t.big, t.unit, t.small, t.v)
   space(dp(2))
   row([-1, -1]):
-    if button(if probed == nil: "Start the Test" else: "Test Again", accent = true, h = dp(46)): probeBegin()
-    if button("Copy the Numbers", h = dp(46)):
+    if restButton(if probed == nil: "Start the Test" else: "Test Again", accent = true, h = dp(46)): probeBegin()
+    if restButton("Copy the Numbers", h = dp(46)):
       putClipboardText("Qaws " & Version & ", " & deviceName() & "\n" & speedText())
       tell2("Copied")
   let l = advice()

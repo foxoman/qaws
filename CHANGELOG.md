@@ -1,5 +1,51 @@
 # Changelog
 
+## 1.8.0
+
+Each space keeps to itself
+
+- A space shows only what was opened, kept and closed in it: its history, the sites and pages on its start page, the pages
+  closed last, its reading list, what the command bar finds, Recent Tabs, Back and Forward through the tabs, and Reopen
+  Closed Tab. All spaces had shown the same.
+- The Library says This Space or All Spaces over the history, the archive and the reading list. In All Spaces each line
+  names its space, and Clear takes away what is listed, no more.
+- What was kept before this version is given to a space: where that page is open or was closed, else where its site's tabs
+  are, else the space you were in just before, else the first one.
+- Settings, Spaces, Each Space Keeps to Itself: off, every space shows everything again.
+- Favorites stay with the sign-ins, for every space that shares them. A favorite is among the recent tabs of the space you
+  used it in.
+- A full history or archive lets go of the busiest space's oldest page first, so a busy space no longer empties a quiet one.
+- A backup added beside what is here brings its spaces' own history with them.
+
+A private space keeps nothing, now in full
+
+- A favorite made in a private space stayed after the space was closed, and the visits to it went into the history. It goes
+  with the space, and one left by an older version is taken away.
+- What you type and choose in the command bar of a private space is no longer learnt for the next time.
+
+Whose site it is
+
+- A site's name too long for its place is cut at its beginning, not at its end: accounts.bank.com.other.net shows
+  "...com.other.net", and is not taken for the bank. In the address, in a page's questions and in sign-ins.
+- On a phone the address has the bar's whole width, so most names are whole.
+
+Steadier
+
+- Undo after closing a tab, clearing today's tabs or tidying brings back those very tabs, in their space. It took whatever
+  stood first in the archive by then.
+- A closed tab chosen in the command bar is the one that comes back, also when others were put away meanwhile.
+- With two thousand tabs in the archive, tabs put away by themselves went on running unseen.
+- A page kept to read from a private space goes to the space you were in before it.
+
+Whole on a phone
+
+- Buttons that ran off the edge go on to a second line: Add-ons, What Is Awake. Choices too long for one line are a list:
+  Rules for Links, a space's own settings.
+- Names that were cut are whole: the Library's parts, sites on the start page, headings of questions, add-ons' and settings'
+  explanations, the advice of the speed test.
+- The short messages at the foot stand over the phone's bar, not on it.
+- Lists, sliders and the address field say their names to a screen reader.
+
 ## 1.7.2
 
 Settings and lists stand still on a phone (#1)

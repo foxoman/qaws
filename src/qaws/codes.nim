@@ -122,7 +122,7 @@ proc drawQr() =
       drawBitmap(r, shown, dpf(14))
       accessNode(arImage, "QR", u, r = r)
       space(dp(6))
-      say(q.x, layoutY(), hostOf(u), pal.ink, style(bold = true), w = q.w, align = 1)
+      say(q.x, layoutY(), endOf(hostOf(u), q.w, style(bold = true)), pal.ink, style(bold = true), w = q.w, align = 1)
       say(q.x, layoutY() + FontH + dp(3), tr("Point a phone's camera at it."), pal.soft, style(size = 0.92), w = q.w, align = 1)
       space(2 * FontH + dp(8))
     space(dp(4))

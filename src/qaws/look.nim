@@ -291,6 +291,14 @@ proc twoLines*(s: string; w: int; st: TextStyle): (string, string) =
       at = i
   if at <= 0: (s, "") else: (s[0 ..< at], s[at + 1 .. ^1])
 
+proc endOf*(s: string; w: int; st: TextStyle): string =
+  ## A site's name, or as much of its end as there is room for: whose it is stands there, and one made to be cut
+  ## (accounts.bank.com.other.net) is not taken for another. Words -- what was looked for -- are as they are.
+  if ' ' in s or textWidth(s, st) <= w: return s
+  var i = 1
+  while i < s.high - 3 and (ord(s[i]) in 0x80 .. 0xBF or textWidth("…" & s[i .. ^1], st) > w): inc i
+  "…" & s[i .. ^1]
+
 proc buttonsRow*(names: varargs[string]): seq[int] =
   ## The widths of a row of these buttons: beside each other, or where that is too narrow two in a line, or one.
   var (all, most) = (0, 0)
@@ -405,6 +413,15 @@ template listRow*(args: varargs[untyped]): untyped =
     let row = tableRow(args)
     ui.mouseDown = held
     row
+
+template restButton*(args: varargs[untyped]): bool =
+  ## The kit's `button` on a page that scrolls, its press shown in the same way.
+  block:
+    let held = ui.mouseDown
+    if pressYoung(): ui.mouseDown = false
+    let hit = retroui.button(args)
+    ui.mouseDown = held
+    hit
 
 proc iconButton*(key, glyph, tip: string; r: Rect; ink = Color(); on = false; enabled = true; size = 18; radius = 10.0): Press {.discardable.} =
   ## A button that is an icon: its veil under the pointer, its name for a screen reader and as a tip.

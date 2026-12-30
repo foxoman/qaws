@@ -1,6 +1,6 @@
 ## Each space shows what was opened, kept and closed in it, and no other's.
 ##   nim r tests/test_spaces.nim
-import std/[os, sequtils, times]
+import std/[os, sequtils, strutils, times]
 import ../src/qaws/[model, omni, state, engine, acts]
 
 let home = getTempDir() / "qaws-spaces-test"
@@ -67,11 +67,35 @@ prefs.ownPast = false
 doAssert recentNow(20).anyIt(m.find(it).space == two) and inSpace(m.spaces[two].id)
 prefs.ownPast = true
 
+# ---- many brought back while one is in another space ----
+m.at = two
+let had = m.spaces[one].today.mapIt(it.url)
+var gone: seq[int]
+for r in m.spaces[one].today: gone.add r.id
+for x in gone: closeRow(x, quiet = true)
+doAssert m.spaces[one].today.len == 0 and m.at == two
+comeBack(gone)
+doAssert m.at == two and m.spaces[one].today.mapIt(it.url) == had
+
 # ---- a page that never was one is not among the closed ----
 let e = m.addTab("https://empty.test/", "", space = one)
 let was = m.archive.len
 closeRow(e, quiet = true, kept = false)
 doAssert m.archive.len == was and not m.has(e)
+
+# ---- a private space's favorite is kept no more than its tabs ----
+block:
+  newPrivate()
+  let at = m.at
+  let p = m.addTab("https://secret.test/", "S", space = at)
+  let t = m.addTab("https://secret.test/2", "S2", space = at)
+  m.move(p, scFavorites, at, 0)
+  doAssert privateRow(p) and privateRow(t) and not privateRow(fav)
+  doAssert "secret.test" notin m.toText
+  let n = m.favs.len
+  dropSpaceAt(at)
+  doAssert not m.has(p) and m.favs.len == n - 1 and m.has(fav) and "secret.test" notin m.toText
+  m.at = one
 
 # ---- full: the busy space's oldest goes ----
 m.archive.setLen(0)

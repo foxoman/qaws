@@ -136,7 +136,7 @@ proc rowTitle*(id: int): string =
 
 proc privateRow*(id: int): bool =
   let w = m.find(id)
-  w.i >= 0 and w.section != scFavorites and m.spaces[w.space].private
+  w.i >= 0 and (if w.section == scFavorites: m.favs[w.i].ofPrivate else: m.spaces[w.space].private)
 
 proc spaceOf(id: int): int =
   let w = m.find(id)
@@ -465,9 +465,11 @@ proc comeBack*(id: int) =
   if n > 0: show(n)
 
 proc comeBack*(ids: seq[int]) =
-  ## ... and several, in the places they had; the tab on the screen stays there.
-  let was = activeId()
+  ## ... and several, in the places they had; the space and the tab on the screen stay there.
+  let (was, space) = (activeId(), m.cur.id)
   for k in countdown(ids.high, 0): discard m.restoreRow(ids[k])
+  for i in 0 ..< m.spaces.len:
+    if m.spaces[i].id == space: m.at = i
   if was > 0 and m.has(was): show(was)
   elif activeId() > 0: show(activeId())
   changed()

@@ -9,6 +9,7 @@ A SIDEBAR IN ORDER
 
 SPACES
 • Home, Work, Travel: each with its name, its color and its icon, or a photo of yours
+• Each space keeps to itself: its own history, open pages, closed pages and reading list
 • A space can have sign-ins of its own: two accounts of one site, one in each
 • A private space keeps nothing, and opens with your finger if you like
 • Rules send links from other apps to the space they belong in

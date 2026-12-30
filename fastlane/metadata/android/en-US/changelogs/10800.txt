@@ -1,0 +1,4 @@
+• Each space keeps to itself: its own history, open pages, closed pages and reading list. The Library shows this space, or all of them
+• What you had before the update is given to the space it was most likely opened in
+• Undo brings back the very tab you closed, whatever was closed after it
+• Buttons, names and notes that ran off a phone's screen are whole

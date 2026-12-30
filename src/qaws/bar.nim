@@ -246,13 +246,13 @@ proc gather(q: string) =
       let f = fits(sq, x.title)
       if f > 0: found.add Found(kind: fkNote, title: (if x.title.len > 0: x.title else: tr("Note")), id: i, score: f * 4)
     var k = 0
-    for i, a in m.archive:
+    for a in m.archive:
       if k >= 40: break
       if not inSpace(a.space) or a.row.url in had: continue
       let f = fits(sq, a.row.label)
       if f > 0:
         inc k
-        found.add Found(kind: fkArchive, title: a.row.label, detail: shown(a.row.url), icon: a.row.icon, id: i, score: f * 2.4)
+        found.add Found(kind: fkArchive, title: a.row.label, detail: shown(a.row.url), icon: a.row.icon, id: a.row.id, score: f * 2.4)
     if hintsFor == words:
       for i, h in hints:
         if h.toLowerAscii != words.toLowerAscii: found.add Found(kind: fkHint, title: h, score: 13.0 - float(i) * 0.8)
@@ -318,7 +318,11 @@ proc take(f: Found; behind: bool) =
       if l != nil and l.started and not l.asleep: go(a, u)
       changed()
     else: newTab(u, front = not behind)
-  dirtyPicks = max(1, ui.now)
+  # (in a private space nothing is learnt of what is typed)
+  proc learn(what: string) =
+    if m.cur.private: return
+    picks.learn(q, what)
+    dirtyPicks = max(1, ui.now)
   siteNow = Site2()
   case f.kind
   of fkSite:
@@ -333,25 +337,25 @@ proc take(f: Found; behind: bool) =
     putClipboardText(f.detail)
     tell2(tr("Copied") & "  " & f.detail)
   of fkFar:
-    picks.learn(q, f.detail)
+    learn(f.detail)
     to(f.detail)
   of fkGo:
-    if f.icon.len > 0: picks.learn(q, f.detail)
+    if f.icon.len > 0: learn(f.detail)
     to(f.detail)
   of fkSearch: to(if prefs.ownSearch.len > 0 and f.id == prefs.engine: go(q, prefs.engine, prefs.ownSearch) else: searchUrl(Engines[f.id], f.title))
   of fkHint: to(searchUrl(Engines[prefs.engine], f.title))
   of fkTab, fkFav, fkPinned:
-    picks.learn(q, rowUrl(f.id))
+    learn(rowUrl(f.id))
     show(f.id)
   of fkHistory:
-    picks.learn(q, f.detail)
+    learn(f.detail)
     to(f.detail)
-  of fkArchive: show(m.restore(f.id))
+  of fkArchive: comeBack(f.id)
   of fkAction:
-    picks.learn(q, "act:" & f.title)
+    learn("act:" & f.title)
     act(Acts[f.id].kind)
   of fkSetting:
-    picks.learn(q, "set:" & f.title)
+    learn("set:" & f.title)
     openSetting(f.id)
   of fkSpace: goSpace(f.id)
   of fkNote: startNote(f.id)
@@ -421,7 +425,11 @@ proc drawBar*() =
   if siteNow.url.len > 0: drawSite(homeOf(siteNow), "", rect(icoR.x, fy + (fh - dp(20)) div 2, dp(20), dp(20)))
   elif n > 0 and found[pick].kind in {fkGo, fkHistory, fkTab, fkPinned, fkFav, fkArchive, fkFar} and typed and found[pick].icon notin MakeSigns:
     let f = found[pick]
-    drawSite(if f.kind in {fkGo, fkHistory}: f.detail else: rowUrl(f.id), f.icon, rect(icoR.x, fy + (fh - dp(20)) div 2, dp(20), dp(20)))
+    let its = case f.kind
+              of fkGo, fkHistory, fkFar: f.detail
+              of fkArchive: "https://" & f.detail
+              else: rowUrl(f.id)
+    drawSite(its, (if f.kind == fkFar: "" else: f.icon), rect(icoR.x, fy + (fh - dp(20)) div 2, dp(20), dp(20)))
   else: icon(if barFor > 0: "globe" else: "search", icoR.x + dp(10), fy + fh div 2, dp(20), pal.soft)
   # (the site searched, before the words; the one what is typed begins, after them: a press or Tab goes in)
   let small0 = style(bold = true, size = 0.9)

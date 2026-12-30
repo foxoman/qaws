@@ -52,6 +52,8 @@ Everything Qaws can do is also a command in the bar: type *qr*, *dark*, *pdf*, *
 - Favorites as tiles, pinned tabs in folders, today's tabs under a line. Drag to order them.
 - Today's tabs move to the archive after 12 hours, or when you choose.
 - A space for home, work or travel, each with its color and its icon, or a photo of yours.
+- Each space keeps to itself: its own history, open pages, closed pages and reading list. The Library shows this space,
+  or all of them at a press.
 - A space can have its own sign-ins: two accounts of one site, one in each. A private space keeps nothing.
 - The tabs you used last, with their pictures. Choose several to move, share or close together. Undo.
 - Links from other apps open in a quick window, or in the space you choose for that site.

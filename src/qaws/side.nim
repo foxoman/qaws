@@ -459,7 +459,7 @@ proc addressPill(r: Rect) =
     if bad: icon("lock-open", mir(rect(r.x + dp(10), r.y, dp(16), r.h), r).x + dp(8), r.y + r.h div 2, dp(15), badColor())
     let h0 = placeOf(u)
     let words = if u.startsWith("moz-extension:"): tr("Add-on") elif h0.len > 0: h0 else: u
-    say(r.x + dp(12) + ix, midY(r), words, pal.ink, w = room - ix)
+    say(r.x + dp(12) + ix, midY(r), endOf(words, room - ix, TextStyle()), pal.ink, w = room - ix)
   else:
     icon("search", mir(rect(r.x + dp(11), r.y, dp(16), r.h), r).x + dp(8), r.y + r.h div 2, dp(16), pal.soft)
     room -= dp(24)

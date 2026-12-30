@@ -121,7 +121,7 @@ proc pageBar(r: Rect; id: int; single: bool; focused = true) =
   if h.down or (h.hover and canHover()): roundRect(pr, dpf(10), withAlpha(ink, if h.down: 34 else: 18))
   if bad: icon("lock-open", pr.x + dp(18), pr.y + pr.h div 2, dp(15), ink)
   let st = style(bold = focused and not single)
-  say(pr.x + dp(if bad: 34 else: 12), midY(pr, st), words, (if focused: ink else: withAlpha(ink, 130)), st, w = pr.w - dp(if bad: 42 else: 24), align = 1)
+  say(pr.x + dp(if bad: 34 else: 12), midY(pr, st), endOf(words, pr.w - dp(if bad: 42 else: 24), st), (if focused: ink else: withAlpha(ink, 130)), st, w = pr.w - dp(if bad: 42 else: 24), align = 1)
   if focused and not single: roundRect(rect(pr.x + dp(12), r.y + r.h - dp(4), pr.w - dp(24), dp(3)), dpf(1.5), pal.accent)
   if h.clicked:
     if activeId() != id: show(id)

@@ -92,12 +92,16 @@ proc pill(r: Rect) =
       let whole = tr("Search or enter an address")
       say(r.x + dx + dp(38), midY(r, st), (if textWidth(whole, st) > r.w - dp(46): tr("Search") else: whole), pal.soft, st, w = r.w - dp(46))
     else:
-      let s = hostWords(id0)
       let l0 = live(id0)
       let bad = l0 != nil and l0.security in {seOpen, seBroken} and rowUrl(id0).startsWith("http")
-      let room = r.w - 2 * (b + dp(4)) - (if bad: dp(20) else: 0)
+      # (in the middle; a long one from the bar's start, and one longer still without its beginning: whose site it
+      # is stands at its end)
+      let mark = if bad: dp(20) else: 0
+      let room = r.w - b - dp(18) - mark
+      let st = if textWidth(hostWords(id0), st) > room: style(size = 0.86) else: st
+      let s = endOf(hostWords(id0), room, st)
       let w = min(room, textWidth(s, st))
-      let x = r.x + dx + (r.w - w) div 2 + (if bad: dp(10) else: 0)
+      let x = r.x + dx + min((r.w - w + mark) div 2, r.w - b - dp(4) - w)
       if bad: icon("lock-open", x - dp(12), r.y + r.h div 2, dp(14), badColor())
       say(x, midY(r, st), s, pal.ink, st, w = room)
   words(a, pillBy)
