@@ -2,3 +2,4 @@
 • What you had before the update is given to the space it was most likely opened in
 • Undo brings back the very tab you closed, whatever was closed after it
 • Buttons, names and notes that ran off a phone's screen are whole
+• Leaving with Back and opening Qaws again at once no longer makes it start over

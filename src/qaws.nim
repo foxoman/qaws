@@ -257,7 +257,11 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
         break
   if backPressed():
     if goBack(): cancelClose()
-    elif serving.len > 0 or playing() != 0: cancelClose()
+    elif serving.len > 0 or playing() != 0 or defined(android):
+      # (nowhere left to go: away, as the Home button puts it, and back at once as it was. Ended, and opened again
+      # before Android had put its window away, it began a second time in the same memory, and fell)
+      cancelClose()
+      when defined(android): minimizeApp()
 
   if full: fill(whole, color(0, 0, 0)) else: drawGround(whole)
 

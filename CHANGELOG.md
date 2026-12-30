@@ -31,6 +31,8 @@ Whose site it is
 
 Steadier
 
+- Back with nowhere left to go puts Qaws away as the Home button does, and it is back at once with every page as it was.
+  It had ended itself: opened again a moment later, it began a second time in the same memory and fell.
 - Undo after closing a tab, clearing today's tabs or tidying brings back those very tabs, in their space. It took whatever
   stood first in the archive by then.
 - A closed tab chosen in the command bar is the one that comes back, also when others were put away meanwhile.
