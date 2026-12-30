@@ -127,6 +127,7 @@ type
     serve*: bool = false          ## the `qaws` command answers on this device
     serveKey*: string
     scripts*: seq[string]         ## the person's own scripts: "on\tname\tsites\tcode" (`toScript`)
+    ownPast*: bool = true         ## each space shows only what was opened, kept and closed in it; off: every space shows all
 
   Panel* = enum
     pnNone, pnLibrary, pnSettings, pnAddons, pnReader, pnNote, pnWelcome, pnEasel, pnSpaces, pnSpeed, pnTips,
@@ -168,6 +169,7 @@ var
   history*: seq[Visit]
   onTop*: Panel                          ## what lies over the page area
   libTab*: LibTab
+  libAll*: bool                          ## ... with every space's, not this one's alone
   downs*: seq[Down]                      ## the last first
   downsNew*: bool                        ## one came that was not looked at yet
   addons*: seq[Addon]
@@ -211,6 +213,39 @@ proc loadPrefs*() =
   prefs.textSize = clamp(prefs.textSize, 50, 200)
   prefs.draw = clamp(prefs.draw, 0, 1)
 
+proc inSpace*(space: RowId): bool = not prefs.ownPast or space == m.cur.id
+  ## Whether what belongs to that space is shown in the one that is on the screen.
+
+proc hiddenHere*(i: int): bool = i != m.at and (prefs.ownPast or m.spaces[i].private)
+  ## Whether the tabs of space `i` are not told of in the one on the screen.
+
+proc house*(m: var Model; h: var seq[Visit]; first: int): bool =
+  ## What was kept before each space had a past of its own given to the space it most likely is of.
+  var some = false
+  for v in h:
+    if v.space == 0: (some = true; break)
+  for x in m.later:
+    if x.space == 0: (some = true; break)
+  if not some: return
+  var clues: seq[Clue]
+  for s in m.spaces:
+    if s.private: continue
+    for r in s.pinned & s.today:
+      if not r.folder: clues.add (r.url, s.id, r.used)
+  for a in m.archive: clues.add (a.row.url, a.space, max(a.row.used, 0))
+  let home = homeOf(clues, first)
+  for v in h.mitems:
+    if v.space == 0: v.space = home(v.url, v.at)
+  for x in m.later.mitems:
+    if x.space == 0: x.space = home(x.url, x.at)
+  true
+
+proc firstOpen*(m: Model): RowId =
+  ## The first space that is not a private one.
+  for s in m.spaces:
+    if not s.private: return s.id
+  m.spaces[0].id
+
 proc loadAll*() =
   createDir(dataDir())
   createDir(dataDir() / "state")
@@ -223,6 +258,7 @@ proc loadAll*() =
   try: seenKept = int(getFileSize(late))
   except CatchableError: seenKept = 0
   if seenKept > 60_000: dirtyHistory = 1
+  if m.house(history, m.firstOpen): (dirtyHistory = 1; dirtyModel = 1)
   try: picks = picksOf(readFile(dataDir() / "picks.json"))
   except CatchableError: picks = Picks()
   # (the downloads of before: their numbers under 0, the engine's begin at 1 each time)
@@ -755,9 +791,9 @@ proc sendHosts*() =
         if fileExists(f): (prefs.listSites = listCount; prefsChanged())
       j = nil)
 
-proc visited*(url, title: string) =
+proc visited*(url, title: string; space: RowId) =
   let was = history.len
-  history.visit(url, title, getTime().toUnix)
-  if history.len == 0 or (history.len == was and history[0].url != url): return
+  history.visit(url, title, getTime().toUnix, space = space)
+  if history.len == 0 or (history.len == was and (history[0].url != url or history[0].space != space)): return
   history[0].line(seenLines)
   dirtySeen = max(1, ui.now)

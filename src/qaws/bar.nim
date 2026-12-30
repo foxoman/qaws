@@ -42,8 +42,11 @@ proc metSites*(): seq[Site2] =
 
 proc often(host: string): int =
   ## How often a site was gone to, of the pages seen last.
-  for i, v in history:
+  var i = 0
+  for v in history:
+    if not inSpace(v.space): continue
     if i > 400: break
+    inc i
     if hostOf(v.url) == host: result += v.count
 
 proc nearSite(q: string): Site2 = siteFor(q, ownSites(), metSites(), often)
@@ -158,7 +161,7 @@ proc gather(q: string) =
     var n = 0
     for v in history:
       if n > 40: break
-      if hostOf(v.url) != h: continue
+      if not inSpace(v.space) or hostOf(v.url) != h: continue
       let f = if empty: 0.5 else: max(fits(sq, v.title), fitsUrl(sq, v.url))
       if f > 0:
         inc n
@@ -210,7 +213,7 @@ proc gather(q: string) =
         had.incl u
   for f in m.favs: tab(f.row, -1, fkFav, 3.0)
   for s in 0 ..< m.spaces.len:
-    if m.spaces[s].private and s != m.at: continue
+    if hiddenHere(s): continue
     for r in m.spaces[s].today: tab(r, s, fkTab, 3.2)
     for r in m.spaces[s].pinned: tab(r, s, fkPinned, 2.4)
   if not empty:
@@ -218,7 +221,7 @@ proc gather(q: string) =
     var n = 0
     for v in history:
       if n > 240: break
-      if (sq.marks and not v.marks) != 0 or v.url in had: continue
+      if (sq.marks and not v.marks) != 0 or not inSpace(v.space) or v.url in had: continue
       let f = max(fits(sq, v.title), fitsUrl(sq, v.url))
       if f > 0:
         inc n
@@ -245,7 +248,7 @@ proc gather(q: string) =
     var k = 0
     for i, a in m.archive:
       if k >= 40: break
-      if a.row.url in had: continue
+      if not inSpace(a.space) or a.row.url in had: continue
       let f = fits(sq, a.row.label)
       if f > 0:
         inc k
@@ -289,7 +292,7 @@ proc sure(q: string): string =
     if w in low: return
   var n = 0
   for v in history:
-    if v.url == u or v.url == u & "/": n += v.count
+    if inSpace(v.space) and (v.url == u or v.url == u & "/"): n += v.count
   let host = hostOf(u).replace("www.", "")
   if (f.kind == fkGo and n >= 1) or (n >= 3 and (host.startsWith(q.toLowerAscii) or picks.known(q, u) > 0)): result = u
 
@@ -461,6 +464,7 @@ proc drawBar*() =
     var did = false
     # (an address's keyboard, as other browsers ask for: none that puts a space after a dot, or a word right)
     textKeyboard((if siteNow.url.len > 0: kbText else: kbUrl), (if siteNow.url.len > 0: keSearch else: keGo), kcNone)
+    accessName(tr("Search or enter an address"))
     aboveKeys: did = edit(barText, w = fieldW, h = fh - dp(16), hint = (if q.len > 0: "" elif hearing: tr("Listening...") elif siteNow.url.len > 0: tr("What to look for") else: tr("Search, or enter an address")), style = style(size = if low: 1.08 else: 1.2))
     if did:
       typed = true

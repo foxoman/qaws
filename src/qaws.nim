@@ -331,6 +331,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
   let fh = footH()
   let footAt = safe.y + safe.h - fh + int(float(fh) * hidT)
   pageFoot = if floats0: safe.y + safe.h - footAt else: 0
+  footNow = if footed: safe.y + safe.h - footAt else: 0
   let area = if phone and not desk: rect(safe.x, safe.y, safe.w, (if footed and not floats0: safe.y + safe.h - fh else: low) - safe.y)
              elif desk: rect(safe.x + gap, safe.y + gap, safe.w - 2 * gap, low - safe.y - 2 * gap)
              elif book and noted: sided(rect(span + hinge.w + (if hinge.w == 0: gap else: 0), safe.y + gap, safe.x + safe.w - span - hinge.w - gap - (if hinge.w == 0: gap else: 0), low - safe.y - 2 * gap))

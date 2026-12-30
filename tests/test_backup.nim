@@ -49,7 +49,7 @@ removeDir(home / "easels")
 doAssert replaceWith(file)
 doAssert m.toText == whole
 doAssert prefs.noteW == 377 and prefs.met
-doAssert history.len == 1 and history[0].count == 3
+doAssert history.len == 1 and history[0].count == 3 and history[0].space == m.spaces[0].id
 doAssert readFile(home / "spaces" / photo) == "a photo"
 doAssert readFile(home / "easels" / $e & ".json") == "{\"of\":1}"
 
@@ -66,7 +66,9 @@ for s in m.spaces:
   for r in s.pinned & s.today: doAssert not seen.containsOrIncl(r.id), "a number twice"
 for x in m.easels: doAssert not seen.containsOrIncl(x.id)
 doAssert m.notes.len == 1 and m.notes[0].text == "Dates, coffee"
-doAssert history.len == 2 and history[0].count == 3
+# (what was seen in its spaces is of those, under their new numbers, and what was here stays as it was)
+doAssert history.len == 3 and history[0].url == "https://a.example/" and history[0].count == 1
+doAssert history[2].count == 3 and history[2].space == m.spaces[1].id
 let icon = m.spaces[2].icon
 doAssert isPhoto(icon) and readFile(photoDir() / icon[PhotoMark.len .. ^1]) == "a photo", icon
 doAssert readFile(home / "easels" / $m.easels[0].id & ".json") == "{\"of\":1}"

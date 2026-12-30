@@ -64,9 +64,9 @@ block sweeping:
   let c = m.addTab("https://new.test/")
   withRow(m, a, r): r.used = nowSec() - 90_000
   withRow(m, b, r): r.used = nowSec() - 90_000
-  doAssert m.sweep(12 * 3600, [b].toHashSet) == 1
+  doAssert m.sweep(12 * 3600, [b].toHashSet) == @[a]
   doAssert not m.has(a) and m.has(b) and m.has(c) and m.archive[0].auto
-  doAssert m.sweep(0, initHashSet[RowId]()) == 0
+  doAssert m.sweep(0, initHashSet[RowId]()).len == 0
 
 block spaces:
   var m = start()
@@ -201,7 +201,7 @@ block:
   for id in [x, y, z]: withRow(m, id, r): r.used = 1
   withRow(m, z, r): r.awake = true
   m.spaces[0].active = 0; m.spaces[a].active = 0
-  doAssert m.sweep(3600, initHashSet[RowId]()) == 1 and not m.has(x) and m.has(y) and m.has(z)
+  doAssert m.sweep(3600, initHashSet[RowId]()) == @[x] and not m.has(x) and m.has(y) and m.has(z)
   doAssert fromText(m.toText).spaces[0].today[0].awake
 
 # ---- projects at GitHub and GitLab; unread counts ----

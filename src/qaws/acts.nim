@@ -96,6 +96,7 @@ var
   railNow*: bool                   ## the sidebar's icons stand beside the page
   sheetAt*: Rect                   ## where the sidebar lies over the page now
   pageFoot*: int                   ## how much of the page's foot the phone's bar covers now
+  footNow*: int                    ## how high the phone's bar stands in the window now, over a page or under one
   onShape*: proc () {.nimcall.}   ## the screen is another one, or set larger or smaller
   charge: Battery                  ## (the battery, as last told; `chargeCame`: it is to be looked at)
   chargeCame: bool
@@ -221,9 +222,9 @@ proc noteShown(id: int) =
 proc recentNow*(most: int): seq[int] =
   ## The tabs last used, the one on the screen first; after a start, by when they were last looked at.
   proc hidden(id: int): bool =
-    # (a private space's are its own affair: not told of in another)
+    # (another space's are its own affair)
     let w = m.find(id)
-    w.i < 0 or (w.section != scFavorites and w.space != m.at and m.spaces[w.space].private)
+    w.i < 0 or (w.section != scFavorites and hiddenHere(w.space))
   if activeId() > 0: result.add activeId()
   for id in recentTabs:
     if id notin result and result.len < most and not hidden(id): result.add id
@@ -231,8 +232,8 @@ proc recentNow*(most: int): seq[int] =
   var l: seq[(int64, int)]
   template more(r: Row) =
     if not r.folder and r.used > 0 and r.id notin result: l.add (-r.used, r.id)
-  for s in m.spaces:
-    if s.private and s.id != m.cur.id: continue
+  for k, s in m.spaces:
+    if hiddenHere(k): continue
     for r in s.today: more(r)
     for r in s.pinned: more(r)
   for f in m.favs: more(f.row)
@@ -325,15 +326,18 @@ proc ownAhead(id: int; url: string; s: Space): bool =
     if x.url.startsWith("http"): r.url = x.url
     if x.title.len > 0: r.title = x.title
     if x.icon.len > 0: r.icon = x.icon
-    if x.url.startsWith("http"): visited(r.url, r.title)
+    if x.url.startsWith("http"): visited(r.url, r.title, s.id)
   tell(id, "picture", pictureFor(id, false))
   tell(id, "tell", """{"t":"look"}""")
   true
 
 proc throughTabs*(d: int) =
   ## The tab one was in before this one (-1), or after it (1): as Back and Forward, but through the tabs.
+  proc passed(id: int): bool =
+    let w = m.find(id)
+    w.i < 0 or id == activeId() or (w.section != scFavorites and hiddenHere(w.space))
   var i = trailAt + d
-  while i in 0 .. trail.high and (not m.has(trail[i]) or trail[i] == activeId()): i += d
+  while i in 0 .. trail.high and passed(trail[i]): i += d
   if i notin 0 .. trail.high:
     tell2(if d < 0: "This is the first tab you were in" else: "This is the last tab you were in")
     return
@@ -447,8 +451,21 @@ proc openHere*(url: string) =
     changed()
   else: newTab(url)
 
-proc closeRow*(id: int; quiet = false) =
-  ## Tab `id` closed (a pinned one let go of, its row kept).
+proc comeBack*(id: int) =
+  ## Tab `id`, closed a moment ago, opened again in its space.
+  let n = m.restoreRow(id)
+  if n > 0: show(n)
+
+proc comeBack*(ids: seq[int]) =
+  ## ... and several, in the places they had; the tab on the screen stays there.
+  let was = activeId()
+  for k in countdown(ids.high, 0): discard m.restoreRow(ids[k])
+  if was > 0 and m.has(was): show(was)
+  elif activeId() > 0: show(activeId())
+  changed()
+
+proc closeRow*(id: int; quiet = false; kept = true) =
+  ## Tab `id` closed (a pinned one let go of, its row kept). `kept` off: it was never a page, and is not in the archive.
   let w = m.find(id)
   if w.i < 0: return
   let today = w.section == scToday
@@ -459,21 +476,21 @@ proc closeRow*(id: int; quiet = false) =
   closeTab(id)
   forgetState(id)
   m.close(id)
+  if not kept and m.archive.len > 0 and m.archive[0].row.id == id: m.archive.delete(0)
   # (a tab a link or a page opened: back to where it came from)
   if back > 0 and m.find(back).i >= 0 and (m.find(back).section == scFavorites or m.find(back).space == m.at): show(back)
   elif activeId() > 0: wake(activeId())
-  if today and not quiet and not m.spaces[w.space].private and m.archive.len > 0:
-    tell2("Tab closed", proc () =
-      if m.archive.len > 0: show(m.restore(0)))
+  if today and not quiet and m.archive.len > 0 and m.archive[0].row.id == id:
+    tell2("Tab closed", proc () = comeBack(id))
   changed()
 
 proc reopen*() =
-  ## The tab closed last, back.
+  ## The tab closed last in this space, back.
   for i in 0 ..< m.archive.len:
-    if not m.archive[i].auto:
+    if not m.archive[i].auto and inSpace(m.archive[i].space):
       show(m.restore(i))
       return
-  tell2("Nothing was closed")
+  tell2(if prefs.ownPast and m.spaces.len > 1: "Nothing was closed in this space" else: "Nothing was closed")
 
 proc dropRow*(id: int) =
   undoPoint("Delete")
@@ -886,7 +903,7 @@ proc readLater*() =
   let a = activeId()
   if a == 0 or not rowUrl(a).startsWith("http"): return
   for x in m.later:
-    if x.url == rowUrl(a):
+    if x.url == rowUrl(a) and inSpace(x.space):
       tell2("It is in your reading list already")
       return
   laterFor = a
@@ -894,8 +911,10 @@ proc readLater*() =
 
 proc keepLater(id: int; j: JsonNode) =
   let html = j{"html"}.getStr
+  # (of a private space nothing is kept but what one asks for: that goes to the space one was in before it)
+  let private = privateRow(id)
   let e = Later(id: m.newId, url: rowUrl(id), title: j{"title"}.getStr, site: j{"site"}.getStr, words: (if html.len < 200: 0 else: j{"words"}.getInt),
-                at: nowSec(), rtl: j{"rtl"}.getBool)
+                at: nowSec(), space: m.spaces[if private: spaceUsedLast() else: spaceOf(id)].id, rtl: j{"rtl"}.getBool)
   if html.len >= 200:
     let f = laterFile(e.id)
     discard job(proc (): bool {.gcsafe.} =
@@ -904,7 +923,7 @@ proc keepLater(id: int; j: JsonNode) =
       true)
   m.later.insert(e, 0)
   changed()
-  tell2("Kept to read later", proc () = (onTop = pnLibrary; libTab = ltLater), "Show")
+  tell2("Kept to read later", proc () = (onTop = pnLibrary; libTab = ltLater; libAll = private), "Show")
 
 proc openLater*(i: int) =
   if i notin 0 .. m.later.high: return
@@ -1030,8 +1049,7 @@ proc tidyTabs*() =
   tell2(if same.len > 0: trn(same.len, "Tidy. {n} tab open twice closed", "Tidy. {n} tabs open twice closed") else: tr("Tidy: each site's tabs together"), proc () =
     for i in 0 ..< m.spaces.len:
       if m.spaces[i].id == sp and same.len == 0: m.spaces[i].today = was
-    for k in 0 ..< same.len:
-      if m.archive.len > 0: discard m.restore(0)
+    if same.len > 0: comeBack(same)
     changed())
 
 proc noteOf*(id: int): int =
@@ -1126,10 +1144,7 @@ proc clearTabs*() =
     forgetState(id)
   let n = ids.len
   tell2(trn(n, "{n} tab archived", "{n} tabs archived"), proc () =
-    let shown = activeId()
-    for k in 0 ..< n:
-      if m.archive.len > 0: discard m.restore(0)
-    if shown > 0: m.cur.active = shown)
+    comeBack(ids))
   changed()
 
 proc freeMemory*(but: HashSet[int]): int {.discardable.} =
@@ -1245,6 +1260,7 @@ proc openLib*(t: LibTab) =
     onTop = pnNote
     return
   libTab = t
+  libAll = false
   onTop = pnLibrary
   sideFloat = false
 
@@ -1683,9 +1699,7 @@ proc said(event: string; j: JsonNode) =
       emptied.del id
       let o = live(e)
       if o != nil and o.url in ["", "about:blank"] and not o.canBack:
-        let was = m.archive.len
-        closeRow(e, quiet = true)
-        if m.archive.len > was: m.archive.delete(0)
+        closeRow(e, quiet = true, kept = false)
   of "title":
     let t = j{"title"}.getStr
     if id == peeked.id and peeked.open: peeked.title = t
@@ -1693,11 +1707,11 @@ proc said(event: string; j: JsonNode) =
       if t.len > 0 and r.title != t and not ours(r.url):
         r.title = t
         changed()
-      if t.len > 0 and not privateRow(id): visited(r.url, t)
+      if t.len > 0 and not privateRow(id): visited(r.url, t, m.spaces[spaceOf(id)].id)
   of "stop":
     withRow(m, id, r):
       if not privateRow(id):
-        if not ours(r.url): visited(r.url, r.title)
+        if not ours(r.url): visited(r.url, r.title, m.spaces[spaceOf(id)].id)
         keepState(id)
       let w = m.find(id)
       tell(id, "holdout", if w.section != scToday and prefs.peek: siteOf(hostOf(r.url)) else: "")
@@ -1895,9 +1909,7 @@ proc said(event: string; j: JsonNode) =
   of "toobig":
     # (a large picture: its own app shows it better than a tab)
     if id > 0:
-      let was = m.archive.len
-      closeRow(id, quiet = true)
-      if m.archive.len > was: m.archive.delete(0)
+      closeRow(id, quiet = true, kept = false)
     ask("dl.open", j{"url"}.getStr, "", "")
   of "menu":
     pageMenu = MenuOn(id: id, x: j{"x"}.getInt, y: j{"y"}.getInt, kind: j{"type"}.getInt, link: j{"link"}.getStr,
@@ -1975,9 +1987,7 @@ proc said(event: string; j: JsonNode) =
     # (a tab opened for what turned out to be a file: there is no page in it, and it goes)
     let l = live(id)
     if l != nil and l.url in ["", "about:blank"] and m.find(id).section == scToday and not l.canBack:
-      let was = m.archive.len
-      closeRow(id, quiet = true)
-      if m.archive.len > was: m.archive.delete(0)
+      closeRow(id, quiet = true, kept = false)
   of "download":
     let n = j{"id"}.getInt
     var at = -1
@@ -2295,9 +2305,8 @@ proc tend*() =
     var busy: HashSet[int]
     for id, l in lives:
       if l.media.playing: busy.incl id
-    let before = m.archive.len
-    if m.sweep(int64(prefs.archive) * 3600, busy) > 0:
-      for i in 0 ..< min(m.archive.len, max(0, m.archive.len - before)):
-        closeTab(m.archive[i].row.id)
-        forgetState(m.archive[i].row.id)
-      changed()
+    let gone = m.sweep(int64(prefs.archive) * 3600, busy)
+    for id in gone:
+      closeTab(id)
+      forgetState(id)
+    if gone.len > 0: changed()

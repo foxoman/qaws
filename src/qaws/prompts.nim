@@ -81,18 +81,32 @@ proc mayWords(what: string): (string, string, string) =
   of "network": ("globe", "reach devices on this network", "")
   else: ("settings", "use this device's hardware", "")
 
+proc twoLines*(s: string; w: int; st: TextStyle): (string, string) =
+  ## `s` on one line, or broken between two of its words where that is too narrow.
+  if textWidth(s, st) <= w: return (s, "")
+  var at = -1
+  for i, c in s:
+    if c == ' ':
+      if at >= 0 and textWidth(s[0 ..< i], st) > w: break
+      at = i
+  if at <= 0: (s, "") else: (s[0 ..< at], s[at + 1 .. ^1])
+
 proc head(glyph, title: string; site = "") =
-  let r = place(0, dp(46), fill = true)
+  let st = style(bold = true, size = 1.1)
+  let (title, more) = twoLines(title, cellRoom() - dp(52), st)
+  let r = place(0, dp(46) + (if more.len > 0: lineHeight(st) - (if site.len > 0: 0 else: dp(12)) else: 0), fill = true)
   let ir = rtl(rect(r.x, r.y, dp(40), dp(40)), r)
   roundRect(ir, dpf(12), withAlpha(pal.accent, if pal.dark: 60 else: 34))
   icon(glyph, ir.x + dp(20), ir.y + dp(20), dp(20), pal.accent)
   let room = r.w - dp(52)
   let x = r.x + dp(52)
-  let st = style(bold = true, size = 1.1)
-  if site.len > 0:
-    say(x, r.y, title, pal.ink, st, w = room)
-    say(x, r.y + lineHeight(st), site, pal.soft, style(size = 0.9), w = room)
-  else: say(x, r.y + (dp(40) - lineHeight(st)) div 2, title, pal.ink, st, w = room)
+  var y = if site.len > 0 or more.len > 0: r.y else: r.y + (dp(40) - lineHeight(st)) div 2
+  say(x, y, title, pal.ink, st, w = room)
+  y += lineHeight(st)
+  if more.len > 0:
+    say(x, y, more, pal.ink, st, w = room)
+    y += lineHeight(st)
+  if site.len > 0: say(x, y, site, pal.soft, style(size = 0.9), w = room)
 
 # ---- an address -------------------------------------------------------------------------------------------
 

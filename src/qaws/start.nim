@@ -16,7 +16,7 @@ type
 
 var
   sites: seq[Site]
-  sitesOf = (-1, "", 0'i64)         # (what they were worked out from: the visits, the first one, the hour)
+  sitesOf = (0, -1, "", 0'i64)      # (what they were worked out from: the space, the visits, the first one, the hour)
   goOn: seq[int]                    # (the tabs to carry on with)
   shots: Table[int, Shot]
   siteMenu = ""                     # (the site whose menu is open)
@@ -40,17 +40,21 @@ proc shotOf*(id: int): Bitmap =
         ui.redraw = true
       j = nil)
 
+proc offHere(host: string): string = host & " " & $m.cur.id
+  ## A site taken off this space's start page, as `prefs.startOff` has it (a site alone: off every one).
+
 proc oftenAt() =
   ## The sites one is most at: how often, and how lately.
   let now = nowSec()
-  let key = (history.len, (if history.len > 0: history[0].url else: ""), now div 3600)
+  let key = ((if prefs.ownPast: m.cur.id else: -1), history.len, (if history.len > 0: history[0].url else: ""), now div 3600)
   if key == sitesOf: return
   sitesOf = key
   var by: OrderedTable[string, Site]
   var most: Table[string, int]
   for v in history:
+    if not inSpace(v.space): continue
     let h = hostOf(v.url)
-    if h.len < 3 or not v.url.startsWith("http") or h in prefs.startOff: continue
+    if h.len < 3 or not v.url.startsWith("http") or h in prefs.startOff or offHere(h) in prefs.startOff: continue
     let days = float(now - v.at) / 86400
     let s = float(min(v.count, 40)) / (1 + days / 6)
     if not by.hasKey(h): by[h] = (h, "https://" & h & "/", h, "", 0.0)
@@ -77,10 +81,10 @@ proc oftenAt() =
   for a in m.archive: look0(a.row)
 
 proc carryOn(most: int) =
-  ## The tabs looked at last: this space's, and where it has none, every space's.
+  ## The tabs looked at last: this space's (and where it has none and the spaces share their past, every space's).
   goOn.setLen(0)
   var l: seq[(int64, int)]
-  for pass in 0 .. 1:
+  for pass in 0 .. (if prefs.ownPast: 0 else: 1):
     for k, s in m.spaces:
       if s.private or (pass == 0) != (k == m.at): continue
       for r in s.pinned & s.today:
@@ -88,6 +92,16 @@ proc carryOn(most: int) =
     if l.len > 0: break
   l.sort()
   for i in 0 ..< min(most, l.len): goOn.add l[i][1]
+
+proc siteName(host: string; w: int): (string, TextStyle) =
+  ## A site's name in its place: whole, else without its ending (docs.example), else in smaller letters.
+  var name = if host.startsWith("www."): host[4 .. ^1] else: host
+  let st = style(size = 0.76)
+  if textWidth(name, st) <= w: return (name, st)
+  let site = siteOf(name)
+  let dot = site.find('.')
+  if dot > 0 and not name.allCharsInSet({'0'..'9', '.', ':'}): name.setLen(name.len - site.len + dot)
+  if textWidth(name, st) <= w: (name, st) else: (name, style(size = 0.68))
 
 proc title1(x, y, w: int; s: string): int =
   ## A part's name; how high it is.
@@ -107,11 +121,11 @@ proc startPage*(r: Rect) =
   var reads: seq[int]
   if full:
     for i, x in m.later:
-      if not x.seen and reads.len < 3: reads.add i
+      if not x.seen and reads.len < 3 and inSpace(x.space): reads.add i
   var shut: seq[int]
   if full:
     for i, a in m.archive:
-      if shut.len < 3 and not a.auto and a.row.url.startsWith("http"): shut.add i
+      if shut.len < 3 and not a.auto and inSpace(a.space) and a.row.url.startsWith("http"): shut.add i
   # (what is open on the person's other devices: the last ones looked at there)
   var far: seq[(int, int)]
   if full and prefs.syncOn:
@@ -174,8 +188,8 @@ proc startPage*(r: Rect) =
         let br = rect(c.x + (c.w - b) div 2, c.y, b, b)
         roundRect(br, dpf(16), if pressSeen(hh): mixColor(pal.card, pal.ink, 0.12) elif hh.hover and canHover(): mixColor(pal.card, pal.ink, 0.05) else: pal.card)
         drawSite(s.url, s.icon, inset(br, dp(13)))
-        let name = if s.host.startsWith("www."): s.host[4 .. ^1] else: s.host
-        say(c.x + dp(2), c.y + b + dp(6), name, pal.soft, style(size = 0.76), w = c.w - dp(4), align = 1)
+        let (name, ns) = siteName(s.host, c.w - dp(2))
+        say(c.x + dp(1), c.y + b + dp(6), name, pal.soft, ns, w = c.w - dp(2), align = 1)
         if hh.held:
           haptic(hTap)
           siteMenu = s.host
@@ -260,8 +274,8 @@ proc startPage*(r: Rect) =
   popupMenu "qaws:startsite":
     if menuItem("Open in a New Tab"): newTab("https://" & siteMenu & "/", front = false)
     if menuItem("Remove From This Page"):
-      prefs.startOff.add siteMenu
-      sitesOf = (-1, "", 0'i64)
+      prefs.startOff.add(if prefs.ownPast: offHere(siteMenu) else: siteMenu)
+      sitesOf = (0, -1, "", 0'i64)
       prefsChanged()
   if goto0 > 0: show(goto0)
   elif farUrl.len > 0: openFar(farUrl, farAt)

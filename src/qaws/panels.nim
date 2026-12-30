@@ -50,9 +50,16 @@ proc title0*(r: Rect; s: string; glyph = ""): Rect =
 proc strip(names, glyphs: openArray[string]; at: var int; key: string): bool =
   ## A page's parts where there is no room for them side by side: an icon each, its name under it.
   let r = place(0, dp(58), fill = true)
-  let w = r.w div names.len
+  # (each as wide as its name, and a like share of what is left: a long one is not cut beside a short one)
+  let size = if names.len > 6: 0.64 else: 0.72
+  var left = r.w
+  for n in names: left -= textWidth(tr(n), style(bold = true, size = size)) + dp(2)
+  let share = left div names.len
+  var x = r.x
   for i, n in names:
-    let q = rtl(rect(r.x + i * w, r.y, w, r.h), r)
+    let w = if share >= 0: textWidth(tr(n), style(bold = true, size = size)) + dp(2) + share else: r.w div names.len
+    let q = rtl(rect(x, r.y, w, r.h), r)
+    x += w
     let h = control(idOfLabel(key, n), q, arTab, n, focusable = false, chosen = at == i)
     let on = at == i
     let c = if on: pal.accent else: pal.soft
@@ -60,7 +67,7 @@ proc strip(names, glyphs: openArray[string]; at: var int; key: string): bool =
     if on: roundRect(rect(q.x + (w - pw) div 2, q.y + dp(3), pw, dp(30)), dpf(15), withAlpha(pal.accent, if pal.dark: 60 else: 34))
     elif h.down: roundRect(rect(q.x + (w - pw) div 2, q.y + dp(3), pw, dp(30)), dpf(15), onGround(18))
     icon(glyphs[i], q.x + w div 2, q.y + dp(18), dp(19), c)
-    let st = style(bold = on, size = if names.len > 6: 0.64 else: 0.72)
+    let st = style(bold = on, size = size)
     let words = tr(n)
     let ww = min(textWidth(words, st), w - dp(2))
     say(q.x + (w - ww) div 2, q.y + dp(36), words, c, st, w = ww + dp(1))
@@ -88,6 +95,18 @@ proc loginsShown*(): bool =
   result = loginsOpen and onTop == pnLibrary and libTab == ltPasswords
   if loginsOpen and not result: lockLogins()
 
+proc manyPasts(): bool = prefs.ownPast and m.spaces.len > 1
+  ## Whether each space has a past of its own, and there is more than one.
+
+proc listed(space: RowId): bool = libAll or not manyPasts() or space == m.cur.id
+  ## Whether what is of that space is in the list on the screen.
+
+proc spaceWords(id: RowId): string =
+  ## Whose it is, under a line of every space's: first, for a long address is cut at its end.
+  if not libAll or not manyPasts(): return
+  for s in m.spaces:
+    if s.id == id: return s.name & " · "
+
 proc library*(r: Rect) =
   frame0(r)
   let area = title0(r, "Library")
@@ -105,15 +124,15 @@ proc library*(r: Rect) =
     discard searchBox(libFind, placeholder = tr("Search"))
     case libTab
     of ltArchive:
-      if button("Clear", enabled = m.archive.len > 0):
+      if button("Clear", enabled = m.archive.anyIt(listed(it.space))):
         let was = m.archive
-        m.archive.setLen(0)
+        m.archive.keepItIf(not listed(it.space))
         changed()
         tell2("Archive cleared", proc () = (m.archive = was; changed()))
     of ltHistory:
-      if button("Clear", enabled = history.len > 0):
+      if button("Clear", enabled = history.anyIt(listed(it.space))):
         let was = history
-        history.setLen(0)
+        history.keepItIf(not listed(it.space))
         dirtyHistory = max(1, ui.now)
         tell2("History cleared", proc () = (history = was; dirtyHistory = max(1, ui.now)))
     of ltDownloads:
@@ -138,6 +157,9 @@ proc library*(r: Rect) =
       else:
         if keptPart == 0 and button("Bring..."): act(acBring)
         if (keptPart == 1 or loginsOpen) and button("Lock", enabled = loginsOpen): lockLogins()
+  if manyPasts() and libTab in {ltArchive, ltHistory, ltLater}:
+    let w = addr keptCopy(libAll, ord(libAll))
+    if segmented(["This Space", "All Spaces"], w[], w = (if area.w < dp(480): area.w else: dp(320))): libAll = w[] == 1
   space(dp(4))
   let h = remainingH() - dp(6)
   let q = sought(libFind)
@@ -145,6 +167,7 @@ proc library*(r: Rect) =
   of ltArchive:
     var l: seq[int]
     for i, a in m.archive:
+      if not listed(a.space): continue
       if not q.any or fits(q, a.row.label) > 0 or fits(q, a.row.url) > 0: l.add i
     if l.len == 0: emptyState("", tr("Nothing here"), h = dp(160), detail = tr("Tabs you close, and those you leave for a while, wait here."))
     else:
@@ -153,7 +176,7 @@ proc library*(r: Rect) =
       for c in visibleCells(l.len, cellH = dp(60), key = "qaws:archive"):
         let a = m.archive[l[c.i]]
         pushFrame(c.r)
-        let x = line("a" & $a.row.id, a.row.label, shown(a.row.url), url = a.row.url, icon0 = a.row.icon, act = "trash-2", actTip = "Delete", right = ago(a.at))
+        let x = line("a" & $a.row.id, a.row.label, spaceWords(a.space) & shown(a.row.url), url = a.row.url, icon0 = a.row.icon, act = "trash-2", actTip = "Delete", right = ago(a.at))
         if x.pressed: back = l[c.i]
         if x.done: gone = l[c.i]
         discard popFrame()
@@ -165,6 +188,7 @@ proc library*(r: Rect) =
   of ltHistory:
     var l: seq[int]
     for i, v in history:
+      if not listed(v.space): continue
       if not q.any or (q.marks and not v.marks) == 0 and (fits(q, v.title) > 0 or fits(q, v.url) > 0): l.add i
     if l.len == 0: emptyState("", tr("Nothing here"), h = dp(160), detail = tr("The pages you open are kept here, on this device alone."))
     else:
@@ -173,7 +197,7 @@ proc library*(r: Rect) =
       for c in visibleCells(l.len, cellH = dp(60), key = "qaws:history"):
         let v = history[l[c.i]]
         pushFrame(c.r)
-        let x = line("h" & $l[c.i], if v.title.len > 0: v.title else: shown(v.url), shown(v.url), url = v.url, act = "x", actTip = "Delete", right = ago(v.at))
+        let x = line("h" & $l[c.i], if v.title.len > 0: v.title else: shown(v.url), spaceWords(v.space) & shown(v.url), url = v.url, act = "x", actTip = "Delete", right = ago(v.at))
         if x.pressed: newTab(v.url)
         if x.done: gone = l[c.i]
         discard popFrame()
@@ -199,13 +223,16 @@ proc library*(r: Rect) =
         downLine(i, "d")
       endScroll()
   of ltLater:
-    if m.later.len == 0: emptyState("", tr("Nothing here"), h = dp(160), detail = tr("Read Later keeps a page's article whole on this device: read it with no network."))
+    var any = false
+    for x in m.later:
+      if listed(x.space): (any = true; break)
+    if not any: emptyState("", tr("Nothing here"), h = dp(160), detail = tr("Read Later keeps a page's article whole on this device: read it with no network."))
     else:
       var open0, gone = -1
       beginScroll(h, "qaws:lib", framed = false)
       for i, x in m.later:
-        if q.any and fits(q, x.title) == 0 and fits(q, x.url) == 0: continue
-        let more = x.site & (if x.words > 0: "   " & $max(1, x.words div 220) & " " & tr("min") else: "") & (if x.seen: "   " & tr("read") else: "")
+        if not listed(x.space) or (q.any and fits(q, x.title) == 0 and fits(q, x.url) == 0): continue
+        let more = spaceWords(x.space) & x.site & (if x.words > 0: "   " & $max(1, x.words div 220) & " " & tr("min") else: "") & (if x.seen: "   " & tr("read") else: "")
         let hit = line("l" & $x.id, x.title, more, url = x.url, act = "trash-2", actTip = "Delete", right = ago(x.at))
         if hit.pressed: open0 = i
         if hit.done: gone = i
@@ -447,24 +474,30 @@ proc spot*(title: string) =
 proc pick*(title: string; v: var int; names: openArray[string]; glyph = ""): bool =
   ## A setting of a few, its choices beside its name.
   spot(title)
-  let r = place(0, dp(54), fill = true)
-  var x = r.x + dp(14)
-  if glyph.len > 0:
-    icon(glyph, rtl(rect(x, r.y, dp(20), r.h), r).x + dp(10), r.y + r.h div 2, dp(18), pal.soft)
-    x += dp(34)
   var w = dp(12)
   for n in names: w += textWidth(tr(n)) + dp(30)
-  if w > r.w * 58 div 100:
+  let into = dp(14) + (if glyph.len > 0: dp(34) else: 0)
+  let menu = w > cellRoom() * 58 div 100 or textWidth(tr(title)) > cellRoom() - w - into - dp(20)
+  # (a long name: a little smaller, then on two lines, before it is cut)
+  let st = style(size = 0.94)
+  let nw = if menu: min(textWidth(tr(names[clamp(v, 0, names.high)]), st), cellRoom() div 2) else: 0
+  let room1 = cellRoom() - nw - into - dp(48)
+  let ts = style(size = clamp(float(room1) / float(max(1, textWidth(tr(title)))), 0.88, 1.0))
+  let (one, two) = if menu: twoLines(tr(title), room1, ts) else: (tr(title), "")
+  let r = place(0, dp(if two.len > 0: 62 else: 54), fill = true)
+  let x = r.x + into
+  if glyph.len > 0: icon(glyph, rtl(rect(r.x + dp(14), r.y, dp(20), r.h), r).x + dp(10), r.y + r.h div 2, dp(18), pal.soft)
+  if menu:
     # (no room for them all: the one chosen, the others in a menu)
     let h = control(idOfLabel("qaws:pick", title), r, arButton, title, names[clamp(v, 0, names.high)], focusable = false)
     if pressSeen(h) or (h.hover and canHover()): fill(r, onGround(if pressSeen(h): 20 else: 9))
-    let st = style(size = 0.94)
     let now = tr(names[clamp(v, 0, names.high)])
-    let nw = min(textWidth(now, st), r.w div 2)
-    # (a long name set a little smaller, before it is cut)
-    let room = r.w - nw - (x - r.x) - dp(48)
-    let ts = style(size = clamp(float(room) / float(max(1, textWidth(tr(title)))), 0.84, 1.0))
-    say(x, midY(r, ts), tr(title), pal.ink, ts, w = room)
+    let room = r.w - nw - into - dp(48)
+    if two.len > 0:
+      let y = r.y + (r.h - 2 * lineHeight(ts)) div 2
+      say(x, y, one, pal.ink, ts, w = room)
+      say(x, y + lineHeight(ts), two, pal.ink, ts, w = room)
+    else: say(x, midY(r, ts), one, pal.ink, ts, w = room)
     say(r.x + r.w - nw - dp(36), midY(r, st), now, pal.soft, st, w = nw + dp(2))
     icon("chevron-down", r.x + r.w - dp(20), r.y + r.h div 2, dp(16), pal.soft)
     let key = "qaws:pick " & title
@@ -475,7 +508,7 @@ proc pick*(title: string; v: var int; names: openArray[string]; glyph = ""): boo
           v = i
           result = true
     return
-  let room = r.w - w - (x - r.x) - dp(20)
+  let room = r.w - w - into - dp(20)
   say(x, midY(r), tr(title), pal.ink, w = room)
   pushFrame(rect(r.x + r.w - w - dp(10), r.y + dp(8), w, 0))
   # (bound to a place of its own: `v` may be one the frame made)
@@ -735,6 +768,7 @@ proc settingsPanel*(r: Rect) =
         inGroup(dp(50)):
           row([-1, 50]):
             let v = addr keptCopy(prefs.textSize, prefs.textSize)
+            accessName(tr("Text in Pages"))
             if slider(v[], 60, 180):
               prefs.textSize = (v[] + 2) div 5 * 5
               told(true)
@@ -749,6 +783,7 @@ proc settingsPanel*(r: Rect) =
         inGroup(dp(54)):
           var names: seq[string]
           for e in Engines: names.add e.name
+          accessName(tr("Search engine"))
           if combo(names, prefs.engine, w = min(dp(300), body0.w - dp(40))): prefsChanged()
         told sw("Suggestions as You Type", prefs.hints, about = "Asked of the search engine. Never in a private space.")
         inGroup(dp(84)):
@@ -758,6 +793,7 @@ proc settingsPanel*(r: Rect) =
         inGroup(dp(54)):
           var names: seq[string]
           for (n, _) in Helpers: names.add n
+          accessName(tr("Asked About a Page"))
           if combo(names, prefs.helper, w = min(dp(300), body0.w - dp(40))): prefsChanged()
       tableGroup("Search Inside a Site", "In the command bar type a site or its short word and press Tab, or its button: then what you type is looked for there. !yt anywhere does the same, and \"yt\" before the words offers it. Dozens of sites are known already."):
         var gone = -1
@@ -793,6 +829,7 @@ proc settingsPanel*(r: Rect) =
         for c in some: names.add c.toUpperAscii
         let at = addr keptCopy(prefs.coin, some.find(prefs.coin) + 1)
         inGroup(dp(54)):
+          accessName(tr("Money and Measures"))
           if combo(names, at[], w = min(dp(300), body0.w - dp(40))):
             prefs.coin = if at[] == 0: "" else: some[at[] - 1]
             prefsChanged()
@@ -874,6 +911,7 @@ proc settingsPanel*(r: Rect) =
           inGroup(if prefs.dohBy == DnsNames.high: dp(100) else: dp(54)):
             var names: seq[string]
             for (n, _) in DnsNames: names.add tr(n)
+            accessName(tr("Secure DNS"))
             if combo(names, prefs.dohBy, w = min(dp(300), body0.w - dp(40))): told(true)
             if prefs.dohBy == DnsNames.high and edit(prefs.dohOwn, hint = "https://dns.example.com/dns-query", h = dp(42)): told(true)
         told sw("Warn of Dangerous Sites", prefs.safe)
@@ -949,6 +987,7 @@ proc settingsPanel*(r: Rect) =
     of 4:
       tableGroup "":
         if sw("Names Under the Spaces", prefs.spaceNames, about = "At the bottom of the sidebar, when there is room."): prefsChanged()
+        if sw("Each Space Keeps to Itself", prefs.ownPast, about = "Its own history, open pages, closed pages and reading list. Off: every space shows all of them."): prefsChanged()
       tableGroup("Spaces", "Press one to change its name, icon, color and sign-ins."):
         for i in 0 ..< m.spaces.len:
           if m.spaces[i].private: continue
@@ -1169,6 +1208,7 @@ proc spaceCard*() =
   space(dp(6))
   # where its color comes from
   if not s.private:
+    accessName(tr("Color"))
     if combo([tr("Color: as in the Settings"), tr("Color: its own"), tr("Color: the page's"), tr("Color: the wallpaper's"), tr("Color: none")], s.source, w = w - dp(48)):
       if s.source == 3: askWallpaper()
       changed()
@@ -1229,6 +1269,7 @@ proc spaceCard*() =
       if hueAt == 0 or hueAt > s.more.len: s.hue = v else: s.more[hueAt - 1] = v
       changed()
   row([-1, 0]):
+    accessName(tr("Color"))
     if slider(s.depthOfColor, 0, 100): changed()
     if button("Gray", enabled = sourceOf(s) == 1):
       s.hue = -1
@@ -1251,6 +1292,7 @@ proc spaceCard*() =
       jars.add s.profile
       jarNames.add tr("Sign-ins: its own")
   let jar = addr keptCopy(s.profile, max(0, jars.find(s.profile)))
+  accessName(tr("Sign-ins"))
   if not s.private and combo(jarNames, jar[], w = w - dp(48)) and jars[jar[]] != s.profile:
     # (its tabs start afresh in the other jar)
     s.profile = jars[jar[]]

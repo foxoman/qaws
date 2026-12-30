@@ -1000,7 +1000,7 @@ proc drawToast*() =
   let t = animated(if toastTill - ui.now > 160: 1.0 else: 0.0, 160, "qaws:toast")
   let kb = keyboardRect()
   let bottom = if kb.h > 0: kb.y else: ui.h - ui.safe.bottom
-  let r = rect((ui.w - w) div 2, bottom - dp(66) - (if kb.h == 0: pageFoot else: 0) + int((1 - t) * dpf(20)), w, dp(46))
+  let r = rect((ui.w - w) div 2, bottom - dp(66) - (if kb.h == 0: footNow else: 0) + int((1 - t) * dpf(20)), w, dp(46))
   beginFloating(r)
   let face = if pal.dark: color(240, 241, 245) else: color(28, 30, 38)
   let ink = if pal.dark: color(22, 24, 30) else: color(246, 247, 250)

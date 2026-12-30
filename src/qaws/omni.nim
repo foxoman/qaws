@@ -22,6 +22,7 @@ type
     url*, title*: string
     at*: int64
     count*: int
+    space*: int                     ## the space it was opened in (0: not known, from before 1.8)
     marks*: uint64                  ## (the letters in both: most pages are passed over by a look at this)
 
 const Engines* = [
@@ -336,11 +337,27 @@ proc rank*(l: var seq[Found]; most: int) =
 
 # ---- the history ----------------------------------------------------------------------------------
 
-proc visit*(h: var seq[Visit]; url, title: string; at: int64; most = 8000) =
-  ## A page seen: first in the history, its count one more.
+proc fairly*[T](l: var seq[T]; most: int; whose: proc (x: T): int {.nimcall.}) =
+  ## The list cut to `most`: the oldest one of the space with the most goes, so a busy one does not push out
+  ## a quiet one's.
+  while l.len > most:
+    var n: Table[int, int]
+    var top = (0, 0)
+    for x in l:
+      let s = whose(x)
+      let c = n.getOrDefault(s) + 1
+      n[s] = c
+      if c > top[0]: top = (c, s)
+    for i in countdown(l.high, 0):
+      if whose(l[i]) == top[1]:
+        l.delete(i)
+        break
+
+proc visit*(h: var seq[Visit]; url, title: string; at: int64; most = 8000; space = 0) =
+  ## A page seen: first in the history, its count one more. Each space has its own line of a page.
   if not (url.startsWith("http://") or url.startsWith("https://")): return
   for i in 0 ..< min(h.len, 4000):
-    if h[i].url == url:
+    if h[i].space == space and h[i].url == url:
       var v = h[i]
       if at - v.at > 20: inc v.count
       v.at = at
@@ -352,8 +369,8 @@ proc visit*(h: var seq[Visit]; url, title: string; at: int64; most = 8000) =
         h.insert(v, 0)
       else: h[0] = v
       return
-  h.insert(Visit(url: url, title: title, at: at, count: 1, marks: marksOf(url) or marksOf(title)), 0)
-  if h.len > most: h.setLen(most)
+  h.insert(Visit(url: url, title: title, at: at, count: 1, space: space, marks: marksOf(url) or marksOf(title)), 0)
+  if h.len > most: h.fairly(most, proc (v: Visit): int {.nimcall.} = v.space)
 
 func put(o: var string; s: string) =
   ## (a line's field: what ends one is a space in it)
@@ -367,6 +384,9 @@ func line*(v: Visit; o: var string) =
   o.put v.url
   o.add '\t'
   o.put v.title
+  if v.space > 0:
+    o.add '\t'
+    o.addInt v.space
   o.add '\n'
 
 func historyText*(h: openArray[Visit]): string =
@@ -377,13 +397,13 @@ func historyText*(h: openArray[Visit]): string =
 
 func visitOf(l: openArray[char]; v: var Visit): bool =
   ## One line of the kept history.
-  var ends: array[3, int]
+  var ends: array[4, int]
   var n = 0
   for i, c in l:
     if c == '\t':
       ends[n] = i
       inc n
-      if n == 3: break
+      if n == 4: break
   if n < 3: return false
   func number(s: openArray[char]): int64 =
     for c in s:
@@ -395,7 +415,12 @@ func visitOf(l: openArray[char]; v: var Visit): bool =
   v.count = int(number(part(ends[0] + 1, ends[1])))
   if v.at < 0 or v.count < 0 or ends[1] + 1 >= ends[2]: return false
   v.url = substr(part(ends[1] + 1, ends[2]))
-  let e = l.len - (if l.len > 0 and l[^1] == '\r': 1 else: 0)
+  var e = l.len - (if l.len > 0 and l[^1] == '\r': 1 else: 0)
+  v.space = 0
+  if n == 4:
+    # (a title has no tab in it: what follows one is the space)
+    v.space = int(max(0, number(part(ends[3] + 1, max(ends[3] + 1, e)))))
+    e = ends[3]
   v.title = if ends[2] + 1 < e: substr(part(ends[2] + 1, e)) else: ""
   v.marks = marksOf(v.url) or marksOf(v.title)
   true
@@ -404,7 +429,7 @@ func historyOf*(text: string; more = ""; most = 8000): seq[Visit] =
   ## The history kept: `text` newest first; `more`, visits written after it, one a line as they were made --
   ## the oldest first, a page's last line the true one.
   result = newSeqOfCap[Visit](min(most, text.len div 80 + 16))
-  var had: Table[string, int]
+  var had: Table[(string, int), int]        # (a page of each space)
   template each(text: string; body: untyped) =
     var a = 0
     while a < text.len:
@@ -420,11 +445,34 @@ func historyOf*(text: string; more = ""; most = 8000): seq[Visit] =
       var v: Visit
       if visitOf(it, v): late.add v
     for i in countdown(late.high, 0):
-      if result.len < most and not had.hasKeyOrPut(late[i].url, 1): result.add late[i]
+      if result.len < most and not had.hasKeyOrPut((late[i].url, late[i].space), 1): result.add late[i]
   each text:
     if result.len >= most: break
     var v: Visit
-    if visitOf(it, v) and (had.len == 0 or v.url notin had): result.add v
+    if visitOf(it, v) and (had.len == 0 or (v.url, v.space) notin had): result.add v
+
+type Clue* = tuple[url: string; space: int; at: int64]
+  ## A tab of a space: its page, and when it was looked at last.
+
+proc homeOf*(clues: openArray[Clue]; first: int): proc (url: string; at: int64): int =
+  ## Whose a page most likely is that was kept before each space had its own past: the space where that page is open
+  ## or was closed; where all the tabs of its site are; whose tab one had gone to just before; else `first`.
+  var pages, sites: Table[string, int]
+  var times: seq[(int64, int)]
+  for t in clues:
+    if t.space <= 0 or not t.url.startsWith("http"): continue
+    discard pages.hasKeyOrPut(t.url, t.space)
+    let s = hostOf(t.url)
+    sites[s] = if sites.getOrDefault(s, t.space) == t.space: t.space else: 0       # (0: in more than one)
+    if t.at > 0: times.add (t.at, t.space)
+  times.sort()
+  result = proc (url: string; at: int64): int =
+    result = pages.getOrDefault(url)
+    if result == 0: result = sites.getOrDefault(hostOf(url))
+    if result == 0 and times.len > 0:
+      let i = times.lowerBound((at + 1, 0)) - 1
+      if i >= 0 and at - times[i][0] < 600: result = times[i][1]
+    if result == 0: result = first
 
 proc hostsOf*(text: string): seq[string] =
   ## The sites of a block list: a hosts file's ("0.0.0.0 ads.test"), an ad blocker's ("||ads.test^"),

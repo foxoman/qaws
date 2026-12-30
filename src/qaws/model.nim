@@ -99,6 +99,7 @@ type
     url*, title*, site*: string
     words*: int
     at*: int64
+    space*: RowId            ## the space it was kept in
     seen*, rtl*: bool
   Model* = object
     spaces*: seq[Space]
@@ -265,7 +266,21 @@ proc nextAfter(m: Model; space: int; gone: RowId): RowId =
 proc keepArchived(m: var Model; r: sink Row; space: RowId; auto: bool) =
   if r.folder or r.url.len == 0 or r.url.startsWith("about:"): return
   m.archive.insert(Archived(row: r, space: space, at: nowSec(), auto: auto), 0)
-  if m.archive.len > ArchiveMost: m.archive.setLen(ArchiveMost)
+  if m.archive.len > ArchiveMost:
+    # (the oldest of the space with the most: a busy space does not push out a quiet one's)
+    var n: seq[(RowId, int)]
+    for a in m.archive:
+      block one:
+        for x in n.mitems:
+          if x[0] == a.space: (inc x[1]; break one)
+        n.add (a.space, 1)
+    var top = n[0]
+    for x in n:
+      if x[1] > top[1]: top = x
+    for i in countdown(m.archive.high, 0):
+      if m.archive[i].space == top[0]:
+        m.archive.delete(i)
+        break
 
 proc close*(m: var Model; id: RowId; auto = false): bool {.discardable.} =
   ## Tab `id` closed: one of today's goes to the archive; a pinned one, a favorite, stays where it
@@ -370,9 +385,9 @@ proc join*(m: var Model; a, b: RowId; before = false; down = false): bool {.disc
     m.move(b, scToday, wa.space, if before: wa.i else: wa.i + 1)
   true
 
-proc sweep*(m: var Model; after: int64; awake: HashSet[RowId]): int {.discardable.} =
+proc sweep*(m: var Model; after: int64; awake: HashSet[RowId]): seq[RowId] {.discardable.} =
   ## Today's tabs not looked at for `after` seconds put in the archive (0: never), but those playing, shown
-  ## or kept awake. A space may have a time of its own. How many went.
+  ## or kept awake. A space may have a time of its own. The ones that went.
   let t = nowSec()
   for s in 0 ..< m.spaces.len:
     let most = if m.spaces[s].keeps >= 0: int64(m.spaces[s].keeps) * 3600 else: after
@@ -381,9 +396,8 @@ proc sweep*(m: var Model; after: int64; awake: HashSet[RowId]): int {.discardabl
     for r in m.spaces[s].today:
       if r.id != m.spaces[s].active and r.id notin awake and not r.awake and t - r.used > most and m.splitOf(r.id) < 0:
         gone.add r.id
-    for id in gone:
-      m.close(id, auto = true)
-      inc result
+    for id in gone: m.close(id, auto = true)
+    result.add gone
 
 proc clearToday*(m: var Model; space: int): seq[RowId] =
   ## All of today's tabs closed but the one shown.
@@ -404,6 +418,11 @@ proc restore*(m: var Model; i: int): RowId =
   withRow(m, result, r):
     r.icon = a.row.icon
     r.name = a.row.name
+
+proc restoreRow*(m: var Model; id: RowId): RowId =
+  ## Tab `id` back from the archive, wherever it stands in it by now; 0: it is not there.
+  for i in 0 ..< m.archive.len:
+    if m.archive[i].row.id == id: return m.restore(i)
 
 proc dropSpace*(m: var Model; i: int): seq[RowId] =
   ## A space taken away with its tabs (the last one stays); the ids it had.
@@ -858,6 +877,7 @@ proc toText*(m: Model): string =
         o.key "site", r.site
         o.key "words", r.words
         o.key "at", r.at
+        o.key "space", r.space
         o.key "seen", r.seen
         o.key "rtl", r.rtl
   o.add '}'
@@ -923,7 +943,7 @@ proc fromText*(text: string): Model =
     result.nextId = max(result.nextId, e{"id"}.getInt)
   for r in j{"later"}.getElems:
     result.later.add Later(id: r{"id"}.getInt, url: r{"url"}.getStr, title: r{"title"}.getStr, site: r{"site"}.getStr, words: r{"words"}.getInt,
-                           at: r{"at"}.getBiggestInt, seen: r{"seen"}.getBool, rtl: r{"rtl"}.getBool)
+                           at: r{"at"}.getBiggestInt, space: r{"space"}.getInt, seen: r{"seen"}.getBool, rtl: r{"rtl"}.getBool)
     result.nextId = max(result.nextId, r{"id"}.getInt)
   if result.spaces.len == 0: discard result.newSpace("Home", "home", HuesOfSpaces[0])
   result.at = clamp(j{"at"}.getInt, 0, result.spaces.high)

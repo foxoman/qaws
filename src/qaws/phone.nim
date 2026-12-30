@@ -89,7 +89,8 @@ proc pill(r: Rect) =
   template words(id0, dx: int) =
     if u.len == 0 and id0 == a:
       icon("search", r.x + dx + dp(20), r.y + r.h div 2, dp(17), pal.soft)
-      say(r.x + dx + dp(38), midY(r, st), tr("Search or enter an address"), pal.soft, st, w = r.w - dp(46))
+      let whole = tr("Search or enter an address")
+      say(r.x + dx + dp(38), midY(r, st), (if textWidth(whole, st) > r.w - dp(46): tr("Search") else: whole), pal.soft, st, w = r.w - dp(46))
     else:
       let s = hostWords(id0)
       let l0 = live(id0)

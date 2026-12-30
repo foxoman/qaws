@@ -4,7 +4,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
-import std/[json, jsonutils, os, strutils, times, tables, sets]
+import std/[json, jsonutils, os, strutils, times, tables, sets, algorithm]
 import retroui, retroui/[jobs, system, device, allow, systemfiles, zip]
 import model, omni, engine, state, look, acts
 
@@ -140,6 +140,7 @@ proc replaceWith(path: string): bool =
     # (what is this device's own, not the person's)
     (prefs.apart, prefs.locked, prefs.addonsIn, prefs.draw, prefs.listAt, prefs.listSites, prefs.met) = (was.apart, was.locked, was.addonsIn, was.draw, was.listAt, was.listSites, true)
     history = historyOf(t.getOrDefault("history.txt"))
+    discard m.house(history, m.firstOpen)
     try: picks = picksOf(t.getOrDefault("picks.json", "{}"))
     except CatchableError: discard
     settle0()
@@ -156,6 +157,9 @@ proc addFrom(path: string): bool =
     for e in zipEntries(path):
       if e.name in ["qaws.json", "history.txt"]: texts[e.name] = readEntry(path, e)
     var o = fromText(texts["qaws.json"])
+    # (whose each page seen is, as that file has it, before its spaces have new numbers here)
+    var seen = historyOf(texts.getOrDefault("history.txt"))
+    discard o.house(seen, o.firstOpen)
     var ids: Table[int, int]
     proc other(id: int): int =
       if id <= 0: return 0
@@ -195,7 +199,7 @@ proc addFrom(path: string): bool =
       n.id = other(n.id)
       for p in n.pics.mitems: p = dir / "notes" / ($n.id & "-" & p.extractFilename)
     for e in o.easels.mitems: e.id = other(e.id)
-    for l in o.later.mitems: l.id = other(l.id)
+    for l in o.later.mitems: (l.id = other(l.id); l.space = other(l.space))
     var owner: Table[string, string]           # (a note's picture: its new name)
     for n in o.notes:
       for p in n.pics:
@@ -213,14 +217,11 @@ proc addFrom(path: string): bool =
     m.notes.add o.notes
     m.easels.add o.easels
     m.later.add o.later
-    for v in historyOf(texts.getOrDefault("history.txt")):
-      var here = false
-      for h in history.mitems:
-        if h.url == v.url:
-          h.count = max(h.count, v.count)
-          here = true
-          break
-      if not here: history.add v
+    # (its spaces are new ones here, each with its own past: the newest first, as all of it is)
+    for v in seen.mitems: v.space = other(v.space)
+    history.add seen
+    history.sort(proc (a, b: Visit): int = cmp(b.at, a.at))
+    history.fairly(8000, proc (v: Visit): int {.nimcall.} = v.space)
     m.at = min(first, m.spaces.high)
     settle0()
     true

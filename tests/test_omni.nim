@@ -58,6 +58,34 @@ block:
   doAssert historyOf(t, late) == h
   doAssert historyOf("", late).len == 2
   doAssert historyOf(t, late, most = 2) == h[0 .. 1]
+# ---- each space with a past of its own ----
+block:
+  var h: seq[Visit]
+  h.visit("https://a.test/", "A", 100, space = 1)
+  h.visit("https://a.test/", "A", 200, space = 2)
+  h.visit("https://a.test/", "A", 300, space = 1)
+  doAssert h.len == 2 and h[0].space == 1 and h[0].count == 2 and h[1].space == 2 and h[1].count == 1
+  let t = historyText(h)
+  doAssert historyOf(t) == h and historyOf(t.replace("\n", "\r\n")) == h
+  var late = ""
+  h.visit("https://a.test/", "A", 400, space = 2)
+  h[0].line(late)
+  doAssert historyOf(t, late) == h
+  # (a page with no title, and one kept before there were spaces in it)
+  doAssert historyOf("5\t1\thttps://n.test/\t\t7\n4\t1\thttps://o.test/\tOld\n") ==
+    @[Visit(url: "https://n.test/", at: 5, count: 1, space: 7, marks: marksOf("https://n.test/")),
+      Visit(url: "https://o.test/", title: "Old", at: 4, count: 1, marks: marksOf("https://o.test/") or marksOf("Old"))]
+  # (whose a page of before is: by the page, by its site, by when, else the first's)
+  let home = homeOf([("https://work.test/a", 2, 1000'i64), ("https://mail.test/", 1, 0'i64), ("https://mail.test/x", 2, 90_000'i64), ("about:blank", 3, 5'i64)], 1)
+  doAssert home("https://work.test/a", 0) == 2 and home("https://work.test/other", 0) == 2
+  doAssert home("https://mail.test/", 0) == 1 and home("https://mail.test/x", 0) == 2
+  doAssert home("https://mail.test/y", 90_100) == 2 and home("https://mail.test/y", 500_000) == 1
+  doAssert home("https://news.test/", 1100) == 2 and home("https://news.test/", 900) == 1 and home("https://news.test/", 9_000_000) == 1
+  # (full: the busy space's oldest goes, not the quiet one's)
+  var f: seq[Visit]
+  f.visit("https://quiet.test/", "", 1, most = 4, space = 9)
+  for i in 1 .. 9: f.visit("https://busy.test/" & $i, "", i + 1, most = 4, space = 1)
+  doAssert f.len == 4 and f[^1].space == 9 and f[0].url == "https://busy.test/9" and f[2].url == "https://busy.test/7"
 # ---- looking for words, thousands of times ----
 block:
   doAssert fits("so", "Sohar") > fits("so", "Also")
