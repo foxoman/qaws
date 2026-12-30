@@ -291,6 +291,15 @@ proc bang*(q: string; own, met: openArray[Site2]): tuple[ok: bool; site: Site2; 
       if s.word.toLowerAscii == word and "%s" in s.url: return (true, s, words)
   (true, Site2(word: word, name: "!" & word, url: "https://duckduckgo.com/?q=%21" & word & "%20%s"), words)
 
+proc begun*(q: string; own, met: openArray[Site2]): tuple[ok: bool; site: Site2; words: string] =
+  ## "yt cats": begun with a site's short word. Offered after the search for all of it: many such words are words too.
+  let p = q.strip.split(' ', maxsplit = 1)
+  if p.len < 2 or p[1].strip.len == 0: return
+  let word = p[0].toLowerAscii
+  for l in [@own, @KnownSites, @met]:
+    for s in l:
+      if s.word.toLowerAscii == word and "%s" in s.url: return (true, s, p[1].strip)
+
 proc wordFor*(host: string; taken: openArray[Site2]): string =
   ## A short word for a site met: its name, or as much of it as nobody else has.
   let p = siteOf(host.replace("www.", "")).split('.')

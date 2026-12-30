@@ -29,7 +29,7 @@ proc line*(key, title, detail: string; url = ""; icon0 = ""; glyph = ""; act = "
   let r = place(0, dp(58), fill = true)
   let id = idOfLabel("qaws:line", key)
   let h = control(id, r, arListItem, title, detail, focusable = false)
-  if h.down or (h.hover and canHover()): roundRect(r, dpf(12), onGround(if h.down: 20 else: 10))
+  if pressSeen(h) or (h.hover and canHover()): roundRect(r, dpf(12), onGround(if pressSeen(h): 20 else: 10))
   let ir = rtl(rect(r.x + dp(12), r.y + dp(17), dp(24), dp(24)), r)
   if pic != nil and pic.w > 0:
     let q = inset(ir, -dp(6))

@@ -7,8 +7,8 @@
 #                                         (the store does), and does not ask to install packages
 #   STORE=apk sh tools/build-apk.sh       the same as an APK, for the stores that take one
 #
-# Needs: Nim 2.4.4 or newer, the kit (../retroui, or nimble's) with its retroapk, a JDK (17 or newer)
-# and the Android SDK's build-tools and a platform (ANDROID_HOME). GeckoView (some 80 MB) is fetched
+# Needs: Nim 2.4.4 or newer, the kit (../retroui, or nimble's) with its retroapk, clang with lld or zig, a JDK
+# (17 or newer) and the Android SDK's build-tools and a platform (ANDROID_HOME); no NDK. GeckoView (some 80 MB) is fetched
 # from Mozilla's Maven the first time, and a few things of it changed (tools/engine.py says which and
 # why); MAVEN_MIRROR: a folder that has it already, nothing fetched.
 # FULL=1: the libraries' classes whole and the APK packed the quick way.

@@ -1,7 +1,9 @@
 # Building Qaws
 
 You need Nim 2.4.4 or newer, the Retro Nim UI kit in a folder beside this one (`../retroui`) or from
-nimble, a JDK 17 or newer, and the Android SDK (`ANDROID_HOME`: a platform and its build-tools).
+nimble, clang with lld (or zig), a JDK 17 or newer, Python 3, and the Android SDK (`ANDROID_HOME`: a platform and its
+build-tools). The kit alone needs no SDK: it is here for GeckoView, which is an Android library, and for Qaws's own Java.
+The NDK is not needed, nor used where there is one: the kit carries what Android's C needs.
 
 ```sh
 nimble desktop                 # the window on a computer, a stand-in for the engine

@@ -248,7 +248,7 @@ proc drawAsks*() =
         continue
       let off = x{"off"}.getBool
       let hh = control(accessSubId(id, i + 10), rr, (if many: arCheckBox else: arRadioButton), lab, enabled = not off, focusable = false, checked = q.marks[i])
-      if hh.down or (hh.hover and canHover()): roundRect(rr, dpf(10), onGround(if hh.down: 26 else: 14))
+      if pressSeen(hh) or (hh.hover and canHover()): roundRect(rr, dpf(10), onGround(if pressSeen(hh): 26 else: 14))
       let on = q.marks[i]
       say(rr.x + dp(12), midY(rr), lab, if off: withAlpha(pal.ink, 90) elif on: pal.accent else: pal.ink, w = rr.w - dp(52))
       if on: icon("check", rtl(rect(rr.x + rr.w - dp(32), rr.y, dp(20), rr.h), rr).x + dp(10), rr.y + rr.h div 2, dp(18), pal.accent)

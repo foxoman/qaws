@@ -142,7 +142,7 @@ proc startPage*(r: Rect) =
   let fw = min(fr0.w, dp(560))
   let pr = rect(fr0.x + (fr0.w - fw) div 2, fr0.y, fw, dp(54))
   let h = control(idOfLabel("qaws", "nothing"), pr, arButton, "Search or enter an address", focusable = false)
-  roundRect(pr, dpf(17), if h.down: mixColor(pal.card, pal.ink, 0.10) else: pal.card)
+  roundRect(pr, dpf(17), if pressSeen(h): mixColor(pal.card, pal.ink, 0.10) else: pal.card)
   icon("search", rtl(rect(pr.x + dp(18), pr.y, dp(20), pr.h), pr).x + dp(10), pr.y + pr.h div 2, dp(19), pal.soft)
   say(pr.x + dp(50), midY(pr), tr("Search or enter an address"), pal.soft, w = pr.w - dp(66))
   if h.clicked: startBar()
@@ -172,7 +172,7 @@ proc startPage*(r: Rect) =
         let hh = control(id, c, arButton, s.host, focusable = false)
         let b = dp(52)
         let br = rect(c.x + (c.w - b) div 2, c.y, b, b)
-        roundRect(br, dpf(16), if hh.down: mixColor(pal.card, pal.ink, 0.12) elif hh.hover and canHover(): mixColor(pal.card, pal.ink, 0.05) else: pal.card)
+        roundRect(br, dpf(16), if pressSeen(hh): mixColor(pal.card, pal.ink, 0.12) elif hh.hover and canHover(): mixColor(pal.card, pal.ink, 0.05) else: pal.card)
         drawSite(s.url, s.icon, inset(br, dp(13)))
         let name = if s.host.startsWith("www."): s.host[4 .. ^1] else: s.host
         say(c.x + dp(2), c.y + b + dp(6), name, pal.soft, style(size = 0.76), w = c.w - dp(4), align = 1)
@@ -203,7 +203,7 @@ proc startPage*(r: Rect) =
             drawBitmap(rect(q.x, q.y, q.w, max(q.h, q.w * b.h div b.w)), b)
             endMask()
           else: drawSite(row.url, row.icon, rect(q.x + (q.w - dp(30)) div 2, q.y + (q.h - dp(30)) div 2, dp(30), dp(30)))
-          if hh.down or (hh.hover and canHover()): roundRect(q, dpf(13), withAlpha(pal.ink, if hh.down: 40 else: 16))
+          if pressSeen(hh) or (hh.hover and canHover()): roundRect(q, dpf(13), withAlpha(pal.ink, if pressSeen(hh): 40 else: 16))
           say(c.x + dp(3), c.y + ph + dp(6), row.label, pal.ink, style(size = 0.88), w = w - dp(6))
           let w0 = m.find(id)
           let under = hostOf(row.url) & (if w0.space != m.at and w0.space in 0 .. m.spaces.high: " · " & m.spaces[w0.space].name else: "")
@@ -212,7 +212,7 @@ proc startPage*(r: Rect) =
   # what was kept to read, what was closed: beside each other where there is room
   proc rowOf0(q: Rect; key, title, detail, url, icon0, glyph: string): bool =
     let hh = control(idOfLabel("qaws:startrow", key), q, arListItem, title, detail, focusable = false)
-    if hh.down or (hh.hover and canHover()): roundRect(q, dpf(11), onGround(if hh.down: 26 else: 12))
+    if pressSeen(hh) or (hh.hover and canHover()): roundRect(q, dpf(11), onGround(if pressSeen(hh): 26 else: 12))
     let ir = rtl(rect(q.x + dp(8), q.y + (q.h - dp(18)) div 2, dp(18), dp(18)), q)
     if glyph.len > 0: icon(glyph, ir.x + dp(9), ir.y + dp(9), dp(18), pal.soft) else: drawSite(url, icon0, ir)
     let dw = min(textWidth(detail, style(size = 0.8)), q.w div 3)

@@ -58,7 +58,7 @@ proc coinNow*(): string =
   for (a, c) in at:
     if zone.endsWith("/" & a): return c
   if zone.startsWith("Europe/") and not zone.endsWith("Moscow"): return "eur"
-  let l = deviceLanguage()
+  let l = systemLanguage()
   let r = if '-' in l: l.split('-')[^1].toUpperAscii elif '_' in l: l.split('_')[^1].toUpperAscii else: ""
   const by = {"OM": "omr", "AE": "aed", "SA": "sar", "QA": "qar", "KW": "kwd", "BH": "bhd", "IN": "inr", "PK": "pkr", "BD": "bdt", "PH": "php", "EG": "egp",
               "JO": "jod", "IQ": "iqd", "GB": "gbp", "DE": "eur", "FR": "eur", "IT": "eur", "ES": "eur", "NL": "eur", "IE": "eur", "TR": "try", "JP": "jpy",
@@ -180,6 +180,8 @@ proc gather(q: string) =
       for i, e in emojiFor(em): found.add Found(kind: fkEmoji, title: e.sign & "  " & e.names.split(' ')[0 .. min(2, e.names.count(' '))].join(" "), detail: e.sign, score: 180 - float(i))
     let b = bang(words, ownSites(), metSites())
     if b.ok: found.add Found(kind: fkGo, title: b.words & "  " & b.site.name, detail: searchIn(b.site, b.words), score: 170)
+    let g = begun(words, [], metSites())
+    if g.ok: found.add Found(kind: fkGo, title: g.words & "  " & g.site.name, detail: searchIn(g.site, g.words), score: 39)
     if ' ' notin words:
       siteNear = nearSite(words)
       if siteNear.url.len > 0 and prefs.quick.len + 2 > 0:
@@ -291,8 +293,18 @@ proc sure(q: string): string =
   let host = hostOf(u).replace("www.", "")
   if (f.kind == fkGo and n >= 1) or (n >= 3 and (host.startsWith(q.toLowerAscii) or picks.known(q, u) > 0)): result = u
 
+var fieldId: Id
+
+proc wordsNow(): string =
+  ## What is in the field, with the word a phone's keyboard still holds: found letter for letter as it is typed.
+  if ui.composing.len == 0 or not barOpen: return barText
+  let st = state(fieldId)
+  let a = clamp(min(st.caret, st.anchor), 0, barText.len)
+  let b = clamp(max(st.caret, st.anchor), 0, barText.len)
+  barText[0 ..< a] & ui.composing & barText[b .. ^1]
+
 proc take(f: Found; behind: bool) =
-  let q = barText.strip
+  let q = wordsNow().strip
   let a = barFor
   barOpen = false
   template to(u: string) =
@@ -368,7 +380,8 @@ proc drawBar*() =
   let low = phoneNow
   let fh = dp(if low: 60 else: 58)
   let rh = dp(if low: 48 elif fingers(): 50 else: 44)
-  let q = barText
+  if ui.composing.len > 0 and ui.focus == fieldId: typed = true
+  let q = wordsNow()
   let ask = if typed or barFor == 0: q else: ""       # (an address to change: what is open, till it is changed)
   if ask != foundFor or foundOf != m.spaces.len:
     let keep = if ask == foundFor: pick else: 0
@@ -413,9 +426,9 @@ proc drawBar*() =
   let chip = if siteNow.url.len == 0 and siteNear.url.len > 0 and typed: tr("Search") & " " & siteNear.name else: ""
   let chipW = if chip.len > 0: min(textWidth(chip, small0) + dp(if phoneNow or not canHover(): 24 else: 62), r.w div 2) else: 0
   if hearsAsked != 2: (if hearsAsked == 0: hearsNow = canHear()); hearsAsked = 2
-  let micW = if hearsNow and (barText.len == 0 or hearing): dp(44) else: 0
+  let micW = if hearsNow and (q.len == 0 or hearing): dp(44) else: 0
   # (a code read with the camera, for one who holds the device in the hand)
-  let scanW = if barText.len == 0 and not hearing and siteNow.url.len == 0 and not canHover(): dp(44) else: 0
+  let scanW = if q.len == 0 and not hearing and siteNow.url.len == 0 and not canHover(): dp(44) else: 0
   let fx = r.x + dp(48) + (if inW > 0: inW + dp(8) else: 0)
   let fieldW = r.w - dp(60) - (if inW > 0: inW + dp(8) else: 0) - (if chipW > 0: chipW + dp(6) else: 0) - micW - scanW
   if inW > 0:
@@ -446,12 +459,15 @@ proc drawBar*() =
   let bare = ControlStyle(face: paint(pal.card, pal.card), selected: paint(pal.card, pal.card), ink: pal.ink, radius: 10)
   styled(fieldStyle, bare):
     var did = false
-    aboveKeys: did = edit(barText, w = fieldW, h = fh - dp(16), hint = (if hearing: tr("Listening...") elif siteNow.url.len > 0: tr("What to look for") else: tr("Search, or enter an address")), style = style(size = if low: 1.08 else: 1.2))
+    # (an address's keyboard, as other browsers ask for: none that puts a space after a dot, or a word right)
+    textKeyboard((if siteNow.url.len > 0: kbText else: kbUrl), (if siteNow.url.len > 0: keSearch else: keGo), kcNone)
+    aboveKeys: did = edit(barText, w = fieldW, h = fh - dp(16), hint = (if q.len > 0: "" elif hearing: tr("Listening...") elif siteNow.url.len > 0: tr("What to look for") else: tr("Search, or enter an address")), style = style(size = if low: 1.08 else: 1.2))
     if did:
       typed = true
       pick = 0
       askHints(barText.strip)
   let fid = ui.lastId
+  fieldId = fid
   if barFresh:
     barFresh = false
     ui.focus = fid
@@ -493,7 +509,7 @@ proc drawBar*() =
     if hit.hover and canHover() and ui.mouseMoved: pick = k
     let on = k == pick
     if on: roundRect(rr, dpf(12), pal.accent)
-    elif hit.down: roundRect(rr, dpf(12), onGround(18))
+    elif pressSeen(hit): roundRect(rr, dpf(12), onGround(18))
     let ink = if on: pal.onAccent else: pal.ink
     let dim = if on: withAlpha(pal.onAccent, 190) else: pal.soft
     let ir = rtl(rect(rr.x + dp(12), rr.y + (rr.h - dp(18)) div 2, dp(18), dp(18)), rr)

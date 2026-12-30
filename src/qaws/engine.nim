@@ -461,7 +461,7 @@ proc drawPage*(id: int; r: Rect; clear: bool; less = 0) =
     if ui.now - l.stoppedAt > 700: l.painted = true
     else: wakeIn(720)
   when defined(android):
-    glueView(l.view, r, under = true)
+    glueView(l.view, r)
     let on = clear and directTouch and l.painted
     if on != l.padOn or (on and (r != l.padAt or less != l.padLess)):
       l.padOn = on

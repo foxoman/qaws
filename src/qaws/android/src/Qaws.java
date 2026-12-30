@@ -244,12 +244,7 @@ public final class Qaws {
     QawsScreen.smooth(a, cfg("smooth", true));
     // (a phone shut or unfolded, a screen set larger: its size and how fine it is, told when Android has them)
     app.registerComponentCallbacks(new android.content.ComponentCallbacks() {
-      String was = look(app.getResources().getConfiguration());
-      // (dark or light, and the languages)
-      String look(android.content.res.Configuration c) { return (c.uiMode & 48) + " " + c.getLocales().toLanguageTags(); }
       @Override public void onConfigurationChanged(android.content.res.Configuration c) {
-        String now = look(c);
-        if (!now.equals(was)) { was = now; post("device", j()); }
         // (as it is handed over: the window's own resources may still be the old ones)
         if (c.densityDpi == dpi || c.densityDpi <= 0) return;
         dpi = c.densityDpi;

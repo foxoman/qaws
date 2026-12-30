@@ -14,7 +14,7 @@ const AllSettings*: seq[Setting] = @[
   (0, "Colors", "theme dark light night mode"), (0, "Pages", "dark websites night"), (0, "Window's Color", "wallpaper palette accent"),
   (0, "Language", "arabic english"), (0, "When Hidden, Show", "sidebar hide icons compact"), (0, "Side of the Window", "sidebar left right"),
   (0, "Pull Down to Reload", "pull refresh reload"),
-  (0, "Show Sites You Visit on the Start Page", "new tab home favorites"), (0, "Tips", "help hints"),
+  (0, "Sites You Visit on the Start Page", "new tab home favorites"), (0, "Tips", "help hints"),
   (0, "Sites as on a Computer", "desktop mobile user agent"), (0, "Bar Over the Page", "address toolbar"),
   (0, "Hide the Bar as You Scroll", "phone toolbar hide"), (0, "Turn the Screen for a Video", "rotate landscape full screen"),
   (0, "Suggestions as You Type", "search engine google duckduckgo"), (0, "Make Qaws the Default Browser", "links open"),

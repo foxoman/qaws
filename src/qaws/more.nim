@@ -108,7 +108,7 @@ proc rulesPanel*(r: Rect) =
                     else: ""
           let rr = place(0, dp(56), fill = true)
           let h = control(idOfLabel("qaws:rule", $i), rr, arListItem, x.site, focusable = false)
-          if h.down or (h.hover and canHover()): fill(rr, onGround(if h.down: 20 else: 9))
+          if pressSeen(h) or (h.hover and canHover()): fill(rr, onGround(if pressSeen(h): 20 else: 9))
           let ink = if x.off: withAlpha(pal.ink, 110) else: pal.ink
           say(rr.x + dp(16), rr.y + dp(8), x.site, ink, style(bold = true), w = rr.w - dp(140))
           say(rr.x + dp(16), rr.y + dp(8) + FontH + dp(2), (if x.off: tr("Off") else: "→ ".replace("→", if arabic: "←" else: "→") & (if to in 0 .. places.high: places[to] else: tr("a space that is gone"))) & (if how.len > 0: "  (" & how & ")" else: ""),
@@ -218,8 +218,8 @@ proc devicesPanel*(r: Rect) =
       if drop >= 0: forgetDevice(others[drop])
       space(dp(12))
       tableGroup "":
-        if tableRow(tr("This device's name"), detail = prefs.syncName, key = "syncname").clicked: discard
-        if tableRow(tr("Where"), detail = whereWords(), key = "syncwhere").clicked: discard
+        if listRow(tr("This device's name"), detail = prefs.syncName, key = "syncname").clicked: discard
+        if listRow(tr("Where"), detail = whereWords(), key = "syncwhere").clicked: discard
         if go0("Look Again Now", detail = (if syncBusy(): tr("Looking") elif syncAt > 0: tr("Looked a moment ago") else: "")): look()
         if go0("Send This Tab to a Device"): act(acSendTo)
         if go0("Turn This Off"): endSync()
@@ -261,11 +261,11 @@ proc devPanel*(r: Rect) =
           prefs.serveKey = ""
           serveNow()
           tell2("The key is new: copy the command again")
-        if tableRow(tr("Last used"), detail = (if servedAt == 0: tr("Not yet") else: $max(0, (ui.now - servedAt) div 60_000) & " " & tr("min ago")), key = "served").clicked: discard
+        if listRow(tr("Last used"), detail = (if servedAt == 0: tr("Not yet") else: $max(0, (ui.now - servedAt) div 60_000) & " " & tr("min ago")), key = "served").clicked: discard
     tableGroup("Your Scripts", "Run on the sites they are for, once the page is there. Only run what you wrote or trust: a script reads the page as you see it."):
       for i, l in prefs.scripts:
         let x = scriptOf(l)
-        if tableRow((if x.name.len > 0: x.name else: tr("Script")), detail = (if x.on: x.sites else: tr("Off")), accessory = taChevron, key = "script" & $i).clicked:
+        if listRow((if x.name.len > 0: x.name else: tr("Script")), detail = (if x.on: x.sites else: tr("Off")), accessory = taChevron, key = "script" & $i).clicked:
           scriptAt = i
           scriptNow = x
           scriptOpen = true

@@ -1834,7 +1834,6 @@ proc said(event: string; j: JsonNode) =
     else: pull = (id, by, far)
   of "shape":
     if onShape != nil: onShape()
-  of "device": deviceChanged()
   of "battery":
     charge = Battery(level: j{"level"}.getInt, charging: j{"charging"}.getBool)
     chargeCame = true

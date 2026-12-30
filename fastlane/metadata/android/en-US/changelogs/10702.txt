@@ -1,0 +1,4 @@
+• Settings and lists no longer flash as you scroll them on a phone, and move more smoothly
+• Typing an address: the right keyboard, no spaces put in, and answers from the first letter on
+• Long names in the settings are whole on a phone
+• On Android 16 with three buttons, one press of Back is one Back

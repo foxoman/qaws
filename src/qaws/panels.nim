@@ -457,11 +457,14 @@ proc pick*(title: string; v: var int; names: openArray[string]; glyph = ""): boo
   if w > r.w * 58 div 100:
     # (no room for them all: the one chosen, the others in a menu)
     let h = control(idOfLabel("qaws:pick", title), r, arButton, title, names[clamp(v, 0, names.high)], focusable = false)
-    if h.down or (h.hover and canHover()): fill(r, onGround(if h.down: 20 else: 9))
+    if pressSeen(h) or (h.hover and canHover()): fill(r, onGround(if pressSeen(h): 20 else: 9))
     let st = style(size = 0.94)
     let now = tr(names[clamp(v, 0, names.high)])
     let nw = min(textWidth(now, st), r.w div 2)
-    say(x, midY(r), tr(title), pal.ink, w = r.w - nw - (x - r.x) - dp(48))
+    # (a long name set a little smaller, before it is cut)
+    let room = r.w - nw - (x - r.x) - dp(48)
+    let ts = style(size = clamp(float(room) / float(max(1, textWidth(tr(title)))), 0.84, 1.0))
+    say(x, midY(r, ts), tr(title), pal.ink, ts, w = room)
     say(r.x + r.w - nw - dp(36), midY(r, st), now, pal.soft, st, w = nw + dp(2))
     icon("chevron-down", r.x + r.w - dp(20), r.y + r.h div 2, dp(16), pal.soft)
     let key = "qaws:pick " & title
@@ -484,12 +487,19 @@ proc pick*(title: string; v: var int; names: openArray[string]; glyph = ""): boo
   if result: v = k[][]
   discard popFrame()
 
+proc switchRow(title: string; v: var bool; subtitle = ""): bool =
+  ## The kit's row with a switch. A name longer than the room before the switch is set smaller: it ran on under it.
+  let room = layoutWidth() - dp(100)
+  let w = textWidth(tr(title))
+  if w <= room: return tableSwitch(title, v, subtitle = subtitle)
+  withTextStyle(style(size = max(0.72, float(room) / float(w)))): result = tableSwitch(title, v, subtitle = subtitle)
+
 proc sw*(title: string; v: var bool; glyph = ""; about = ""): bool =
   spot(title)
   if about.len == 0 or (not phoneNow and textWidth(tr(about)) < layoutWidth() - dp(100)):
-    return tableSwitch(title, v, subtitle = (if about.len > 0: tr(about) else: ""))
+    return switchRow(title, v, if about.len > 0: tr(about) else: "")
   # (more than fits beside the switch: what it is about in as many lines as it takes)
-  result = tableSwitch(title, v)
+  result = switchRow(title, v)
   let st = addr state(idOfLabel("qaws:about", title))
   let r = place(0, max(dp(20), st.aux), fill = true)
   pushFrame(rect(r.x + dp(16), r.y - dp(4), r.w - dp(80), 0))
@@ -512,7 +522,7 @@ template inGroup*(h: int; body: untyped) =
 proc go0*(title: string; detail = ""; subtitle = ""; key = ""): bool =
   ## A row that is pressed.
   spot(title)
-  tableRow(tr(title), detail = detail, subtitle = subtitle, accessory = taChevron, key = (if key.len > 0: key else: title)).clicked
+  listRow(tr(title), detail = detail, subtitle = subtitle, accessory = taChevron, key = (if key.len > 0: key else: title)).clicked
 
 proc told*(changed0: bool) =
   if changed0:
@@ -631,7 +641,7 @@ proc settingsPanel*(r: Rect) =
         tableGroup "":
           for k in 0 ..< min(l.len, 14):
             let x = AllSettings[l[k][1]]
-            if tableRow(tr(x.title), detail = tr(SetTabs[x.tab]), accessory = taChevron, key = "found" & $l[k][1]).clicked:
+            if listRow(tr(x.title), detail = tr(SetTabs[x.tab]), accessory = taChevron, key = "found" & $l[k][1]).clicked:
               openSetting(l[k][1])
               setFind = ""
     discard popFrame()
@@ -689,8 +699,8 @@ proc settingsPanel*(r: Rect) =
           let q = inset(c, dp(3))
           if on: roundRect(q, dpf(12), withAlpha(pal.accent, if pal.dark: 80 else: 40)) elif h.hover and canHover(): roundRect(q, dpf(12), onGround(12))
           icon(glyph, c.x + c.w div 2, c.y + dp(20), dp(19), if on: pal.accent else: pal.ink)
-          let st = style(size = 0.78)
           let words = tr(name)
+          let st = style(size = 0.78 * min(1.0, float(c.w - dp(4)) / float(max(1, textWidth(words, style(size = 0.78))))))
           let ww = min(textWidth(words, st), c.w - dp(4))
           say(c.x + (c.w - ww) div 2, c.y + dp(36), words, if on: pal.accent else: pal.soft, st, w = ww + dp(2))
           if h.clicked:
@@ -711,14 +721,14 @@ proc settingsPanel*(r: Rect) =
               tellNames()
         for i in countdown(prefs.seenBy.high, 0):
           let x = prefs.seenBy[i]
-          if tableRow(x.site, detail = tr(SeenNames[clamp(x.who, 0, SeenWords)]), accessory = taChevron, key = "seen" & x.site).clicked:
+          if listRow(x.site, detail = tr(SeenNames[clamp(x.who, 0, SeenWords)]), accessory = taChevron, key = "seen" & x.site).clicked:
             prefs.seenBy.delete(i)
             told(true)
             tellNames()
             tell2(tr("As every site again:") & " " & x.site)
       tableGroup "":
         if pick("Pull Down to Reload", prefs.pull, ["On a Phone", "Always", "Never"], "rotate-cw"): told(true)
-        if sw("Show Sites You Visit on the Start Page", prefs.startSites, about = "And the pages you had open. Never in a private space."): prefsChanged()
+        if sw("Sites You Visit on the Start Page", prefs.startSites, about = "And the pages you had open. Never in a private space."): prefsChanged()
         if pick("Qaws Opens On", prefs.startsWith, ["The Last Tab", "A New Tab"], "house"): prefsChanged()
         if sw("Tips", prefs.tips, about = "Short hints, each shown once when it is useful."): prefsChanged()
       tableGroup "Text in Pages":
@@ -749,11 +759,11 @@ proc settingsPanel*(r: Rect) =
           var names: seq[string]
           for (n, _) in Helpers: names.add n
           if combo(names, prefs.helper, w = min(dp(300), body0.w - dp(40))): prefsChanged()
-      tableGroup("Search Inside a Site", "In the command bar type a site or its short word and press Tab, or its button: then what you type is looked for there. \"yt\" and a space, or !yt anywhere, do the same. Dozens of sites are known already."):
+      tableGroup("Search Inside a Site", "In the command bar type a site or its short word and press Tab, or its button: then what you type is looked for there. !yt anywhere does the same, and \"yt\" before the words offers it. Dozens of sites are known already."):
         var gone = -1
         for i, q in prefs.quick:
           let s = site2Of(q)
-          if s.url.len > 0 and tableRow(s.word, detail = s.name, subtitle = shown(s.url), key = "quick" & $i).clicked: gone = i
+          if s.url.len > 0 and listRow(s.word, detail = s.name, subtitle = shown(s.url), key = "quick" & $i).clicked: gone = i
         if gone >= 0:
           let was = prefs.quick[gone]
           prefs.quick.delete(gone)
@@ -764,7 +774,7 @@ proc settingsPanel*(r: Rect) =
           if go0("Sites Learned", detail = $prefs.sites.len): sitesOpen = true
         inGroup(dp(54)):
           ui.m.gap = dp(8)
-          row([dp(110), -1, 0]):
+          row([110, -1, 0]):
             discard edit(quickWord, hint = tr("Word"), h = dp(42))
             discard edit(quickTo, hint = "https://example.com/?q=%s", h = dp(42))
             if button("Add", enabled = quickWord.strip.len > 0 and quickTo.strip.len > 3, h = dp(42)):
@@ -774,7 +784,7 @@ proc settingsPanel*(r: Rect) =
               quickTo = ""
               prefsChanged()
       tableGroup "Default Browser":
-        if tableRow(if isDefaultNow(): tr("Qaws opens your links") else: tr("Make Qaws the Default Browser"), accessory = taChevron).clicked: ask("default")
+        if listRow(if isDefaultNow(): tr("Qaws opens your links") else: tr("Make Qaws the Default Browser"), accessory = taChevron).clicked: ask("default")
         if pick("Links From Other Apps", prefs.links, ["Quick Window", "New Tab"], "external-link"): prefsChanged()
         if go0("Rules for Links", detail = (if m.routes.len > 0: $m.routes.len else: "")): act(acRules)
       tableGroup("Money and Measures", "Type 100 usd, 5 km in miles or 72 f in the command bar. The day's rates come from a free public list."):
@@ -802,7 +812,7 @@ proc settingsPanel*(r: Rect) =
       tableGroup "":
         if go0("Speed Test", subtitle = tr("How fast Qaws is on this device, and what would help")): act(acSpeed)
       tableGroup("Drawing", "Pages and the app are both drawn by the graphics card. Qaws never falls back to the processor by itself."):
-        if tableRow(tr("Drawn By"), detail = gpuDescription()).clicked: discard
+        if listRow(tr("Drawn By"), detail = gpuDescription()).clicked: discard
         if pick("Draw With", prefs.draw, ["Automatic", "OpenGL"], "monitor"):
           prefsChanged()
           tell2("Works the next time Qaws opens")
@@ -854,7 +864,7 @@ proc settingsPanel*(r: Rect) =
           rulesOpen = true
         if prefs.spared.len > 0:
           for s in prefs.spared:
-            if tableRow(s, detail = tr("let be"), accessory = taNone, key = "spare" & s).clicked:
+            if listRow(s, detail = tr("let be"), accessory = taNone, key = "spare" & s).clicked:
               spare(s, false)
               break
       tableGroup "Connections":
@@ -929,7 +939,7 @@ proc settingsPanel*(r: Rect) =
       tableGroup("Links Kept in a Space", "Also on a site's own card: Always Open Here."):
         if go0("Rules for Links", detail = (if m.routes.len > 0: $m.routes.len else: tr("None yet")), key = "rules2"): act(acRules)
       tableGroup "Sites With a Style of Their Own":
-        if m.styles.len == 0: (discard tableRow(tr("None yet"), enabled = false, key = "nonestyles"))
+        if m.styles.len == 0: (discard listRow(tr("None yet"), enabled = false, key = "nonestyles"))
         for i in 0 ..< m.styles.len:
           var on = m.styles[i].on
           if tableSwitch(m.styles[i].site, on):
@@ -942,7 +952,7 @@ proc settingsPanel*(r: Rect) =
       tableGroup("Spaces", "Press one to change its name, icon, color and sign-ins."):
         for i in 0 ..< m.spaces.len:
           if m.spaces[i].private: continue
-          if tableRow(m.spaces[i].name, detail = $(m.spaces[i].pinned.len + m.spaces[i].today.len) & " " & tr("tabs"), accessory = taChevron, key = "space" & $m.spaces[i].id).clicked:
+          if listRow(m.spaces[i].name, detail = $(m.spaces[i].pinned.len + m.spaces[i].today.len) & " " & tr("tabs"), accessory = taChevron, key = "space" & $m.spaces[i].id).clicked:
             goSpace(i)
             spaceEdit = i
         if go0("New Space"): act(acNewSpace)
@@ -952,14 +962,14 @@ proc settingsPanel*(r: Rect) =
       if not fromStore:
         renewCard()
         tableGroup "":
-          if tableRow(tr("Version"), detail = renewWords(), accessory = taChevron, key = "renew").clicked: lookForNewer(asked = true)
+          if listRow(tr("Version"), detail = renewWords(), accessory = taChevron, key = "renew").clicked: lookForNewer(asked = true)
           if sw("Look for New Versions", prefs.renew, about = "Once a day, on the project's page at GitHub."): prefsChanged()
         if renewing == rsFailed and renewWhy.len > 0: paragraph(renewWhy, color = pal.soft)
       tableGroup "":
         if go0("Tips and Gestures"): act(acTips)
         if go0("Privacy Policy"): newTab(PolicyAt)
-        if tableRow(tr("Engine"), detail = "GeckoView " & engineVersion).clicked: discard
-        if tableRow(tr("Developed by"), detail = "Sultan Al Isaiee  @foxoman").clicked: newTab("https://www.foxoman.net")
+        if listRow(tr("Engine"), detail = "GeckoView " & engineVersion).clicked: discard
+        if listRow(tr("Developed by"), detail = "Sultan Al Isaiee  @foxoman").clicked: newTab("https://www.foxoman.net")
         if go0("Source Code"): newTab(Home)
         if go0("Licences"): newTab("about:license")
         if go0("Every Setting of the Engine"): newTab("about:config")
@@ -1136,14 +1146,14 @@ proc spaceCard*() =
     let q = rect(g.x + (k mod cols) * c, g.y + (k div cols) * c, c, c)
     let h = control(idOfLabel("qaws:spaceicon", n), q, arRadioButton, n, focusable = false, checked = s.icon == n)
     if s.icon == n: roundRect(inset(q, dp(3)), dpf(10), pal.accent)
-    elif h.down or (h.hover and canHover()): roundRect(inset(q, dp(3)), dpf(10), onGround(16))
+    elif pressSeen(h) or (h.hover and canHover()): roundRect(inset(q, dp(3)), dpf(10), onGround(16))
     icon(n, q.x + c div 2, q.y + c div 2, dp(18), if s.icon == n: pal.onAccent else: pal.ink)
     if h.clicked:
       s.icon = n
       changed()
     inc k
   # (or a photo of one's own: the picker is the system's)
-  row([dp(52), -1, dp(90)]):
+  row([52, -1, 90]):
     let q = place(dp(46), dp(46))
     if isPhoto(s.icon):
       ring(float(q.x) + dpf(23), float(q.y) + dpf(23), dpf(23), dpf(2), pal.accent)
@@ -1251,7 +1261,7 @@ proc spaceCard*() =
     if activeId() > 0: wake(activeId())
   label("Sign in to a site twice, once in each space. Favorites go with the sign-ins.", color = pal.soft)
   space(dp(8))
-  row([0, -1, dp(120)]):
+  row([0, -1, 120]):
     if button("Delete", enabled = m.spaces.len > 1, h = dp(42)):
       spaceEdit = -1
       dropSpaceAt(i)
@@ -1287,7 +1297,7 @@ proc styleCard*(area: Rect) =
   pushFrame(rect(r.x + dp(18), r.y + dp(12), r.w - dp(36), 0))
   beginScroll(r.h - dp(20), "qaws:stylecard", framed = false)
   let y0 = layoutY()
-  row([-1, dp(36)]):
+  row([-1, 36]):
     label(styleFor, bold = true)
     if iconButton("stylex", "x", "Done", place(dp(32), dp(32)), ink = pal.soft).clicked: endStyle()
   if styleFor.len > 0:
@@ -1368,7 +1378,7 @@ proc ownDialogs*() =
     beginScroll(min(ui.h div 2, dp(12) + l * dp(48)), "qaws:sitesmet", framed = false)
     for i in 0 ..< l:
       let s = site2Of(prefs.sites[i])
-      if tableRow(s.name, detail = s.word, subtitle = shown(s.url), key = "met" & $i).clicked: gone = i
+      if listRow(s.name, detail = s.word, subtitle = shown(s.url), key = "met" & $i).clicked: gone = i
     endScroll()
     if gone >= 0:
       prefs.sites.delete(gone)
@@ -1444,7 +1454,7 @@ proc ownDialogs*() =
     for k, n in SpaceIcons:
       let q = rect(g.x + (k mod cols) * c, g.y + (k div cols) * c, c, c)
       let h = control(idOfLabel("qaws:rowicon", n), q, arButton, n, focusable = false)
-      if h.down or (h.hover and canHover()): roundRect(inset(q, dp(3)), dpf(10), onGround(18))
+      if pressSeen(h) or (h.hover and canHover()): roundRect(inset(q, dp(3)), dpf(10), onGround(18))
       icon(n, q.x + c div 2, q.y + c div 2, dp(20), pal.ink)
       if h.clicked:
         withRow(m, iconFor, r): r.glyph = n
@@ -1539,7 +1549,7 @@ proc spacesPanel*(r: Rect) =
             let hx = interact(id, rr, focusable = false)
             accessNode(arListItem, row.label, id = id, r = rr)
             if m.spaces[i].active == row.id: roundRect(rr, dpf(10), p.active)
-            elif hx.down or (hx.hover and canHover()): roundRect(rr, dpf(10), withAlpha(p.ink, 20))
+            elif pressSeen(hx) or (hx.hover and canHover()): roundRect(rr, dpf(10), withAlpha(p.ink, 20))
             drawRowIcon(row, rect(rr.x + dp(8), rr.y + dp(10), dp(18), dp(18)), dim = part == 0 and live(row.id) == nil)
             let bx = rect(rr.x + rr.w - dp(32), rr.y + dp(5), dp(28), dp(28))
             say(rr.x + dp(34), midY(rr), row.label, p.ink, w = rr.w - dp(70))
@@ -1573,9 +1583,9 @@ proc welcome*(r: Rect) =
   say(t.x, t.y, if arabic: "قوس" else: "Qaws", pal.ink, st, w = t.w, align = 1)
   let sub = place(0, dp(56), fill = true)
   say(sub.x, sub.y, tr("Everything on the web, one calm window."), pal.soft, style(size = 1.1), w = sub.w, align = 1)
-  if tableRow(tr("Bring In Your Bookmarks"), subtitle = tr("From any browser, or Arc's own sidebar"), accessory = taChevron).clicked: importOpen = true
+  if listRow(tr("Bring In Your Bookmarks"), subtitle = tr("From any browser, or Arc's own sidebar"), accessory = taChevron).clicked: importOpen = true
   if go0("Bring In Your Passwords", subtitle = tr("From Chrome, Firefox or a password app")): act(acBring)
-  if tableRow(tr("Put In uBlock Origin"), subtitle = tr("The ad blocker most people want beside the built-in one"), accessory = taChevron).clicked:
+  if listRow(tr("Put In uBlock Origin"), subtitle = tr("The ad blocker most people want beside the built-in one"), accessory = taChevron).clicked:
     ask("ext.install", "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi")
   if go0("Make Qaws the Default Browser"): ask("default")
   space(dp(14))

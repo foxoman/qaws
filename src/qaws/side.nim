@@ -127,7 +127,7 @@ proc drawTab(r: Rect; row: Row; sec: Section; shownRow, narrow: bool) =
     let here = drag.on and drag.id == row.id
     let hot = animated(if h.hover and canHover() and not drag.on: 1.0 else: 0.0, 110)
     if shownRow: roundRect(r, dpf(12), if here: withAlpha(pal.active, 90) else: pal.active)
-    elif h.down or hot > 0.01: roundRect(r, dpf(12), onGround(if h.down: 26 else: int(15 * hot)))
+    elif pressSeen(h) or hot > 0.01: roundRect(r, dpf(12), onGround(if pressSeen(h): 26 else: int(15 * hot)))
     let ink = if here: withAlpha(pal.ink, 90) elif shownRow: pal.activeInk else: pal.ink
     let icon = dp(18)
     let pad = dp(if narrow: 8 else: 11)
@@ -204,7 +204,7 @@ proc drawFolder(r: Rect; row: Row; i: int; space: int) =
     let hot = animated(if h.hover and canHover() and not drag.on: 1.0 else: 0.0, 110)
     let into = drag.on and dropOn.folder == row.id
     if into: roundRect(r, dpf(12), withAlpha(pal.accent, 60))
-    elif h.down or hot > 0.01: roundRect(r, dpf(12), onGround(if h.down: 26 else: int(15 * hot)))
+    elif pressSeen(h) or hot > 0.01: roundRect(r, dpf(12), onGround(if pressSeen(h): 26 else: int(15 * hot)))
     let icon = dp(18)
     let ir = mir(rect(r.x + dp(11), r.y + (r.h - icon) div 2, icon, icon), r)
     if row.glyph.len > 0: drawGlyph(row.glyph, ir.x + icon div 2, ir.y + icon div 2, icon, pal.ink)
@@ -349,7 +349,7 @@ proc list(area: Rect; space: int) =
     block:
       let r = place(0, H, fill = true)
       let h = control(idOfLabel("qaws:newtab", $sp.id), r, arButton, "New Tab", focusable = false)
-      if h.down or (h.hover and canHover()): roundRect(r, dpf(12), onGround(if h.down: 26 else: 15))
+      if pressSeen(h) or (h.hover and canHover()): roundRect(r, dpf(12), onGround(if pressSeen(h): 26 else: 15))
       icon("plus", mir(rect(r.x + dp(11), r.y, dp(18), r.h), r).x + dp(9), r.y + r.h div 2, dp(18), pal.soft)
       let room = r.w - dp(50)
       say(r.x + dp(39), midY(r), tr("New Tab"), pal.soft, w = room)
@@ -412,7 +412,7 @@ proc favorites(area: Rect): int =
       if hit.hover and canHover(): ui.tip = row.label
       let on = m.cur.active == row.id and onTop == pnNone
       let hot = animated(if hit.hover and canHover(): 1.0 else: 0.0, 110)
-      roundRect(r, dpf(14), if on: pal.active else: onGround(17 + int(12 * hot) + (if hit.down: 14 else: 0)))
+      roundRect(r, dpf(14), if on: pal.active else: onGround(17 + int(12 * hot) + (if pressSeen(hit): 14 else: 0)))
       let l0 = live(row.id)
       let awake = l0 != nil and l0.started and not l0.asleep
       let s = dp(22)
@@ -536,7 +536,7 @@ proc spaceStrip(r: Rect) =
       let on = i == m.at
       let to = drag.on and dropSpace == i
       if to: roundRect(inset(c, dp(2)), dpf(13), withAlpha(pal.accent, 90))
-      elif not on and (h.down or (h.hover and canHover())): roundRect(inset(c, dp(2)), dpf(13), onGround(if h.down: 28 else: 13))
+      elif not on and (pressSeen(h) or (h.hover and canHover())): roundRect(inset(c, dp(2)), dpf(13), onGround(if pressSeen(h): 28 else: 13))
       let ink = if on: pal.ink else: pal.soft
       drawSpaceIcon(s, c.x + c.w div 2, c.y + dp(17), dp(18), ink)
       let st = style(bold = on, size = 0.74)
@@ -584,7 +584,7 @@ proc dock(r: Rect; spaces = true) =
       if h.hover and canHover(): ui.tip = s.name
       let on = i == m.at
       let to = drag.on and dropSpace == i
-      if to or on or h.down: roundRect(inset(cr, dp(2)), dpf(10), if to: withAlpha(pal.accent, 70) else: onGround(if h.down: 30 else: 18))
+      if to or on or pressSeen(h): roundRect(inset(cr, dp(2)), dpf(10), if to: withAlpha(pal.accent, 70) else: onGround(if pressSeen(h): 30 else: 18))
       drawSpaceIcon(s, cr.x + cr.w div 2, cr.y + cr.h div 2, dp(17), if on: pal.ink else: withAlpha(pal.soft, 150))
       if h.clicked: goSpace(i)
       if h.held:
@@ -905,7 +905,7 @@ proc drawRail*(r: Rect) =
         if h.hover and canHover(): ui.tip = row.label
         let on = row.id in panes() and onTop == pnNone
         if on: roundRect(q, dpf(12), pal.active)
-        elif h.down or (h.hover and canHover()): roundRect(q, dpf(12), onGround(if h.down: 26 else: 15))
+        elif pressSeen(h) or (h.hover and canHover()): roundRect(q, dpf(12), onGround(if pressSeen(h): 26 else: 15))
         let l = live(row.id)
         let awake = l != nil and l.started and not l.asleep
         let s = dp(20)

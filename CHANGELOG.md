@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.7.2
+
+Settings and lists stand still on a phone (#1)
+
+- A row under the finger lit up as each scroll began, and went out again: Settings, a site's card, the tabs and every
+  other list flashed. A row shows now that it is pressed once the finger rests on it, as Android's own do.
+- On a phone's fine screen a list moved in steps of four of the screen's points, and shivered when it was drawn slowly.
+  It moves in steps of two now, as on a tablet, and the lines are finer.
+- Names too long for a phone no longer run under their switch, and the ones that were cut are whole.
+
+Typing an address on a phone
+
+- The keyboard is an address's: "/" and Go on it, no space put after "www.", no word put right.
+- Where a keyboard holds a word back until it is done, the bar finds as you type all the same. The hint no longer shows
+  through what you type.
+- "yt cats" offers YouTube's own search. The settings had promised it.
+
+One press of Back is one Back
+
+- On Android 16, with the three buttons at the foot of the screen, one press of Back could count as two: the first closed
+  a card, the second Qaws. The swipe was right all along.
+
+Built without Google's NDK
+
+- Qaws is built with Retro Nim UI 0.99.58 and the Android files that kit carries, here and at GitHub. GitHub's builds had
+  used the NDK of its machines so far. The Android SDK is still needed, for GeckoView and the Java.
+- The kit asks Android for light or dark and for the language only when they change, which Qaws had to see to by itself.
+
 ## 1.7.1
 
 3D pages open again

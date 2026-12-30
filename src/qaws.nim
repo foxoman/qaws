@@ -39,7 +39,7 @@ var
 
 proc language() =
   ## The interface in the person's language: Arabic is mirrored.
-  let want = if prefs.lang == 1: 1 elif prefs.lang == 2: 2 elif deviceLanguage().startsWith("ar"): 2 else: 1
+  let want = if prefs.lang == 1: 1 elif prefs.lang == 2: 2 elif systemLanguage().startsWith("ar"): 2 else: 1
   if want == langOf: return
   langOf = want
   arabic = want == 2
@@ -48,6 +48,7 @@ proc language() =
 
 proc screenKind() =
   ## A phone's screen or a tablet's -- a folding phone has one of each --: sites are told which.
+  fitUnit()                        # (each frame: how fine a screen is comes a moment after how large it is)
   if shapeWas == (ui.w, ui.h): return
   shapeWas = (ui.w, ui.h)
   let small = when defined(android): ask("small") == "1" else: min(ui.w, ui.h) < dp(600)
@@ -212,13 +213,13 @@ if not prefs.apart and driverFell(peekFaults()):
   prefsChanged()
 if prefs.draw == 1: setGpuApis([gaGl])
 setBareWindow()
+unitNow = fineUnit()
 systemFiles(true)                  # (files opened and saved through the device's own file manager)
 
-app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu:
+app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNow.zoom, scale = unitNow.scale:
   if not ready: begin()
   if away and not ui.paused:
     away = false
-    deviceChanged()
     ask("rest")
     renewBack()
   when defined(qawsLog):

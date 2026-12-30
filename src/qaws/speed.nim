@@ -299,15 +299,15 @@ proc speedPage*(r: Rect) =
     tableGroup "What Would Help":
       for a in l:
         if a.press.len > 0:
-          if tableRow(tr(a.press), subtitle = tr(a.text), accessory = taChevron, key = "advice" & $a.what).clicked: follow(a.what)
-        else: (discard tableRow(tr("Draw With"), subtitle = tr(a.text), key = "advice" & $a.what))
+          if listRow(tr(a.press), subtitle = tr(a.text), accessory = taChevron, key = "advice" & $a.what).clicked: follow(a.what)
+        else: (discard listRow(tr("Draw With"), subtitle = tr(a.text), key = "advice" & $a.what))
   elif probed != nil:
     space(dp(8))
     paragraph("Everything that makes Qaws faster is already on.", color = pal.soft)
   if processes.len > 0:
     space(dp(4))
     tableGroup("Memory, by Process", "Web pages may use more than one process. Each includes its share of the memory they have in common."):
-      for i, p in processes: (discard tableRow(tr(p.name), detail = $p.mb & " MB", key = "proc" & $i))
+      for i, p in processes: (discard listRow(tr(p.name), detail = $p.mb & " MB", key = "proc" & $i))
   space(dp(20))
   discard popFrame()
   endScroll()

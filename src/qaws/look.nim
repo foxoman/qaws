@@ -6,6 +6,7 @@
 
 import std/[math, tables, os, strutils, hashes, json, times, base64]
 import retroui, retroui/[motion, jobs, imaging, picture]
+from retroui/uirelays/screen import getWindowLayout
 from retroui/system import systemLanguage
 import model, state, omni, answers, icons, engine
 export icons
@@ -104,30 +105,28 @@ proc paletteOn*(ground: Color; accent: Color; much: int): Palette =
     result.accent = hsl(ah0, sa, al)
   result.onAccent = if contrast(result.accent, color(255, 255, 255)) >= 4.0: color(255, 255, 255) else: color(16, 17, 22)
 
-var nightNow* = -1                 ## the device is light (0) or dark (1), as it last said; -1: to be asked
+proc fineUnit*(): tuple[zoom, scale: int] =
+  ## What everything is laid out and scrolled in: whole units of two of the screen's points at most, the sizes made up
+  ## for in percent. By itself the kit takes four on a phone's fine screen, and a page drawn along slowly shivered.
+  ## (0, 0: as the kit has it, which is as fine.)
+  let s = getWindowLayout().uiScale
+  if s >= 250: (2, s div 2) else: (0, 0)
+
+var unitNow*: tuple[zoom, scale: int]
+
+proc fitUnit*() =
+  ## ... on the screen the window is on now: a folding phone has two, and one may be set larger.
+  let u = fineUnit()
+  if u == unitNow: return
+  unitNow = u
+  setUiScale(if u.scale > 0: u.scale else: 100)
+  setZoom(u.zoom)
+  ui.redraw = true
 
 proc isDark*(): bool =
   if prefs.theme == 1: return false
   if prefs.theme == 2: return true
-  when defined(android):
-    # (asked once, then told of each change by `Qaws.java`: the kit asks Android anew after every word of the
-    # engine's -- 5 ms each on a tablet, up to 28, two thirds of all the work of Qaws's own frames)
-    if nightNow < 0: nightNow = ord(systemDarkMode())
-    nightNow == 1
-  else: systemDarkMode()
-
-var tongueNow = ""                 # (the device's language, asked once in the same way)
-
-proc deviceLanguage*(): string =
-  when defined(android):
-    if tongueNow.len == 0: tongueNow = systemLanguage()
-    tongueNow
-  else: systemLanguage()
-
-proc deviceChanged*() =
-  ## The device's look or language is another, or may be: asked again, once.
-  nightNow = -1
-  tongueNow = ""
+  systemDarkMode()
 
 var
   pal*: Palette                    ## the colors now
@@ -355,6 +354,27 @@ proc spin*(cx, cy, size: int; c: Color) =
   ring(float(cx), float(cy), r, w, withAlpha(c, max(2, int(c.a) div 5)))
   arc(float(cx), float(cy), r, a, a + PI * 0.6, w, c)
   if prefs.motion: wakeIn(100 - ui.now mod 100)
+
+const PressWait = 90               ## (ms; Android's own lists wait as long)
+
+proc pressYoung*(): bool =
+  ## A finger that came down a moment ago, and may be about to scroll.
+  let since = heldFor()
+  result = finger() and ui.mouseDown and since < PressWait
+  if result: wakeIn(PressWait - since)
+
+proc pressSeen*(h: Hit): bool = h.down and not pressYoung()
+  ## What lies in a list shows that it is pressed once the finger rests on it. Shown at once, each scroll began with
+  ## a row that lit up and went out again.
+
+template listRow*(args: varargs[untyped]): untyped =
+  ## The kit's row (`tableRow`), its press shown in the same way.
+  block:
+    let held = ui.mouseDown
+    if pressYoung(): ui.mouseDown = false
+    let row = tableRow(args)
+    ui.mouseDown = held
+    row
 
 proc iconButton*(key, glyph, tip: string; r: Rect; ink = Color(); on = false; enabled = true; size = 18; radius = 10.0): Press {.discardable.} =
   ## A button that is an icon: its veil under the pointer, its name for a screen reader and as a tip.

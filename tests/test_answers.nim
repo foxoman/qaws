@@ -24,6 +24,8 @@ doAssert siteFor("yt", own, []).name == "Mine" and searchIn(own[0], "a b&c") == 
 doAssert site2Of("yt\thttps://a.test/%s").name == "a.test" and site2Of(toLine(own[0])) == own[0]
 let b = bang("cats !yt", [], [])
 doAssert b.ok and b.site.name == "YouTube" and b.words == "cats" and bang("!zz cats", [], []).site.url.startsWith("https://duckduckgo.com/?q=%21zz") and not bang("hey!", [], []).ok and not bang("!yt", [], []).ok
+let g = begun("yt cats and dogs", [], [])
+doAssert g.ok and g.site.name == "YouTube" and g.words == "cats and dogs" and not begun("yt", [], []).ok and not begun("yt ", [], []).ok and not begun("cats yt", [], []).ok
 doAssert wordFor("www.example.com", []) == "exam" and wordFor("ab.io", []) == "ab"
 doAssert searched("https://www.google.com/search?q=nim%20lang&hl=en") == "nim lang" and searched("https://duckduckgo.com/?q=a+b") == "a b"
 doAssert searched("https://www.google.com/maps/search/x?q=1") == "" and searched("https://nim-lang.org/?q=x") == ""

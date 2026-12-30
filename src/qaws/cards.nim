@@ -154,7 +154,7 @@ proc drawOutline() =
       let h = control(idOfLabel("qaws:outline", $i), r, arListItem, x.text, focusable = false)
       let on = i == outlineHere
       if on: roundRect(r, dpf(10), withAlpha(pal.accent, if pal.dark: 60 else: 34))
-      elif h.down or (h.hover and canHover()): roundRect(r, dpf(10), onGround(if h.down: 24 else: 12))
+      elif pressSeen(h) or (h.hover and canHover()): roundRect(r, dpf(10), onGround(if pressSeen(h): 24 else: 12))
       let ind = dp(12) + min(4, x.level - top) * dp(16)
       let st = style(bold = x.level == top)
       say(r.x + ind, midY(r, st), x.text, if x.level > top + 1: pal.soft else: pal.ink, st, w = r.w - ind - dp(8))
@@ -182,7 +182,7 @@ proc drawRepair() =
     template way(glyph, title, about: string; doing: untyped) =
       let r = place(0, dp(58), fill = true)
       let h = control(idOfLabel("qaws:repair", title), r, arButton, title, focusable = false)
-      if h.down or (h.hover and canHover()): roundRect(r, dpf(12), onGround(if h.down: 24 else: 12))
+      if pressSeen(h) or (h.hover and canHover()): roundRect(r, dpf(12), onGround(if pressSeen(h): 24 else: 12))
       icon(glyph, rtl(rect(r.x + dp(8), r.y, dp(24), r.h), r).x + dp(12), r.y + r.h div 2, dp(20), pal.ink)
       say(r.x + dp(46), r.y + dp(9), tr(title), pal.ink, w = r.w - dp(54))
       say(r.x + dp(46), r.y + dp(9) + FontH + dp(2), tr(about), pal.soft, style(size = 0.86), w = r.w - dp(54))
@@ -237,7 +237,7 @@ proc drawSeen() =
       if i == SeenWords and prefs.seenWords.strip.len == 0: continue
       let r = place(0, dp(46), fill = true)
       let h = control(idOfLabel("qaws:seen", n), r, arButton, n, checked = i == now, focusable = false)
-      if h.down or (h.hover and canHover()): roundRect(r, dpf(12), onGround(if h.down: 24 else: 12))
+      if pressSeen(h) or (h.hover and canHover()): roundRect(r, dpf(12), onGround(if pressSeen(h): 24 else: 12))
       say(r.x + dp(12), midY(r), (if i == SeenOwn: tr("Qaws, as It Is") else: tr(n)), pal.ink, w = r.w - dp(56))
       if i == now: icon("check", rtl(rect(r.x + r.w - dp(32), r.y, dp(20), r.h), r).x + dp(10), r.y + r.h div 2, dp(18), pal.accent)
       if h.clicked and i != now:
@@ -376,7 +376,7 @@ proc drawPlaying() =
       let rr = rtl(rect(r.x + dp(48) + (if f.has: 3 else: 2) * (b + dp(4)), r.y, dp(62), b), r)
       let rh = control(idOfLabel("qaws:rate", $id), rr, arButton, "Speed", rateWords(f.rate), focusable = false)
       let st = style(bold = true, size = 0.9)
-      roundRect(rr, dpf(10), onGround(if rh.down: 30 elif rh.hover and canHover(): 18 else: 10))
+      roundRect(rr, dpf(10), onGround(if pressSeen(rh): 30 elif rh.hover and canHover(): 18 else: 10))
       say(rr.x, midY(rr, st), rateWords(f.rate), if f.rate != 1: pal.accent else: pal.soft, st, w = rr.w, align = 1)
       if rh.clicked:
         rateMenu = id
@@ -384,7 +384,7 @@ proc drawPlaying() =
       if f.live:
         let lr = rtl(rect(rr.x + rr.w + dp(6), r.y, dp(70), b), r)
         let lh = control(idOfLabel("qaws:live", $id), lr, arButton, "Live", focusable = false)
-        roundRect(lr, dpf(10), withAlpha(badColor(), if lh.down: 90 else: 40))
+        roundRect(lr, dpf(10), withAlpha(badColor(), if pressSeen(lh): 90 else: 40))
         say(lr.x, midY(lr, st), tr("Live"), pal.ink, st, w = lr.w, align = 1)
         if lh.clicked: film(id, "live")
       wakeIn(500)

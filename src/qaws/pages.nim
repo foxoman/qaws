@@ -564,7 +564,7 @@ proc rowSwitch(title: string; on: bool; key: string; glyph: string): bool =
   ## A line of the site's card with a switch; true when it is pressed.
   let r = place(0, dp(44), fill = true)
   let h = control(idOfLabel("qaws:site", key), r, arCheckBox, title, checked = on, focusable = false)
-  if h.down or (h.hover and canHover()): roundRect(r, dpf(10), onGround(if h.down: 24 else: 12))
+  if pressSeen(h) or (h.hover and canHover()): roundRect(r, dpf(10), onGround(if pressSeen(h): 24 else: 12))
   icon(glyph, rtl(rect(r.x + dp(8), r.y, dp(20), r.h), r).x + dp(10), r.y + r.h div 2, dp(18), pal.ink)
   let w = dp(42)
   let sr = rtl(rect(r.x + r.w - w - dp(8), r.y + (r.h - dp(24)) div 2, w, dp(24)), r)
@@ -578,7 +578,7 @@ proc rowSwitch(title: string; on: bool; key: string; glyph: string): bool =
 proc rowPress(title, glyph, key: string; more = ""): bool =
   let r = place(0, dp(44), fill = true)
   let h = control(idOfLabel("qaws:site", key), r, arButton, title, focusable = false)
-  if h.down or (h.hover and canHover()): roundRect(r, dpf(10), onGround(if h.down: 24 else: 12))
+  if pressSeen(h) or (h.hover and canHover()): roundRect(r, dpf(10), onGround(if pressSeen(h): 24 else: 12))
   icon(glyph, rtl(rect(r.x + dp(8), r.y, dp(20), r.h), r).x + dp(10), r.y + r.h div 2, dp(18), pal.ink)
   let mw = if more.len > 0: min(r.w div 2, textWidth(more, style(size = 0.9)) + dp(12)) else: 0
   say(r.x + dp(40), midY(r), tr(title), pal.ink, w = r.w - dp(48) - mw)
@@ -667,7 +667,7 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
       let (k, name, glyph) = PageTools[i]
       let c = rtl(rect(q.x + (i mod 4) * tw, q.y + dp(4) + (i div 4) * th, tw, th), q)
       let hit = control(idOfLabel("qaws:tile", name), c, arButton, name, focusable = false)
-      if hit.down or (hit.hover and canHover()): roundRect(inset(c, dp(2)), dpf(12), onGround(if hit.down: 24 else: 12))
+      if pressSeen(hit) or (hit.hover and canHover()): roundRect(inset(c, dp(2)), dpf(12), onGround(if pressSeen(hit): 24 else: 12))
       icon(glyph, c.x + c.w div 2, c.y + dp(22), dp(20), if k == acNotes and noteHere() > 0: pal.accent else: pal.ink)
       let words = tr(name)
       let ww = min(textWidth(words, st), c.w - dp(4))

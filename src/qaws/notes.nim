@@ -266,7 +266,7 @@ proc cell(n: Note; on: bool): (bool, bool) =
   let name = nameOf(n)
   accessNode(arListItem, name, id = id, r = r)
   if on: roundRect(r, dpf(12), withAlpha(pal.accent, if pal.dark: 70 else: 38))
-  elif h.down or (h.hover and canHover()): roundRect(r, dpf(12), onGround(if h.down: 24 else: 12))
+  elif pressSeen(h) or (h.hover and canHover()): roundRect(r, dpf(12), onGround(if pressSeen(h): 24 else: 12))
   let st = style(bold = true)
   let sm = style(size = 0.88)
   let x = r.x + dp(12)
