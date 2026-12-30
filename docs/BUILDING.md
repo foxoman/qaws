@@ -43,6 +43,9 @@ git commit -am "Qaws 1.6.1" && git tag v1.6.1
 git push origin main v1.6.1
 ```
 
+GitHub may let a run wait for hours. Should an older version's release come after a newer one's, the newer stays the
+latest: that is the one devices find.
+
 It signs with one of the repository's secrets, `ANDROID_KEY_PEM` (Settings, Secrets and variables, Actions, New
 repository secret): the text of the key's file, `~/.retro/android/debug-key.pem`, as it is or in base64.
 
