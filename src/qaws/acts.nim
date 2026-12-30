@@ -200,34 +200,42 @@ proc endPip*() =
 
 # ---- the tabs as they were gone to ------------------------------------------------------------------
 
+type Shown = tuple[id, space: int]      # (a tab gone to, and the space it was gone to in)
+
 var
-  recentTabs*: seq[int]            ## the tabs gone to, the last one first
-  trail: seq[int]                  # (... in the order they were, for back and forward through them)
+  recentTabs: seq[Shown]           # (the tabs gone to, the last one first)
+  trail: seq[Shown]                  # (... in the order they were, for back and forward through them)
   trailAt = -1
   trailing = false
   whySlept*: Table[int, string]    ## why a tab was put to sleep, for the list of what is awake
 
-proc noteShown(id: int) =
-  let i = recentTabs.find(id)
+proc noteShown(id, space: int) =
+  let x: Shown = (id, space)
+  let i = recentTabs.find(x)
   if i == 0: return
   if i > 0: recentTabs.delete(i)
-  recentTabs.insert(id, 0)
+  recentTabs.insert(x, 0)
   if recentTabs.len > 60: recentTabs.setLen(60)
   if trailing: return
   if trailAt < trail.high: trail.setLen(trailAt + 1)
-  trail.add id
+  trail.add x
   if trail.len > 100: trail.delete(0)
   trailAt = trail.high
 
+proc elsewhere(x: Shown): bool =
+  ## A tab gone to that is gone, or another space's own affair: one of its tabs, or a favorite as it was opened there.
+  let w = m.find(x.id)
+  if w.i < 0: return true
+  if w.section != scFavorites: return hiddenHere(w.space)
+  for i in 0 ..< m.spaces.len:
+    if m.spaces[i].id == x.space: return hiddenHere(i)
+  prefs.ownPast
+
 proc recentNow*(most: int): seq[int] =
   ## The tabs last used, the one on the screen first; after a start, by when they were last looked at.
-  proc hidden(id: int): bool =
-    # (another space's are its own affair)
-    let w = m.find(id)
-    w.i < 0 or (w.section != scFavorites and hiddenHere(w.space))
   if activeId() > 0: result.add activeId()
-  for id in recentTabs:
-    if id notin result and result.len < most and not hidden(id): result.add id
+  for x in recentTabs:
+    if x.id notin result and result.len < most and not elsewhere(x): result.add x.id
   if result.len >= most: return
   var l: seq[(int64, int)]
   template more(r: Row) =
@@ -236,7 +244,9 @@ proc recentNow*(most: int): seq[int] =
     if hiddenHere(k): continue
     for r in s.today: more(r)
     for r in s.pinned: more(r)
-  for f in m.favs: more(f.row)
+  # (a favorite does not say in which space it was used)
+  if not prefs.ownPast or m.spaces.len < 2:
+    for f in m.favs: more(f.row)
   l.sort()
   for (_, id) in l:
     if result.len < most: result.add id
@@ -255,8 +265,8 @@ proc show*(id: int) =
   if was > 0 and was != id:
     # (looked at until now: the one a start opened on, too)
     withRow(m, was, r): r.used = nowSec()
-    if recentTabs.len == 0: noteShown(was)
-  noteShown(id)
+    if recentTabs.len == 0: noteShown(was, m.cur.id)
+  noteShown(id, if w.section == scFavorites: m.cur.id else: m.spaces[w.space].id)
   # (a video that plays goes on in the small window as its tab is left; back in its tab, it is the page's)
   let l = live(was)
   if was > 0 and was != id and pip.id == 0 and popAsked.id == 0 and prefs.follow and l != nil and l.media.playing and
@@ -333,9 +343,7 @@ proc ownAhead(id: int; url: string; s: Space): bool =
 
 proc throughTabs*(d: int) =
   ## The tab one was in before this one (-1), or after it (1): as Back and Forward, but through the tabs.
-  proc passed(id: int): bool =
-    let w = m.find(id)
-    w.i < 0 or id == activeId() or (w.section != scFavorites and hiddenHere(w.space))
+  proc passed(x: Shown): bool = x.id == activeId() or elsewhere(x)
   var i = trailAt + d
   while i in 0 .. trail.high and passed(trail[i]): i += d
   if i notin 0 .. trail.high:
@@ -343,7 +351,7 @@ proc throughTabs*(d: int) =
     return
   trailAt = i
   trailing = true
-  show(trail[i])
+  show(trail[i].id)
   trailing = false
 
 # ---- what was done to the sidebar, undone --------------------------------------------------------------
@@ -1503,6 +1511,9 @@ proc act*(k: ActKind) =
   of acTips: onTop = pnTips
   of acSource: tell(a, "source")
   of acRecents:
+    if not switchOn and recentNow(8).len < 2:
+      tell2("Open another tab first")
+      return
     switchOn = not switchOn
     recentAt = min(1, recentNow(8).high)
     switchPressed = 0

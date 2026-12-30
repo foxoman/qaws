@@ -81,16 +81,6 @@ proc mayWords(what: string): (string, string, string) =
   of "network": ("globe", "reach devices on this network", "")
   else: ("settings", "use this device's hardware", "")
 
-proc twoLines*(s: string; w: int; st: TextStyle): (string, string) =
-  ## `s` on one line, or broken between two of its words where that is too narrow.
-  if textWidth(s, st) <= w: return (s, "")
-  var at = -1
-  for i, c in s:
-    if c == ' ':
-      if at >= 0 and textWidth(s[0 ..< i], st) > w: break
-      at = i
-  if at <= 0: (s, "") else: (s[0 ..< at], s[at + 1 .. ^1])
-
 proc head(glyph, title: string; site = "") =
   let st = style(bold = true, size = 1.1)
   let (title, more) = twoLines(title, cellRoom() - dp(52), st)

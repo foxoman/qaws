@@ -52,6 +52,17 @@ let shown = m.addTab("https://c.test/", "C", space = one)
 show(shown)
 doAssert m.at == one
 for id in recentNow(20): doAssert m.find(id).space == one, "another space's tab among the last used"
+# (a favorite is every space's, but was used where it was used)
+let fav = m.addTab("https://fav.test/", "F", space = one)
+m.move(fav, scFavorites, 0, 0)
+show(fav)
+doAssert fav in recentNow(20)
+m.at = two
+doAssert fav notin recentNow(20)
+show(fav)
+doAssert m.at == two and fav in recentNow(20)
+m.at = one
+m.spaces[one].active = shown
 prefs.ownPast = false
 doAssert recentNow(20).anyIt(m.find(it).space == two) and inSpace(m.spaces[two].id)
 prefs.ownPast = true

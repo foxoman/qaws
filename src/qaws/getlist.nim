@@ -24,13 +24,15 @@ proc sizeWords*(b: int64): string =
   elif b < 1024'i64 * 1024 * 1024: formatFloat(float(b) / 1048576, ffDecimal, 1) & " MB"
   else: formatFloat(float(b) / 1073741824, ffDecimal, 2) & " GB"
 
-proc line*(key, title, detail: string; url = ""; icon0 = ""; glyph = ""; act = ""; actTip = ""; meter = -1.0; right = ""; pic: Bitmap = nil): LineHit =
-  ## A line of a list: its picture, two lines of words, one button.
-  let r = place(0, dp(58), fill = true)
+proc line*(key, title, detail: string; url = ""; icon0 = ""; glyph = ""; act = ""; actTip = ""; meter = -1.0; right = ""; pic: Bitmap = nil; whole = false): LineHit =
+  ## A line of a list: its picture, two lines of words, one button. `whole`: what it says is not cut, but on one line more.
+  let small = style(size = 0.88)
+  let (detail, more) = if whole: twoLines(detail, cellRoom() - dp(if act.len > 0: 102 else: 62), small) else: (detail, "")
+  let r = place(0, dp(58) + (if more.len > 0: lineHeight(small) else: 0), fill = true)
   let id = idOfLabel("qaws:line", key)
   let h = control(id, r, arListItem, title, detail, focusable = false)
   if pressSeen(h) or (h.hover and canHover()): roundRect(r, dpf(12), onGround(if pressSeen(h): 20 else: 10))
-  let ir = rtl(rect(r.x + dp(12), r.y + dp(17), dp(24), dp(24)), r)
+  let ir = rtl(rect(r.x + dp(12), r.y + (r.h - dp(24)) div 2, dp(24), dp(24)), r)
   if pic != nil and pic.w > 0:
     let q = inset(ir, -dp(6))
     beginMask(q, dpf(9))
@@ -41,7 +43,7 @@ proc line*(key, title, detail: string; url = ""; icon0 = ""; glyph = ""; act = "
   var room = r.w - dp(62)
   var over = false
   if act.len > 0:
-    let br = rtl(rect(r.x + r.w - dp(46), r.y + dp(10), dp(38), dp(38)), r)
+    let br = rtl(rect(r.x + r.w - dp(46), r.y + (r.h - dp(38)) div 2, dp(38), dp(38)), r)
     over = mouseIn(br)
     result.done = iconButton("line" & key & act, act, actTip, br, ink = pal.soft, size = 17).clicked
     room -= dp(40)
@@ -52,7 +54,8 @@ proc line*(key, title, detail: string; url = ""; icon0 = ""; glyph = ""; act = "
     room -= w + dp(10)
   let x = r.x + dp(50)
   say(x, r.y + dp(10), title, pal.ink, w = room)
-  say(x, r.y + dp(10) + FontH + dp(2), detail, pal.soft, style(size = 0.88), w = room)
+  say(x, r.y + dp(10) + FontH + dp(2), detail, pal.soft, small, w = room)
+  if more.len > 0: say(x, r.y + dp(10) + FontH + dp(2) + lineHeight(small), more, pal.soft, small, w = room)
   if meter >= 0:
     let w = room
     roundRect(rect(x, r.y + r.h - dp(7), w, dp(3)), dpf(1.5), onGround(24))

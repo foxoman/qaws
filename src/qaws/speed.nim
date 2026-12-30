@@ -213,7 +213,9 @@ proc follow(what: int) =
 proc tile(r: Rect; name, big, unit, small: string; v: Verdict) =
   roundRect(r, dpf(16), onGround(if pal.dark: 16 else: 11))
   let st = style(size = 0.84)
-  say(r.x + dp(16), r.y + dp(12), tr(name), pal.soft, st, w = r.w - dp(60))
+  # (a long name set a little smaller, before it is cut)
+  let ns = style(size = 0.84 * clamp(float(r.w - dp(52)) / float(max(1, textWidth(tr(name), st))), 0.8, 1.0))
+  say(r.x + dp(16), r.y + dp(12), tr(name), pal.soft, ns, w = r.w - dp(50))
   let tone = case v
              of vGood: color(38, 160, 88)
              of vFair: color(222, 150, 30)
@@ -299,8 +301,8 @@ proc speedPage*(r: Rect) =
     tableGroup "What Would Help":
       for a in l:
         if a.press.len > 0:
-          if listRow(tr(a.press), subtitle = tr(a.text), accessory = taChevron, key = "advice" & $a.what).clicked: follow(a.what)
-        else: (discard listRow(tr("Draw With"), subtitle = tr(a.text), key = "advice" & $a.what))
+          if listRow(tr(a.press), subtitle = tr(a.text), lines = 4, accessory = taChevron, key = "advice" & $a.what).clicked: follow(a.what)
+        else: (discard listRow(tr("Draw With"), subtitle = tr(a.text), lines = 4, key = "advice" & $a.what))
   elif probed != nil:
     space(dp(8))
     paragraph("Everything that makes Qaws faster is already on.", color = pal.soft)

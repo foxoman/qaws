@@ -281,6 +281,36 @@ proc say*(x, y: int; s: string; c: Color; st = TextStyle(); w = 0; align = 0) =
     text(px, y, t, c, st)
   if w > 0: go(elided(s, w, st)) else: go(s)
 
+proc twoLines*(s: string; w: int; st: TextStyle): (string, string) =
+  ## `s` on one line, or broken between two of its words where that is too narrow.
+  if textWidth(s, st) <= w: return (s, "")
+  var at = -1
+  for i, c in s:
+    if c == ' ':
+      if at >= 0 and textWidth(s[0 ..< i], st) > w: break
+      at = i
+  if at <= 0: (s, "") else: (s[0 ..< at], s[at + 1 .. ^1])
+
+proc buttonsRow*(names: varargs[string]): seq[int] =
+  ## The widths of a row of these buttons: beside each other, or where that is too narrow two in a line, or one.
+  var (all, most) = (0, 0)
+  for n in names:
+    let w = textWidth(tr(n), style(bold = true)) + dp(24)
+    all += w + dp(8)
+    most = max(most, w)
+  let room = cellRoom()
+  if all <= room:
+    for n in names: result.add 0
+    result.add -1
+  elif 2 * most + dp(8) <= room: result = @[-1, -1]
+  else: result = @[-1]
+
+proc choices*(names: openArray[string]; v: var int; w: int): bool =
+  ## A few choices beside each other, or in a list where they are too long for that.
+  var all = 0
+  for n in names: all += textWidth(n, style(bold = true)) + dp(20)
+  if all <= w: segmented(names, v, w = w) else: combo(names, v, w = w)
+
 proc midY*(r: Rect; st = TextStyle()): int {.inline.} = r.y + (r.h - lineHeight(st)) div 2
 
 template rtl*(r, whole: Rect): Rect = r

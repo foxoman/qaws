@@ -14,7 +14,7 @@
 #
 # What others wrote and this runs is named by its fingerprint, not by a version that can be moved. The part that builds
 # may write nothing to the repository, the part that may runs nothing of the build's. What each file of a release was
-# made of, and where, is signed by GitHub:  gh attestation verify qaws-1.7.2-arm64.apk -R foxoman/qaws
+# made of, and where, is signed by GitHub:  gh attestation verify qaws-1.8.0-arm64.apk -R foxoman/qaws
 #
 # Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 name: Build

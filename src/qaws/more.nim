@@ -32,10 +32,10 @@ proc awakePanel*(r: Rect) =
     down.sort()
     paragraph("A tab awake holds its page in memory and may work in the background. Asleep, it holds nothing, and is where you left it when you go to it.", color = pal.soft)
     space(dp(4))
-    row([0, 0, -1]):
+    row(buttonsRow("Free Memory Now", "Pause Everything")):
       if button(tr("Free Memory Now"), accent = true, enabled = up.len > panes().len, h = dp(42)): act(acSleepAll)
       if button(tr("Pause Everything"), h = dp(42)): act(acPauseAll)
-      label(trn(up.len, "{n} awake", "{n} awake") & (if lowPower: "  -  " & tr("saving battery") else: ""), color = pal.soft)
+    label(trn(up.len, "{n} awake", "{n} awake") & (if lowPower: "  -  " & tr("saving battery") else: ""), color = pal.soft)
     space(dp(6))
     var sleep0, close0 = 0
     if up.len > 0:
@@ -133,9 +133,11 @@ proc rulesPanel*(r: Rect) =
     label("A new rule", bold = true)
     let w = min(dp(680), r.w - dp(if phoneNow: 30 else: 48))
     discard edit(ruleSite, hint = tr("example.com, or example.com/team"), h = dp(42), w = w)
-    discard segmented([tr("A site"), tr("Anywhere in the address"), tr("The whole address")], ruleHow, w = w)
+    accessName(tr("A new rule"))
+    discard choices([tr("A site"), tr("Anywhere in the address"), tr("The whole address")], ruleHow, w)
     ruleTo = clamp(ruleTo, 0, places.high)
     row([-1, 0]):
+      accessName(tr("Space"))
       discard combo(places, ruleTo)
       if button("Add", accent = true, enabled = ruleSite.strip.len > 2, h = dp(42)):
         let s = ruleSite.strip

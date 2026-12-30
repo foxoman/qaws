@@ -383,7 +383,7 @@ proc addonsPanel*(r: Rect) =
   pushFrame(area)
   scrollPage("qaws:addons", dp(720), 0, dp(20)):
     if not hasEngine: label("A stand-in: the add-ons are Firefox's, on Android", color = pal.soft)
-    row([0, 0, 0, -1]):
+    row(buttonsRow("Get Add-ons", "Update All", "Put In the Fast Set")):
       if button("Get Add-ons", accent = true, h = dp(42)): act(acGetAddons)
       if button("Update All", enabled = addons.len > 0, h = dp(42)):
         for a in addons: ask("ext.update", a.id)
@@ -412,9 +412,10 @@ proc addonsPanel*(r: Rect) =
         disc(float(sw.x) + dpf(13) + (t) * dpf(20), float(sw.y) + dpf(13), dpf(10), color(255, 255, 255))
         if h.clicked: ask("ext.on", a.id, if on: "0" else: "1")
         if a.about.len > 0: paragraph(a.about, color = pal.soft)
-        row([0, 0, 0, -1]):
+        let can = if addonOpen == a.id: "Less" else: "What It Can Do"
+        row(if a.options.len > 0: buttonsRow("Its Settings", can, "Remove") else: buttonsRow(can, "Remove")):
           if a.options.len > 0 and button("Its Settings", enabled = a.on): newTab(a.options)
-          if button(if addonOpen == a.id: "Less" else: "What It Can Do"): addonOpen = if addonOpen == a.id: "" else: a.id
+          if button(can): addonOpen = if addonOpen == a.id: "" else: a.id
           if button("Remove"):
             let (id, name) = (a.id, a.name)
             asks.add Asked(kind: "confirm", j: %*{"title": tr("Remove") & " " & name & "?", "text": tr("Its settings go with it.")}, at: ui.now, text: id, text2: "remove-addon")
@@ -437,7 +438,7 @@ proc addonsPanel*(r: Rect) =
           heading(tr(title), level = 3)
           for p in l:
             if pickedHere(p): continue
-            let x = line("pick" & p.slug, p.name, tr(p.about), glyph = "puzzle", act = "download", actTip = "Put In")
+            let x = line("pick" & p.slug, p.name, tr(p.about), whole = true, glyph = "puzzle", act = "download", actTip = "Put In")
             if x.pressed: newTab("https://addons.mozilla.org/android/addon/" & p.slug & "/")
             if x.done:
               putIn([p])
@@ -555,7 +556,7 @@ template inGroup*(h: int; body: untyped) =
 proc go0*(title: string; detail = ""; subtitle = ""; key = ""): bool =
   ## A row that is pressed.
   spot(title)
-  listRow(tr(title), detail = detail, subtitle = subtitle, accessory = taChevron, key = (if key.len > 0: key else: title)).clicked
+  listRow(tr(title), detail = detail, subtitle = subtitle, lines = 3, accessory = taChevron, key = (if key.len > 0: key else: title)).clicked
 
 proc told*(changed0: bool) =
   if changed0:
@@ -1008,7 +1009,7 @@ proc settingsPanel*(r: Rect) =
         if go0("Tips and Gestures"): act(acTips)
         if go0("Privacy Policy"): newTab(PolicyAt)
         if listRow(tr("Engine"), detail = "GeckoView " & engineVersion).clicked: discard
-        if listRow(tr("Developed by"), detail = "Sultan Al Isaiee  @foxoman").clicked: newTab("https://www.foxoman.net")
+        if listRow(tr("Developed by"), detail = (if phoneNow: "Sultan Al Isaiee" else: "Sultan Al Isaiee  @foxoman")).clicked: newTab("https://www.foxoman.net")
         if go0("Source Code"): newTab(Home)
         if go0("Licences"): newTab("about:license")
         if go0("Every Setting of the Engine"): newTab("about:config")
@@ -1200,7 +1201,7 @@ proc spaceCard*() =
     else:
       disc(float(q.x) + dpf(23), float(q.y) + dpf(23), dpf(19), onGround(16))
       icon("image", q.x + dp(23), q.y + dp(23), dp(18), pal.soft)
-    if button(if making == s.id: "One Moment" elif isPhoto(s.icon): "Another Photo..." else: "Choose a Photo...", h = dp(42), enabled = making == 0): pickPhoto(s.id)
+    if button(if making == s.id: "One Moment" elif isPhoto(s.icon): "Another Photo..." elif phoneNow: "Photo..." else: "Choose a Photo...", h = dp(42), enabled = making == 0): pickPhoto(s.id)
     emojiEdit = if iconIndex(s.icon) >= 0 or s.icon == "home" or isPhoto(s.icon): "" else: s.icon
     if edit(emojiEdit, hint = tr("Emoji"), h = dp(42)):
       if emojiEdit.strip.len > 0: s.icon = emojiEdit.strip
@@ -1277,11 +1278,12 @@ proc spaceCard*() =
       hueAt = 0
       changed()
   if not s.private:
-    if segmented([tr("Light or dark as the app"), tr("Light"), tr("Dark")], s.tone, w = w - dp(48)): changed()
+    accessName(tr("Light or dark as the app"))
+    if choices([tr("Light or dark as the app"), tr("Light"), tr("Dark")], s.tone, w - dp(48)): changed()
   space(dp(4))
   # (whose sign-ins: those most spaces share, its own, or another space's)
   var jars = @[""]
-  var jarNames = @[tr("Sign-ins: shared with the other spaces"), tr("Sign-ins: its own")]
+  var jarNames = @[tr(if phoneNow: "Sign-ins: shared with others" else: "Sign-ins: shared with the other spaces"), tr("Sign-ins: its own")]
   jars.add "space" & $s.id
   if not s.private:
     for x in m.spaces:
@@ -1625,9 +1627,9 @@ proc welcome*(r: Rect) =
   say(t.x, t.y, if arabic: "قوس" else: "Qaws", pal.ink, st, w = t.w, align = 1)
   let sub = place(0, dp(56), fill = true)
   say(sub.x, sub.y, tr("Everything on the web, one calm window."), pal.soft, style(size = 1.1), w = sub.w, align = 1)
-  if listRow(tr("Bring In Your Bookmarks"), subtitle = tr("From any browser, or Arc's own sidebar"), accessory = taChevron).clicked: importOpen = true
+  if listRow(tr("Bring In Your Bookmarks"), subtitle = tr("From any browser, or Arc's own sidebar"), lines = 3, accessory = taChevron).clicked: importOpen = true
   if go0("Bring In Your Passwords", subtitle = tr("From Chrome, Firefox or a password app")): act(acBring)
-  if listRow(tr("Put In uBlock Origin"), subtitle = tr("The ad blocker most people want beside the built-in one"), accessory = taChevron).clicked:
+  if listRow(tr("Put In uBlock Origin"), subtitle = tr("The ad blocker most people want beside the built-in one"), lines = 3, accessory = taChevron).clicked:
     ask("ext.install", "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi")
   if go0("Make Qaws the Default Browser"): ask("default")
   space(dp(14))

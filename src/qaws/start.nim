@@ -170,7 +170,7 @@ proc startPage*(r: Rect) =
   var farAt = 0.0
   if full and sites.len > 0:
     discard place(0, dp(22), fill = true)
-    let cols = if wide: 8 else: 4
+    let cols = if cw >= dp(730): 8 elif wide: 6 else: 4
     let n = min(sites.len, cols * 2)
     let rows = (n + cols - 1) div cols
     let sr = place(0, rows * dp(84), fill = true)
