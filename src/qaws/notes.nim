@@ -288,10 +288,11 @@ proc cell(n: Note; on: bool): (bool, bool) =
 proc list(r: Rect) =
   ## Every note: about this page first, then the pinned, then the newest.
   pushFrame(r)
+  var seek = ""
   row([-1, 0]):
-    discard searchBox(find, placeholder = tr("Find in Notes"))
+    seek = findBox(find, tr("Find in Notes"))
     if button("New Note", accent = true, h = EditH): startNote()
-  let q = sought(find)
+  let q = sought(seek)
   let here = rowUrl(activeId())
   let host = hostOf(here)
   var l: array[3, seq[int]]

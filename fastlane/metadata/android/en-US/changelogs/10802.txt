@@ -1,0 +1,4 @@
+• Fixed: the hint in a search box stayed under the letters you typed
+• Settings, library, notes, tabs and pages are searched letter by letter
+• Fixed: a word you cleared came back when you typed again
+• From 1.8.1: lists no longer flicker as they scroll on a phone

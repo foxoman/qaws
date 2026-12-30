@@ -300,11 +300,7 @@ var fieldId: Id
 
 proc wordsNow(): string =
   ## What is in the field, with the word a phone's keyboard still holds: found letter for letter as it is typed.
-  if ui.composing.len == 0 or not barOpen: return barText
-  let st = state(fieldId)
-  let a = clamp(min(st.caret, st.anchor), 0, barText.len)
-  let b = clamp(max(st.caret, st.anchor), 0, barText.len)
-  barText[0 ..< a] & ui.composing & barText[b .. ^1]
+  if barOpen: withWord(fieldId, barText) else: barText
 
 proc take(f: Found; behind: bool) =
   let q = wordsNow().strip

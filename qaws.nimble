@@ -1,4 +1,4 @@
-version       = "1.8.1"
+version       = "1.8.2"
 author        = "Sultan Al Isaiee (@foxoman)"
 description   = "Qaws: a browser for Android tablets, phones and folding phones in the manner of Arc, on Firefox's engine"
 license       = "MIT"

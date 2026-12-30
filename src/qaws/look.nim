@@ -401,6 +401,20 @@ proc pressYoung*(): bool =
   result = finger() and ui.mouseDown and since < PressWait
   if result: wakeIn(PressWait - since)
 
+proc withWord*(id: Id; s: string): string =
+  ## What is in the box `id`, with the word a phone's keyboard still holds: it comes into `s` only once the word is done.
+  if ui.composing.len == 0: return s
+  let st = state(id)
+  let a = clamp(min(st.caret, st.anchor), 0, s.len)
+  let b = clamp(max(st.caret, st.anchor), 0, s.len)
+  s[0 ..< a] & ui.composing & s[b .. ^1]
+
+proc findBox*(s: var string; hint: string): string =
+  ## A box to look for things with. What to look for is given back, letter for letter as it is typed.
+  let id = peekIdOf(s, "search")
+  discard searchBox(s, placeholder = hint)
+  if ui.focus == id: withWord(id, s) else: s
+
 proc pressSeen*(h: Hit): bool = h.down and not pressYoung()
   ## What lies in a list shows that it is pressed once the finger rests on it. Shown at once, each scroll began with
   ## a row that lit up and went out again.

@@ -125,8 +125,9 @@ proc library*(r: Rect) =
     libFind = ""
     lockLogins()
   space(dp(4))
+  var seek = ""
   row(if libTab == ltDownloads or (libTab == ltPasswords and keptPart == 0 and loginsOpen): @[-1, 0, 0] else: @[-1, 0]):
-    discard searchBox(libFind, placeholder = tr("Search"))
+    seek = findBox(libFind, tr("Search"))
     case libTab
     of ltArchive:
       if restButton("Clear", enabled = m.archive.anyIt(listed(it.space))):
@@ -167,7 +168,7 @@ proc library*(r: Rect) =
     if segmented(["This Space", "All Spaces"], w[], w = (if area.w < dp(480): area.w else: dp(320))): libAll = w[] == 1
   space(dp(4))
   let h = remainingH() - dp(6)
-  let q = sought(libFind)
+  let q = sought(seek)
   case libTab
   of ltArchive:
     var l: seq[int]
@@ -662,13 +663,13 @@ proc settingsPanel*(r: Rect) =
   var body0 = area
   # (what one looks for, by its name or by any word for it)
   pushFrame(rect(area.x, area.y, area.w, 0))
-  discard searchBox(setFind, placeholder = tr("Find a setting"))
+  let seek = findBox(setFind, tr("Find a setting"))
   let under0 = layoutY() + dp(4)
   discard popFrame()
   body0 = rect(area.x, under0, area.w, area.y + area.h - under0)
-  if setFind.strip.len > 0:
+  if seek.strip.len > 0:
     var l: seq[(float, int)]
-    let sf = sought(setFind)
+    let sf = sought(seek)
     for i, x in AllSettings:
       let f = settingFits(sf, x)
       if f > 0: l.add (-f, i)
@@ -683,6 +684,7 @@ proc settingsPanel*(r: Rect) =
             if listRow(tr(x.title), detail = tr(SetTabs[x.tab]), accessory = taChevron, key = "found" & $l[k][1]).clicked:
               openSetting(l[k][1])
               setFind = ""
+              if ui.composing.len > 0: keyboardForget()
     discard popFrame()
     return
   area = body0
@@ -1558,8 +1560,7 @@ proc spacesPanel*(r: Rect) =
   frame0(r)
   let area = title0(r, "Every Space")
   pushFrame(area)
-  discard searchBox(spacesFind, placeholder = tr("Find a tab"))
-  let q = spacesFind.strip
+  let q = findBox(spacesFind, tr("Find a tab")).strip
   let top = layoutY() + dp(6)
   let n = m.spaces.len
   let gap = dp(10)

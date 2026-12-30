@@ -17,6 +17,7 @@ var
   menuAt: Rect
   focusFind = false
   findShown = false
+  findSent = ""                    # (what the page was last asked to look for)
   pageRects*: seq[(int, Rect)]     ## the panes on the screen this frame
   pipMove: tuple[on: bool, dx, dy: int]
   pipSizes = false
@@ -277,6 +278,7 @@ proc drawFind*(area: Rect) =
     return
   if not findShown:
     findShown = true
+    findSent = findText
     focusFind = true
   let a = activeId()
   let l = live(a)
@@ -300,21 +302,26 @@ proc drawFind*(area: Rect) =
   let nx = iconButton("findn", "chevron-down", "Next", ender(), enabled = l.findOf > 0)
   let pv = iconButton("findp", "chevron-up", "Previous", ender(), enabled = l.findOf > 0)
   let st = style(size = 0.9)
-  let count = if findText.len == 0: "" elif l.findOf > 0: $l.findAt & "/" & $l.findOf else: "0"
+  let count = if findSent.len == 0: "" elif l.findOf > 0: $l.findAt & "/" & $l.findOf else: "0"
   let cw = max(dp(34), textWidth(count, st) + dp(10))
   let fw = right - r.x - dp(12) - cw
   pushFrame(rect(r.x + dp(10), r.y + dp(6), fw, 0))
   styled(fieldStyle, ControlStyle(face: paint(pal.card, pal.card), selected: paint(pal.card, pal.card), ink: pal.ink, radius: 10)):
-    if edit(findText, w = fw, h = dp(38), hint = tr("Find on page")): tell(a, "find", findText, "1")
+    discard edit(findText, w = fw, h = dp(38), hint = tr("Find on page"))
   let fid = ui.lastId
+  # (letter for letter, the word the keyboard still holds with it; that word done, nothing new is looked for)
+  let seek = if ui.focus == fid: withWord(fid, findText) else: findText
+  if seek != findSent:
+    findSent = seek
+    tell(a, "find", seek, "1")
   if focusFind:
     ui.focus = fid
     focusFind = false
-  if ui.focus == fid and keyHit(KeyEnter): tell(a, "find", findText, if ShiftPressed in ui.mods: "0" else: "1")
+  if ui.focus == fid and keyHit(KeyEnter): tell(a, "find", seek, if ShiftPressed in ui.mods: "0" else: "1")
   discard popFrame()
   say(r.x + dp(12) + fw, midY(r, st), count, pal.soft, st, w = cw, align = 1)
-  if nx.clicked: tell(a, "find", findText, "1")
-  if pv.clicked: tell(a, "find", findText, "0")
+  if nx.clicked: tell(a, "find", seek, "1")
+  if pv.clicked: tell(a, "find", seek, "0")
   endFloating()
 
 proc inPage(r: Rect; x, w: int): int =

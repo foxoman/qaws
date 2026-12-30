@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.2
+
+Boxes to type in, on a phone's keyboard
+
+- "Find a setting" stayed under the letters as one typed: a phone's keyboard holds a word, underlined, till it is done, and
+  the box counted as empty till then. So did every other box with a hint in it, and a new note's "Write here".
+- **What is looked for is found letter by letter**: in the settings, the library, the notes, every space's tabs, and on a
+  page. It waited for the word to be done, a space or Enter.
+- A box that was cleared is empty for the keyboard too: "da", cleared, and "da" again was "dada". The cross that clears it
+  is there from the first letter.
+- The kit's part of it is mended in the copy that Qaws is built with (tools/kit.py).
+
 ## 1.8.1
 
 The settings no longer flicker as they scroll on a phone (#1)
