@@ -109,12 +109,22 @@ proc odd(): int =
   dec nextOdd
   nextOdd
 
+var busyAsks: seq[tuple[id, at: int]]        # (pages whose script goes on and on: asked whether it is to stop)
+
+proc busyTend*() =
+  ## (nothing said for a while: it goes on)
+  while busyAsks.len > 0 and ui.now - busyAsks[0].at > 7000:
+    answer(busyAsks[0].id, %*{"ok": false})
+    busyAsks.delete(0)
+  if busyAsks.len > 0: wakeIn(7100)
+
 proc tell2*(text: string; undo: proc () = nil; name = "Undo") =
   ## Said at the foot of the window for a while, with what can be done about it.
   toastText = tr(text)
   toastUndo = undo
   toastDo = name
-  toastTill = ui.now + (if undo != nil: 6000 else: 3200)
+  # (long enough to be read: the longer the words, the longer)
+  toastTill = ui.now + (if undo != nil: 6000 else: 3200) + clamp(toastText.len - 40, 0, 80) * 40
   ui.redraw = true
 
 proc activeId*(): int = m.cur.active
@@ -142,6 +152,13 @@ proc spaceOf(id: int): int =
   let w = m.find(id)
   if w.i < 0 or w.section == scFavorites: m.at else: w.space
 
+proc zoomOf*(id: int): int =
+  ## How large the page of tab `id` is to be: as its site is, or as the tab itself in a private space.
+  let h = hostOf(rowUrl(id))
+  if h.len > 0 and not privateRow(id): return siteZoom(h)
+  result = 100
+  withRow(m, id, r): (if r.zoom > 0: result = r.zoom)
+
 proc undress(id: int) =
   ## The picture kept of tab `id`'s page over its place, read off the frame.
   if not prefs.pictures: return
@@ -167,7 +184,7 @@ proc wake*(id: int) =
     if u.len == 0: return
     let st = if l == nil and not s.private: stateKept(id) else: ""
     openTab(id, u, profile = s.profile, private = s.private, desktop = r.desktop,
-            shield = hostOf(u) notin prefs.spared, zoom = (if r.zoom > 0: r.zoom else: 100), state = st,
+            shield = hostOf(u) notin prefs.spared, zoom = zoomOf(id), state = st,
             picture = pictureFor(id, s.private))
     if not s.private: undress(id)
 
@@ -787,15 +804,31 @@ proc startReader*() =
   onTop = pnReader
   tell(a, "tell", """{"t":"reader"}""")
 
+proc zoomSaid(id, z: int) =
+  ## The page of tab `id` made that large, if it is not.
+  let l = live(id)
+  if l == nil or l.zoom == z or (l.zoom == 0 and z == 100): return
+  l.zoom = z
+  tell(id, "set", "zoom", $(z / 100))
+
 proc zoomBy*(d: int; exact = 0) =
+  ## The page larger or smaller: its whole site, on every tab, now and the next time. (In a private space this tab alone.)
   let a = activeId()
-  withRow(m, a, r):
-    let z0 = if r.zoom > 0: r.zoom else: 100
-    let z = if exact > 0: exact else: clamp(((z0 + 5) div 10) * 10 + d, 30, 300)
-    r.zoom = z
-    tell(a, "set", "zoom", $(z / 100))
-    tell2(tr("Zoom") & " " & $z & "%")
-    changed()
+  let z0 = zoomOf(a)
+  let z = if exact > 0: exact else: clamp(((z0 + 5) div 10) * 10 + d, 30, 300)
+  let h = hostOf(rowUrl(a))
+  if h.len == 0 or privateRow(a):
+    withRow(m, a, r): r.zoom = z
+    zoomSaid(a, z)
+  else:
+    keepZoom(h, z)
+    withRow(m, a, r): r.zoom = 0
+    var ids: seq[int]
+    for id in lives.keys: ids.add id
+    for id in ids:
+      if hostOf(rowUrl(id)) == h and not privateRow(id): zoomSaid(id, z)
+  tell2(tr("Zoom") & " " & $z & "%")
+  changed()
 
 proc setDesktop*(id: int; on: bool) =
   ## The site on tab `id` told this is a computer, or a tablet: now and from now on.
@@ -1676,6 +1709,50 @@ proc ours(u: string): bool =
   ## (an address that is no page of the web's: an error's own page, a blank one)
   u.len == 0 or u.startsWith("data:text/html") or u == "about:blank"
 
+# ---- the pages a tab was at ------------------------------------------------------------------------------
+
+var past: tuple[id, at: int; l: seq[tuple[n: int; title: string]]]
+
+proc lookPast*(id: int) =
+  ## The pages before and after the one tab `id` shows, asked of the engine as a menu of them opens.
+  past = (id, 0, @[])
+  let l = live(id)
+  if l == nil: return
+  try:
+    let j = parseJson(ask("past", l.key))
+    past.at = j{"at"}.getInt
+    for x in j{"l"}.getElems:
+      let u = x[2].getStr
+      if u in ["", "about:blank"] or ours(u): continue
+      past.l.add (x[0].getInt, (if x[1].getStr.strip.len > 0: x[1].getStr.strip else: shown(u)))
+  except CatchableError: discard
+
+proc pastCount*(): int = past.l.len
+
+proc pastItems*(most = 7) =
+  ## In a menu: the pages before this one, the nearest first, and those one came back from.
+  var n = 0
+  template item(x: tuple[n: int; title: string]) =
+    withId(x.n):
+      if menuItem(elided(x.title.replace("&", "&&"), min(dp(280), ui.w - dp(120)))): tell(past.id, "goto", $x.n)
+    inc n
+  for i in countdown(past.l.high, 0):
+    if past.l[i].n < past.at and n < most: item(past.l[i])
+  let before = n
+  for x in past.l:
+    if x.n > past.at and n < before + 3:
+      if n == before and before > 0: menuSeparator()
+      item(x)
+
+proc openPast*(id, x, y: int) =
+  lookPast(id)
+  if past.l.len < 2: return
+  haptic(hTap)
+  openPopupMenu("qaws:past", x, y)
+
+proc pastMenu*() =
+  popupMenu "qaws:past": pastItems(10)
+
 var
   mediaTold = ""
   drawnOnce = false              # a page was drawn since Qaws opened
@@ -1707,6 +1784,8 @@ proc said(event: string; j: JsonNode) =
       if r.url != u:
         r.url = u
         changed()
+    # (another site: as large as the person has that one)
+    if id > 0 and u.startsWith("http"): zoomSaid(id, zoomOf(id))
     if u notin ["", "about:blank"] and emptied.hasKey(id):
       let e = emptied[id]
       emptied.del id
@@ -1983,6 +2062,13 @@ proc said(event: string; j: JsonNode) =
     if pip.id == id and id != 0:                       # (a new page: its video went with the old)
       layOver(id, false)
       pip = (0, 0, 0)
+  of "slow":
+    # (a page's script has not let go for a while: it goes on, unless the person has had enough)
+    let n = j{"id"}.getInt
+    if id notin panes(): answer(n, %*{"ok": false})
+    else:
+      busyAsks.add (n, ui.now)
+      tell2("This page is busy and does not answer", proc () = answer(n, %*{"ok": true}), "Stop It")
   of "gone":
     if pip.id == id:
       layOver(id, false)
@@ -1995,7 +2081,18 @@ proc said(event: string; j: JsonNode) =
         prefsChanged()
         tell2("This device does not run pages in locked processes: Qaws uses ordinary ones the next time it opens")
         return
-    if id == activeId(): tell2("This page stopped working")
+    # (Android took a page's memory, or the page fell. Out of sight it is a tab asleep like any other, and comes back as
+    # one goes to it. In sight it is loaded again at once, where it was; one that falls twice within a minute would go on
+    # doing so, and waits to be asked)
+    let l = live(id)
+    if l != nil:
+      let again = l.fellAt > 0 and ui.now - l.fellAt < 60_000
+      l.fellAt = max(1, ui.now)
+      if id notin panes() and id != peeked.id: l.gone = false
+      elif not again:
+        l.gone = false
+        if j{"how"}.getStr == "crash": tell2("This page stopped, and was loaded again")
+      ui.redraw = true
   of "filed":
     # (a tab opened for what turned out to be a file: there is no page in it, and it goes)
     let l = live(id)

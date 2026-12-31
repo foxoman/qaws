@@ -252,7 +252,7 @@ proc fileName(s: string): string =
 proc write(path: string): bool =
   if giving notin 0 .. m.spaces.high: return
   try:
-    writeFile(path, m.spaceText(giving, giveToday, giveStyles, givePrivate, photoText(m.spaces[giving].icon)))
+    writeFully(path, m.spaceText(giving, giveToday, giveStyles, givePrivate, photoText(m.spaces[giving].icon)))
     result = true
   except CatchableError as e: tell2(tr("Not written:") & " " & e.msg)
 
@@ -311,7 +311,7 @@ proc moveDialogs*() =
           try:
             createDir(photoDir())
             let n = "in" & $m.spaces[i].id & ".png"
-            writeFile(photoDir() / n, decode(took.photo))
+            writeWhole(photoDir() / n, decode(took.photo))
             m.spaces[i].icon = PhotoMark & n
           except CatchableError: discard
         tellStyles()

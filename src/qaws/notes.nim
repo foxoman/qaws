@@ -4,8 +4,8 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
 import std/[strutils, os, algorithm, times]
-import retroui, retroui/[system, device, picture, richedit, systemfiles, filewidgets]
-import model, omni, engine, state, look, acts
+import retroui, retroui/[jobs, system, device, picture, richedit, systemfiles, filewidgets]
+import model, omni, engine, state, look, acts, keeping
 
 const
   Box = "\xE2\x98\x90"                ## U+2610, an empty box: a paragraph that begins with one is a thing to do
@@ -130,7 +130,7 @@ proc takeIn() =
       try:
         createDir(folder())
         let to = folder() / $id & "-" & $nowSec() & "-" & $m.notes[i].pics.len & notePicture.splitFile.ext
-        copyFile(notePicture, to)
+        copyFully(notePicture, to)
         m.notes[i].pics.add to
       except CatchableError as e: tell2(tr("Not kept:") & " " & e.msg)
       notePicture = ""
@@ -168,12 +168,25 @@ proc dropNote(id: int) =
 proc sweep() =
   ## Pictures of notes that are gone, taken away (as the app begins: a deleted note could come back till then).
   swept = true
+  if tabsFrom.how notin {kpGood, kpNone}: return
   try:
+    var gone: seq[string]
     for k, f in walkDir(folder()):
       var has = false
       for n in m.notes:
         if f in n.pics: has = true
-      if not has: removeFile(f)
+      if not has: gone.add f
+    if gone.len == 0: return
+    # (one may go back to a day it was in)
+    let days = modelFile()
+    discard job(proc (): bool {.gcsafe.} =
+      try:
+        var texts = ""
+        for d in daysOf(days): texts.add readFile(d.file)
+        for f in gone:
+          if f.extractFilename notin texts: removeFile(f)
+      except CatchableError: discard
+      true)
   except CatchableError: discard
 
 # ---- a thing to do -----------------------------------------------------------------------------------
@@ -290,7 +303,8 @@ proc list(r: Rect) =
   pushFrame(r)
   var seek = ""
   row([-1, 0]):
-    seek = findBox(find, tr("Find in Notes"))
+    searchBox(find, placeholder = tr("Find in Notes"))
+    seek = withWord(find)
     if button("New Note", accent = true, h = EditH): startNote()
   let q = sought(seek)
   let here = rowUrl(activeId())
@@ -627,7 +641,7 @@ proc noteMenus*() =
       if menuItem("Draw on It"):
         let c = capturePath()
         try:
-          copyFile(f, c)
+          copyFully(f, c)
           startEasel(picture = c)
         except CatchableError: discard
       if menuItem("Share"): discard share(files = [f])
@@ -642,7 +656,7 @@ proc noteMenus*() =
       if i >= 0:
         try:
           let n = m.notes[i]
-          writeFile(savePath, "<!doctype html><meta charset=\"utf-8\"><title>" & nameOf(n).multiReplace(("&", "&amp;"), ("<", "&lt;")) &
+          writeFully(savePath, "<!doctype html><meta charset=\"utf-8\"><title>" & nameOf(n).multiReplace(("&", "&amp;"), ("<", "&lt;")) &
             "</title><body style=\"font:17px/1.6 sans-serif;max-width:46em;margin:3em auto;padding:0 1em\"><h1>" & nameOf(n).multiReplace(("&", "&amp;"), ("<", "&lt;")) & "</h1>" &
             (if n.url.len > 0: "<p><a href=\"" & n.url.multiReplace(("&", "&amp;"), ("\"", "&quot;")) & "\">" & shown(n.url) & "</a></p>" else: "") &
             (if n.html.len > 0: n.html else: toHtml(richDoc(n.text))))

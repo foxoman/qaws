@@ -27,7 +27,7 @@ concurrency:
   group: engine
 
 env:
-  KIT: v0.99.58                       # the kit it is built with (as in build.yml)
+  KIT: v0.99.59                       # the kit it is built with (as in build.yml)
   RETRO_ANDROID_TOOLCHAIN: clang      # ... and with the Android files it carries
 
 jobs:

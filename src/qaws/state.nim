@@ -6,11 +6,11 @@
 import std/[json, jsonutils, os, tables, times, sets, strutils, hashes]
 import retroui, retroui/jobs
 from retroui/uirelays/services import nil
-import model, omni, engine, names
+import model, omni, engine, names, keeping
 export names
 
 const
-  Version* = "1.8.2"
+  Version* = "1.9.0"
   AppId* = "net.foxoman.qaws"
   Home* = "https://github.com/foxoman/qaws"
   PolicyAt* = Home & "/blob/main/PRIVACY.md"
@@ -74,6 +74,7 @@ type
     helpers*: int = 0             ## screen readers and the like: 0 when one is on, 1 always, 2 never (the engine's tree of a page costs speed)
     tools*: seq[string]           ## the page's buttons the person wants at hand (`PageTools`' names), in their order
     noteW*: int = 380             ## the notes' width beside a page (design pixels)
+    zooms*: seq[string]           ## how large each site is made: "site\tpercent", the last changed first
     quick*: seq[string]           ## the person's own words in the command bar: "word\taddress"
     helper*: int = 0              ## who is asked about a page (`Helpers`)
     saidSide*: bool = false       ## how the sidebar comes back was said once
@@ -202,16 +203,51 @@ proc driverFell*(faults: string): bool =
   for d in ["libgles", "libegl", "libgsl", "libmali", "maleoon", "vulkan", "llvm-glnext", "libpvr", "libsrv_um"]:
     if d in last: return true
 
+proc tryingFile*(): string = dataDir() / "trying"      ## there while a start has not lasted yet
+proc prefsFile*(): string = dataDir() / "prefs.json"
+proc modelFile*(): string = dataDir() / "qaws.json"
+
 proc loadPrefs*() =
-  let f = dataDir() / "prefs.json"
+  var at: int64
   prefs = Prefs()
-  if fileExists(f):
-    try: prefs.fromJson(parseJson(readFile(f)), Joptions(allowMissingKeys: true, allowExtraKeys: true))
-    except CatchableError: prefs = Prefs()
+  discard readKept(prefsFile(), proc (text: string): bool =
+    try:
+      var p = Prefs()                # (not `var p: Prefs`: what the file does not say stays as it is meant to be)
+      p.fromJson(parseJson(text), Joptions(allowMissingKeys: true, allowExtraKeys: true))
+      prefs = p
+      true
+    except CatchableError, Defect: false, at)
   prefs.sideW = clamp(prefs.sideW, 220, 420)
   prefs.engine = clamp(prefs.engine, 0, Engines.high)
   prefs.textSize = clamp(prefs.textSize, 50, 200)
   prefs.draw = clamp(prefs.draw, 0, 1)
+
+proc siteZoom*(host: string): int =
+  ## How large the person has the site `host`, in percent.
+  for z in prefs.zooms:
+    if z.len > host.len and z[host.len] == '\t' and z.startsWith(host):
+      return (try: clamp(parseInt(z[host.len + 1 .. ^1]), 30, 300) except ValueError: 100)
+  100
+
+proc keepZoom*(host: string; percent: int) =
+  for i in countdown(prefs.zooms.high, 0):
+    if prefs.zooms[i].startsWith(host & "\t"): prefs.zooms.delete(i)
+  if percent != 100: prefs.zooms.insert(host & "\t" & $percent, 0)
+  if prefs.zooms.len > 400: prefs.zooms.setLen(400)
+
+proc zoomsMoved*(m: var Model): bool =
+  ## Till 1.8 each tab had a size of its own: it is its site's now.
+  template move0(r: Row) =
+    if not r.folder and r.zoom notin [0, 100]:
+      let h = hostOf(if r.url.len > 0: r.url else: r.home)
+      if h.len > 0 and siteZoom(h) == 100: keepZoom(h, r.zoom)
+      r.zoom = 0
+      result = true
+  for s in m.spaces.mitems:
+    if s.private: continue
+    for r in s.pinned.mitems: move0(r)
+    for r in s.today.mitems: move0(r)
+  for f in m.favs.mitems: move0(f.row)
 
 proc inSpace*(space: RowId): bool = not prefs.ownPast or space == m.cur.id
   ## Whether what belongs to that space is shown in the one that is on the screen.
@@ -246,11 +282,24 @@ proc firstOpen*(m: Model): RowId =
     if not s.private: return s.id
   m.spaces[0].id
 
+var tabsFrom*: tuple[how: Kept; at: int64]
+  ## Where the tabs one has were read from as Qaws began.
+
+proc modelOf*(text: string; into: var Model): bool =
+  ## Whether `text` is what was kept of the tabs, notes and spaces: then `into` is it.
+  if "\"spaces\"" notin text: return
+  try:
+    into = fromText(text)
+    result = into.spaces.len > 0
+  except CatchableError, Defect: result = false
+
 proc loadAll*() =
-  createDir(dataDir())
-  createDir(dataDir() / "state")
+  try: createDir(dataDir() / "state")
+  except CatchableError: discard
   loadPrefs()
-  m = load(dataDir() / "qaws.json")
+  var got: Model
+  tabsFrom.how = readKept(modelFile(), proc (text: string): bool = modelOf(text, got), tabsFrom.at)
+  m = if tabsFrom.how in {kpGood, kpDay}: got else: start()
   # (the history as it was last written whole, and what was seen after that)
   let (h, late) = (dataDir() / "history.txt", dataDir() / "history.new")
   try: history = historyOf((if fileExists(h): readFile(h) else: ""), (if fileExists(late): readFile(late) else: ""))
@@ -259,6 +308,8 @@ proc loadAll*() =
   except CatchableError: seenKept = 0
   if seenKept > 60_000: dirtyHistory = 1
   if m.house(history, m.firstOpen): (dirtyHistory = 1; dirtyModel = 1)
+  if m.zoomsMoved: (dirtyPrefs = 1; dirtyModel = 1)
+  if tabsFrom.how in {kpDay, kpLost}: dirtyModel = 1
   try: picks = picksOf(readFile(dataDir() / "picks.json"))
   except CatchableError: picks = Picks()
   # (the downloads of before: their numbers under 0, the engine's begin at 1 each time)
@@ -280,55 +331,38 @@ proc prefsChanged*() =
   dirtyPrefs = max(1, ui.now)
   ui.redraw = true
 
-proc writeLater(path, text: string) =
-  ## (off the frame; two writes of one file are done in the order asked: the last wins)
-  discard job(proc (): bool {.gcsafe.} =
-    try:
-      keep(path, text)
-      true
-    except CatchableError: false, key = "keep:" & path)
+proc writeLater(path, text: string; days = false; sync = true) =
+  ## (off the frame; of two writings of one file the later one stays, whichever is done first)
+  let n = nextNumber()
+  discard job(proc (): bool {.gcsafe.} = keepWhole(path, text, n, days, sync), key = "keep:" & path)
 
 var beforeKeep*: proc () = nil      ## (what is held elsewhere put into the model first: a note being written)
 
 proc orNow(wait: bool; what: proc (): bool {.gcsafe.}) =
-  ## The history's files written, in the order asked.
-  if wait: discard what() else: discard job(what, key = "keep:history")
+  if wait: discard what() else: discard job(what)
 
 proc keepHistory(wait: bool) =
   ## All of it, newest first; the lines written since the last time are in it.
-  let (path, late, text) = (dataDir() / "history.txt", dataDir() / "history.new", historyText(history))
+  let (path, late, text, n) = (dataDir() / "history.txt", dataDir() / "history.new", historyText(history), nextNumber())
   seenLines = ""
   seenKept = 0
-  orNow(wait, proc (): bool {.gcsafe.} =
-    try:
-      keep(path, text)
-      removeFile(late)
-      true
-    except CatchableError: false)
+  orNow(wait, proc (): bool {.gcsafe.} = keepOver(path, late, text, n))
 
 proc keepSeen(wait: bool) =
   ## Only what was seen since: a line added to a file, not a megabyte written anew for each page.
-  let (late, text) = (dataDir() / "history.new", seenLines)
+  let (path, late, text, n) = (dataDir() / "history.txt", dataDir() / "history.new", seenLines, nextNumber())
   seenKept += text.len
   seenLines = ""
-  orNow(wait, proc (): bool {.gcsafe.} =
-    try:
-      let f = open(late, fmAppend)
-      defer: f.close()
-      f.write text
-      true
-    except CatchableError: false)
+  orNow(wait, proc (): bool {.gcsafe.} = addTo(late, path, text, n))
 
 proc keepNow*(wait = false) =
   ## What changed written (`wait`: here, now -- the app is going away).
   if beforeKeep != nil: beforeKeep()
-  template put(name, text: string) =
-    if wait:
-      try: keep(dataDir() / name, text)
-      except CatchableError as e: troubles.add "not kept: " & name & ": " & e.msg
-    else: writeLater(dataDir() / name, text)
-  if dirtyModel > 0: put("qaws.json", m.toText)
-  if dirtyPrefs > 0: put("prefs.json", $prefs.toJson)
+  template put(name, text: string; copies = false) =
+    if wait: discard keepWhole(dataDir() / name, text, nextNumber(), copies)
+    else: writeLater(dataDir() / name, text, copies)
+  if dirtyModel > 0: put("qaws.json", m.toText, true)
+  if dirtyPrefs > 0: put("prefs.json", $prefs.toJson, true)
   if dirtyHistory > 0 or seenKept > 120_000: keepHistory(wait)
   elif seenLines.len > 0: keepSeen(wait)
   if dirtyPicks > 0: put("picks.json", picks.toText)
@@ -345,8 +379,15 @@ proc keepNow*(wait = false) =
   dirtyPicks = 0
   dirtySeen = 0
 
+var onRefused*: proc () {.nimcall.} = nil    ## the device did not take what was to be kept: it is full
+
 proc keepSome*() =
   ## (once a frame: what changed a second and a half ago)
+  if refusals() > 0:
+    # (none of it is lost: it is here, and is written again a little later)
+    let again = ui.now + 20_000
+    (dirtyModel, dirtyPrefs, dirtyHistory, dirtyPicks) = (again, again, again, again)
+    if onRefused != nil: onRefused()
   for d in [dirtyModel, dirtyPrefs, dirtyHistory, dirtyDowns, dirtyPicks, dirtySeen]:
     if d > 0:
       if ui.now - d > 1500:
@@ -363,7 +404,7 @@ proc pictureFile*(id: int): string = dataDir() / "state" / $id & ".jpg"
 
 proc keepState*(id: int) =
   let s = stateOf(id)
-  if s.len > 2 and s.len < 3_000_000: writeLater(stateFile(id), s)
+  if s.len > 2 and s.len < 3_000_000: writeLater(stateFile(id), s, sync = false)
 
 proc stateKept*(id: int): string =
   try: readFile(stateFile(id))

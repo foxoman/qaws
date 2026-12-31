@@ -6,7 +6,7 @@
 
 import std/[json, math, os, times, strutils]
 import retroui, retroui/[system, device, picture, imaging, jobs, systemfiles]
-import model, state, look, acts
+import model, state, look, acts, keeping
 
 type
   MarkKind = enum mkPen, mkMarker, mkLine, mkArrow, mkBox, mkOval, mkText, mkPicture
@@ -56,13 +56,8 @@ proc marksOf(text: string): seq[Mark] =
 proc save0() =
   if openId == 0 or dirtyAt == 0: return
   dirtyAt = 0
-  let (f, t) = (fileOf(openId), marks.toText)
-  discard job(proc (): bool {.gcsafe.} =
-    try:
-      createDir(f.parentDir)
-      keep(f, t)
-    except CatchableError: discard
-    true, key = "easel:" & f)
+  let (f, t, n) = (fileOf(openId), marks.toText, nextNumber())
+  discard job(proc (): bool {.gcsafe.} = keepWhole(f, t, n), key = "easel:" & f)
 
 proc touched() =
   inc version
@@ -76,13 +71,32 @@ proc put(m0: Mark) =
   touched()
 
 proc dropEasel*(i: int) =
+  ## Out of the list; its files go as Qaws next begins (`sweepEasels`).
   if i notin 0 .. m.easels.high: return
-  for k, f in walkDir(folder()):
-    if f.extractFilename.startsWith($m.easels[i].id & "."): (try: removeFile(f) except CatchableError: discard)
-    elif f.extractFilename.startsWith($m.easels[i].id & "-"): (try: removeFile(f) except CatchableError: discard)
   if openId == m.easels[i].id: openId = 0
   m.easels.delete(i)
   changed()
+
+proc sweepEasels*() =
+  ## Drawings that are in no list any more, here or in a copy of the last days, taken away.
+  var has: seq[int]
+  for e in m.easels: has.add e.id
+  let (dir, kept) = (folder(), modelFile())
+  discard job(proc (): bool {.gcsafe.} =
+    try:
+      var gone: seq[(string, int)]
+      for k, f in walkDir(dir):
+        var n = 0
+        let name = f.extractFilename
+        while n < name.len and name[n] in Digits: inc n
+        if n in 1 .. 9 and parseInt(name[0 ..< n]) notin has: gone.add (f, parseInt(name[0 ..< n]))
+      if gone.len > 0:
+        for d in daysOf(kept):
+          for e in fromText(readFile(d.file)).easels: has.add e.id
+        for (f, id) in gone:
+          if id notin has: removeFile(f)
+    except CatchableError: discard
+    true)
 
 proc tint(i: int; dark: bool): Color =
   let (r, g, b) = Inks[i]
@@ -216,7 +230,7 @@ proc easelPanel*(r: Rect) =
     let to = folder() / $id & "-" & $marks.len & ".jpg"
     try:
       createDir(folder())
-      moveFile(from0, to)
+      moveFully(from0, to)
       let b = pictureFromBytes(readFile(to), 2000, 2000)
       if b != nil and b.w > 0:
         let w = 760'f32
@@ -346,3 +360,9 @@ proc easelPanel*(r: Rect) =
 proc easelGone*() =
   ## (left: what was drawn is kept now)
   if dirtyAt > 0: save0()
+
+proc easelKept*() =
+  ## (the app put away: kept here and now, it may never come back)
+  if openId == 0 or dirtyAt == 0: return
+  dirtyAt = 0
+  discard keepWhole(fileOf(openId), marks.toText, nextNumber())

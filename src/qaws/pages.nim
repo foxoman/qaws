@@ -64,7 +64,10 @@ proc pageBar(r: Rect; id: int; single: bool; focused = true) =
   if single and not railNow and not phoneNow:
     # (the sidebar gone: one press and it is beside the page again -- over it where there is no room)
     if iconButton("bside" & k, (if prefs.right != arabic: "panel-right" else: "panel-left"), "Show the Sidebar", atStart(), ink = soft).clicked: act(acSide)
-  if iconButton("bback" & k, if arabic: "arrow-right" else: "arrow-left", "Back", atStart(), ink = soft, enabled = l != nil and l.canBack).clicked: tell(id, "back")
+  let br = atStart()
+  let bk = iconButton("bback" & k, if arabic: "arrow-right" else: "arrow-left", "Back", br, ink = soft, enabled = l != nil and l.canBack)
+  if bk.held: openPast(id, br.x, br.y + br.h)
+  elif bk.clicked: tell(id, "back")
   if single or r.w > dp(420):
     if iconButton("bfwd" & k, if arabic: "arrow-left" else: "arrow-right", "Forward", atStart(), ink = soft, enabled = l != nil and l.canForward).clicked: tell(id, "forward")
     if iconButton("brel" & k, if l != nil and l.loading: "x" else: "rotate-cw", "Reload", atStart(), ink = soft).clicked:
@@ -310,7 +313,7 @@ proc drawFind*(area: Rect) =
     discard edit(findText, w = fw, h = dp(38), hint = tr("Find on page"))
   let fid = ui.lastId
   # (letter for letter, the word the keyboard still holds with it; that word done, nothing new is looked for)
-  let seek = if ui.focus == fid: withWord(fid, findText) else: findText
+  let seek = withWord(findText)
   if seek != findSent:
     findSent = seek
     tell(a, "find", seek, "1")
@@ -652,8 +655,7 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
   # the page's size
   block:
     let q = place(0, dp(48), fill = true)
-    var z = 100
-    withRow(m, a, row): (if row.zoom > 0: z = row.zoom)
+    let z = zoomOf(a)
     let bw = dp(48)
     let zr = rect(q.x + dp(6), q.y + dp(3), q.w - dp(12), dp(42))
     roundRect(zr, dpf(12), onGround(14))
@@ -996,26 +998,37 @@ proc drawPip*(area: Rect) =
   if canHover() and h.hover and ui.mx > r.x + r.w - dp(44) and ui.my > r.y + r.h - dp(44): ui.cursor = curSizeNWSE
   endFloating()
 
+var toastLines: tuple[text: string; room: int; l: seq[string]; w: int]
+
 proc drawToast*() =
-  ## What was just said, at the window's foot.
+  ## What was just said, at the window's foot -- at its top while the bar one types in is down there.
   if ui.now > toastTill or toastText.len == 0: return
   wakeIn(max(16, toastTill - ui.now))
   let st = style(bold = true, size = 0.96)
   let aw = if toastUndo != nil: textWidth(tr(toastDo), st) + dp(28) else: 0
-  let tw = min(textWidth(toastText), ui.w - dp(if phoneNow: 56 else: 80) - aw)
+  let room = min(dp(560), ui.w - dp(if phoneNow: 56 else: 80) - aw)
+  if toastLines.text != toastText or toastLines.room != room:
+    toastLines = (toastText, room, linesOf(toastText, room), 0)
+    for x in toastLines.l: toastLines.w = max(toastLines.w, min(room, textWidth(x)))
+  let tw = toastLines.w
   let w = tw + dp(36) + aw
+  let lh = lineHeight(TextStyle())
+  let high = max(dp(46), toastLines.l.len * lh + dp(22))
   let t = animated(if toastTill - ui.now > 160: 1.0 else: 0.0, 160, "qaws:toast")
   let kb = keyboardRect()
   let bottom = if kb.h > 0: kb.y else: ui.h - ui.safe.bottom
-  let r = rect((ui.w - w) div 2, bottom - dp(66) - (if kb.h == 0: footNow else: 0) + int((1 - t) * dpf(20)), w, dp(46))
+  let y = if barOpen and phoneNow: ui.safe.top + dp(12) - int((1 - t) * dpf(20))
+          else: bottom - dp(20) - high - (if kb.h == 0: footNow else: 0) + int((1 - t) * dpf(20))
+  let r = rect((ui.w - w) div 2, y, w, high)
   beginFloating(r)
   let face = if pal.dark: color(240, 241, 245) else: color(28, 30, 38)
   let ink = if pal.dark: color(22, 24, 30) else: color(246, 247, 250)
   shadow(r, dpf(23), 0.7)
   roundRect(r, dpf(23), face)
-  say(r.x + dp(18), midY(r), toastText, ink, w = tw)
+  for i, x in toastLines.l:
+    say(r.x + dp(18), r.y + (r.h - toastLines.l.len * lh) div 2 + i * lh, x, ink, w = tw)
   if toastUndo != nil:
-    let br = rtl(rect(r.x + r.w - aw - dp(6), r.y + dp(6), aw, r.h - dp(12)), r)
+    let br = rtl(rect(r.x + r.w - aw - dp(6), r.y + (r.h - dp(34)) div 2, aw, dp(34)), r)
     let h = control(idOfLabel("qaws", "undo"), br, arButton, toastDo, focusable = false)
     roundRect(br, dpf(17), withAlpha(ink, if h.down: 60 else: 30))
     say(br.x, midY(br, st), tr(toastDo), ink, st, w = br.w, align = 1)

@@ -26,6 +26,7 @@ import org.mozilla.geckoview.GeckoRuntime;
 import org.mozilla.geckoview.GeckoRuntimeSettings;
 import org.mozilla.geckoview.GeckoSession;
 import org.mozilla.geckoview.GeckoSessionSettings;
+import org.mozilla.geckoview.SlowScriptResponse;
 import org.mozilla.geckoview.StorageController;
 import org.mozilla.geckoview.TranslationsController;
 import org.mozilla.geckoview.WebExtension;
@@ -820,6 +821,12 @@ public final class Qaws {
           QawsPad.name(t);
         }
       }
+      @Override public GeckoResult<SlowScriptResponse> onSlowScript(GeckoSession g, String file) {
+        final GeckoResult<SlowScriptResponse> r = new GeckoResult<SlowScriptResponse>();
+        int id = ask(a -> r.complete(a.optBoolean("ok") ? SlowScriptResponse.STOP : SlowScriptResponse.CONTINUE));
+        post("slow", j("id", id, "k", t.key));
+        return r;
+      }
       @Override public void onFullScreen(GeckoSession g, boolean full) { t.full = full; post("full", j("k", t.key, "on", full)); }
       // (the first says that the engine draws into the surface -- an empty page, too: black, until there is one;
       // the second that something of the page is there)
@@ -838,8 +845,8 @@ public final class Qaws {
             "src", given(e.srcUri, e.baseUri), "type", e.type));
       }
       @Override public void onExternalResponse(GeckoSession g, WebResponse r) { QawsFiles.download(act, r, t.priv); post("filed", j("k", t.key)); }
-      @Override public void onCrash(GeckoSession g) { gone(t, "crash"); }
-      @Override public void onKill(GeckoSession g) { gone(t, "kill"); }
+      @Override public void onCrash(GeckoSession g) { if (t.session == g) gone(t, "crash"); }
+      @Override public void onKill(GeckoSession g) { if (t.session == g) gone(t, "kill"); }
     });
     s.setSelectionActionDelegate(new GeckoSession.SelectionActionDelegate() {
       @Override public void onShowActionRequest(GeckoSession g, Selection sel) {
@@ -893,6 +900,21 @@ public final class Qaws {
       if (x == null) return true;
       return x.equals(y) || x.endsWith("." + y) || y.endsWith("." + x);
     } catch (Throwable e) { return true; }
+  }
+
+  /** The pages a tab has been at, ten each way of the one it shows: {"at": which, "l": [[number, title, address]...]}. */
+  static String past(Tab t) {
+    if (t == null || t.state == null) return "";
+    try {
+      int at = t.state.getCurrentIndex(), i = 0;
+      JSONArray l = new JSONArray();
+      for (GeckoSession.HistoryDelegate.HistoryItem x : t.state) {
+        if (Math.abs(i - at) <= 10) l.put(new JSONArray().put(i).put(x.getTitle()).put(x.getUri()));
+        i++;
+      }
+      return j("at", at, "l", l).toString();
+    } catch (Throwable x) { trouble("past", x); }
+    return "";
   }
 
   static void gone(Tab t, String how) {
@@ -956,6 +978,8 @@ public final class Qaws {
       GeckoSession.SessionState st = t == null ? null : t.state;
       return st == null ? "" : st.toString();
     }
+    if (what.equals("past")) return past(tabs.get(key));
+    if (what.equals("copied")) return QawsFiles.copied(a);
     if (what.equals("logins")) return QawsLogins.list(a);
     if (what.equals("bring.text")) return QawsBring.take();
     if (what.equals("places")) return QawsPlaces.list(a);
@@ -1134,6 +1158,7 @@ public final class Qaws {
       case "load": load(t, arg); return;
       case "back": s.goBack(); return;
       case "forward": s.goForward(); return;
+      case "goto": s.gotoHistoryIndex(Integer.parseInt(arg)); return;
       case "reload": s.reload(arg.equals("1") ? GeckoSession.LOAD_FLAGS_BYPASS_CACHE : GeckoSession.LOAD_FLAGS_NONE); return;
       case "halt": s.stop(); return;
       case "sleep": sleep(t); post("slept", j("k", key)); return;

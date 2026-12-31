@@ -9,10 +9,10 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
 import std/[os, strutils, tables, json]
-import retroui, retroui/[system, device, allow, notify, gpubackend, switches]
+import retroui, retroui/[system, device, allow, notify, gpubackend]
 from retroui/uirelays/services import nil
 from retroui/typeset import systemGlyph
-import qaws/[model, omni, engine, state, look, acts, side, bar, prompts, pages, panels, phone, easel, notes, tips, speed, getlist, backup, setlist, renew, photos, words, cards, codes, films, bring, more, moves, serve, devices]
+import qaws/[keeping, model, omni, engine, state, look, acts, side, bar, prompts, pages, panels, phone, easel, notes, tips, speed, getlist, backup, setlist, renew, photos, words, cards, codes, films, bring, more, moves, serve, devices]
 
 var
   ready = false
@@ -34,6 +34,10 @@ var
   turned = ""                      # how the screen was turned for a video
   barsAway = false                 # the system's bars are off the screen, for a film
   sentTab = 0                      # the tab another device sent last
+  falls = 0                        # how many starts before this one did not last
+  lasted = false                   # this one has
+  heldBack = 0                     # the tab that was not opened for it
+  refusedAt = 0                    # when it was last said that the device is full
   secretTold = (false, false)      # the screen is a private space's, or the passwords': Android was told to keep no picture of it
   coverTold = false                # ... and to have nothing of another app's over it
 
@@ -121,14 +125,30 @@ proc begin() =
   onLinks = proc (text: string): int = bringLinks(text, tr("Links"))
   onHear = hear
   onBring = onBrought
-  if prefs.startsWith == 1:
+  if prefs.startsWith == 1 or falls >= 2:
     # (the tab one was in stays in the list; what is shown is a new one)
+    heldBack = m.cur.active
     m.cur.active = 0
-  sweepStates()
-  sweepPhotos()
+  # (what is there and belongs to nothing is taken away -- where all that is kept was read as it should be)
+  if tabsFrom.how in {kpGood, kpNone}:
+    sweepStates()
+    sweepPhotos()
+    sweepEasels()
   ask("ext.list")
   if not prefs.met: onTop = pnWelcome
+  onRefused = proc () {.nimcall.} =
+    if refusedAt == 0 or ui.now - refusedAt > 600_000:
+      refusedAt = max(1, ui.now)
+      tell2("This device has no room left: what you change now cannot be kept", proc () = openLib(ltDownloads), "Downloads")
   renewed()
+  if tabsFrom.how == kpDay:
+    tell2(tr("Your tabs could not be read. These are of") & " " & dayWords(tabsFrom.at))
+  elif tabsFrom.how == kpLost:
+    tell2("Your tabs could not be read, and Qaws begins anew. The old file was kept")
+  elif falls >= 2:
+    let was = heldBack
+    if was > 0 and m.has(was):
+      tell2("Qaws stopped twice as it opened, so your last page was left closed", proc () = show(was), "Open It")
 
 proc background() =
   ## What plays, and what is downloaded, goes on with the app away: a service of the system's holds it there.
@@ -186,6 +206,9 @@ proc fromOutside() =
 pauseHooks.add proc () {.nimcall.} =
   # (the app going away: what changed written here and now -- it may never come back)
   if not ready: return
+  # (put away by the person: it stood)
+  tryLasted(tryingFile())
+  easelKept()
   for id in panes(): keepState(id)
   restTabs()
   if prefs.syncOn: look()
@@ -205,24 +228,27 @@ systemColors = false
 setFontFallback([ffSystem])
 setGpuMode(gmGpu)
 loadPrefs()                        # (before the window: what draws it)
+# (a start that ends before it is over is counted: after two the last page is not opened with it, after three the
+# window is drawn with OpenGL that once)
+falls = tryBegins(tryingFile())
 # (the window's own copy on the graphics card, as large as the screen, let go of a minute after the last thing moved
 # in it; sooner where memory is to be spared)
 if prefs.power == 0: restDeepMs = 10_000
 if not prefs.apart and driverFell(peekFaults()):
   prefs.apart = true
   prefsChanged()
-if prefs.draw == 1: setGpuApis([gaGl])
-# (which part of the window changed is not told to Android with Vulkan. Its Vulkan hands the place on as it is, its rows from
-# the top, to a call that counts them from the bottom: the part above or below was refreshed instead, and on a phone whose
-# screen takes only what changed the lists flickered as they scrolled, issue #1. OpenGL counts from the bottom itself.)
-if getEnv("RETRO_VULKAN_INCREMENTAL").len == 0: setVulkanIncremental(false)
-when defined(qawsLog): echo "QAWS draws with ", gpuApisTried(), ", the part that changed told: ", getEnv("RETRO_VULKAN_INCREMENTAL")
+if prefs.draw == 1 or falls >= 3: setGpuApis([gaGl])
 setBareWindow()
 unitNow = fineUnit()
 systemFiles(true)                  # (files opened and saved through the device's own file manager)
 
 app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNow.zoom, scale = unitNow.scale:
   if not ready: begin()
+  if not lasted:
+    if ui.now > 20_000:
+      lasted = true
+      tryLasted(tryingFile())
+    else: wakeIn(20_100 - ui.now)
   if away and not ui.paused:
     away = false
     ask("rest")
@@ -475,6 +501,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
     downsMenu()
     aboveKeys: noteMenus()
     footMenus()
+    pastMenu()
     spaceCard()
     dialogRoom:
       ownDialogs()
@@ -536,6 +563,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
     floatsTold = floats
     setAutoPip(floats, (if pip.id != 0: pip.w else: 16), (if pip.id != 0: pip.h else: 9))
   tend()
+  busyTend()
   renewTend()
   tipsTend(not covered and not full and onTop == pnNone and a > 0 and not typing and toastTill < ui.now)
   keepSome()

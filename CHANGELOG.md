@@ -1,5 +1,49 @@
 # Changelog
 
+## 1.9.0
+
+Nothing lost, nothing stuck
+
+This version adds little on purpose. I went through what may go wrong on a real device, a full one, a slow one, one that
+ends the app in the middle, and mended what I found.
+
+**Your tabs, notes and settings**
+
+- **A full device no longer empties them.** They were written over the old file, and a device with no room left kept
+  neither. They are written beside it now, and take its place when all of it is there. Qaws says so when there is no room.
+- **A copy of each of the last seven days** is kept in Qaws's own folder. Settings, General, *Go Back to an Earlier Day*
+  brings back the spaces, tabs and notes of one of them, with Undo. Should the newest file be hurt, Qaws takes the last
+  good one by itself and says of which day it is. The hurt file is put aside, not written over, and what it may still name,
+  pictures of notes, drawings, icons, is not swept away.
+- A slow save can no longer finish after a newer one and win. A drawing is kept as you leave the app, not a second later.
+
+**Opening, and pages that stop**
+
+- If Qaws stops twice as it opens, it leaves the last page closed the next time and offers it. A third time the window is
+  drawn with OpenGL, that once. One page or one driver cannot lock you out.
+- A page that Android ended while you were in another tab or app is simply loaded again. It was shown as a page that
+  stopped working. One that falls before your eyes is loaded again too, and asks only if it falls once more.
+- On a phone the bar at the foot took no press any more after a page had stopped and was loaded again: the presses went to
+  the page. That is mended, and so is a film that filled the screen when its page fell.
+- A page whose script does not let go: *This page is busy*, with a button to stop it.
+
+**Every day**
+
+- **Hold Back** for the pages you came from, and go straight to one. On a phone, Back on a tab's first page opens the pages
+  ahead: there was no way forward from there.
+- **The link you copied** is the first thing the empty bar offers. On Android 12 and newer Qaws only asks whether there is a
+  link, and reads it when you press.
+- **Zoom belongs to the site**: made larger once, it is so on each of its tabs and the next time. The sizes your tabs had are
+  taken over. In a private space nothing is remembered.
+- What Qaws says at the foot of a phone's window is not cut any more. It takes two or three lines, stays as long as it takes
+  to read, and moves to the top while you type below.
+
+**How I tried it.** With every fifth call to the system refused, files, folders, renames, the network, threads, under random
+presses at four sizes: no fall, and no file lost. Two faults in the new way of saving came out of it, and are mended.
+
+Built with Retro Nim UI 0.99.59, which has the mends for Vulkan and the keyboard in it. The copy of the kit that 1.8.1 and
+1.8.2 were built with is gone.
+
 ## 1.8.2
 
 Boxes to type in, on a phone's keyboard

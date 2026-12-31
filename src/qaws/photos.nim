@@ -44,7 +44,7 @@ proc make(id: int; src: string) =
   else:
     var j: Job[string]
     j = job(proc (): string {.gcsafe.} =
-      try: copyFile(src, to)
+      try: copyFully(src, to)
       except CatchableError as e: return e.msg
       "",
       onDone = proc () =

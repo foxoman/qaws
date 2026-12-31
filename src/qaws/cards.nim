@@ -211,9 +211,7 @@ proc drawRepair() =
       tellDark()
     if seenWhat(host) == SeenOwn: way("globe", "Open as Chrome", "For a site that takes no other browser"): setSeen(a, if smallScreen: SeenChromePhone else: SeenChrome)
     way("monitor", (if isDesktop(a): (if smallScreen: "As on a Phone" else: "As on a Tablet") else: "Desktop Site"), "Another version of the page"): setDesktop(a, not isDesktop(a))
-    var zoomed = false
-    withRow(m, a, r): zoomed = r.zoom notin [0, 100]
-    if zoomed: way("search", "Zoom to 100%", "The size it is made for"): zoomBy(0, 100)
+    if zoomOf(a) != 100: way("search", "Zoom to 100%", "The size it is made for"): zoomBy(0, 100)
     if prefs.drm: way("monitor-play", "Check Its Video", "Whether protected films can play on this device"): filmOn = true
     way("trash-2", "Clear What It Keeps Here", "You will be signed out of it"):
       ask("clearsite", siteOf(host))

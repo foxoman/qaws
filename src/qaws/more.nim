@@ -33,8 +33,8 @@ proc awakePanel*(r: Rect) =
     paragraph("A tab awake holds its page in memory and may work in the background. Asleep, it holds nothing, and is where you left it when you go to it.", color = pal.soft)
     space(dp(4))
     row(buttonsRow("Free Memory Now", "Pause Everything")):
-      if restButton(tr("Free Memory Now"), accent = true, enabled = up.len > panes().len, h = dp(42)): act(acSleepAll)
-      if restButton(tr("Pause Everything"), h = dp(42)): act(acPauseAll)
+      if button(tr("Free Memory Now"), accent = true, enabled = up.len > panes().len, h = dp(42)): act(acSleepAll)
+      if button(tr("Pause Everything"), h = dp(42)): act(acPauseAll)
     label(trn(up.len, "{n} awake", "{n} awake") & (if lowPower: "  -  " & tr("saving battery") else: ""), color = pal.soft)
     space(dp(6))
     var sleep0, close0 = 0
@@ -139,7 +139,7 @@ proc rulesPanel*(r: Rect) =
     row([-1, 0]):
       accessName(tr("Space"))
       discard combo(places, ruleTo)
-      if restButton("Add", accent = true, enabled = ruleSite.strip.len > 2, h = dp(42)):
+      if button("Add", accent = true, enabled = ruleSite.strip.len > 2, h = dp(42)):
         let s = ruleSite.strip
         m.routes.add Route(site: (if ruleHow == 0: bareUrl(s).strip(leading = false, chars = {'/'}) else: s), how: ruleHow, to: (if ruleTo < own: 0 else: ruleTo - own + 1), space: (if ruleTo < own: ids[ruleTo] else: 0))
         ruleSite = ""
@@ -192,10 +192,10 @@ proc devicesPanel*(r: Rect) =
       discard segmented([tr("A folder"), tr("WebDAV")], setWay, w = w)
       let same = setWords.strip.len >= 8 and setWords == setWords2
       if setWay == 0:
-        if restButton("Choose the Folder...", accent = true, enabled = same, h = dp(44), w = w): askTree()
+        if button("Choose the Folder...", accent = true, enabled = same, h = dp(44), w = w): askTree()
       else:
         discard edit(setDav, hint = "https://name:password@cloud.example.com/dav/qaws", h = dp(42), w = w)
-        if restButton("Begin", accent = true, enabled = same and (setDav.startsWith("https://") or setDav.startsWith("http://")), h = dp(44), w = w): begun("dav:" & setDav.strip)
+        if button("Begin", accent = true, enabled = same and (setDav.startsWith("https://") or setDav.startsWith("http://")), h = dp(44), w = w): begun("dav:" & setDav.strip)
       if setWords.len > 0 and setWords.strip.len < 8: label("Longer words, please", color = badColor())
       elif setWords2.len > 0 and setWords != setWords2: label("The two are not the same", color = badColor())
     else:
@@ -220,8 +220,8 @@ proc devicesPanel*(r: Rect) =
       if drop >= 0: forgetDevice(others[drop])
       space(dp(12))
       tableGroup "":
-        if listRow(tr("This device's name"), detail = prefs.syncName, key = "syncname").clicked: discard
-        if listRow(tr("Where"), detail = whereWords(), key = "syncwhere").clicked: discard
+        if tableRow(tr("This device's name"), detail = prefs.syncName, key = "syncname").clicked: discard
+        if tableRow(tr("Where"), detail = whereWords(), key = "syncwhere").clicked: discard
         if go0("Look Again Now", detail = (if syncBusy(): tr("Looking") elif syncAt > 0: tr("Looked a moment ago") else: "")): look()
         if go0("Send This Tab to a Device"): act(acSendTo)
         if go0("Turn This Off"): endSync()
@@ -263,11 +263,11 @@ proc devPanel*(r: Rect) =
           prefs.serveKey = ""
           serveNow()
           tell2("The key is new: copy the command again")
-        if listRow(tr("Last used"), detail = (if servedAt == 0: tr("Not yet") else: $max(0, (ui.now - servedAt) div 60_000) & " " & tr("min ago")), key = "served").clicked: discard
+        if tableRow(tr("Last used"), detail = (if servedAt == 0: tr("Not yet") else: $max(0, (ui.now - servedAt) div 60_000) & " " & tr("min ago")), key = "served").clicked: discard
     tableGroup("Your Scripts", "Run on the sites they are for, once the page is there. Only run what you wrote or trust: a script reads the page as you see it."):
       for i, l in prefs.scripts:
         let x = scriptOf(l)
-        if listRow((if x.name.len > 0: x.name else: tr("Script")), detail = (if x.on: x.sites else: tr("Off")), accessory = taChevron, key = "script" & $i).clicked:
+        if tableRow((if x.name.len > 0: x.name else: tr("Script")), detail = (if x.on: x.sites else: tr("Off")), accessory = taChevron, key = "script" & $i).clicked:
           scriptAt = i
           scriptNow = x
           scriptOpen = true
@@ -291,14 +291,14 @@ proc devPanel*(r: Rect) =
     discard editArea(scriptNow.code, lines = 9, wrap = false)
     discard toggle("On", scriptNow.on)
     row:
-      if scriptAt >= 0 and restButton("Delete"):
+      if scriptAt >= 0 and button("Delete"):
         prefs.scripts.delete(scriptAt)
         prefsChanged()
         tellStyles()
         scriptOpen = false
       spring()
-      if restButton("Cancel"): scriptOpen = false
-      if restButton("Keep", isDefault = true, accent = true, enabled = scriptNow.code.strip.len > 0 and scriptNow.sites.strip.len > 0):
+      if button("Cancel"): scriptOpen = false
+      if button("Keep", isDefault = true, accent = true, enabled = scriptNow.code.strip.len > 0 and scriptNow.sites.strip.len > 0):
         if scriptAt in 0 .. prefs.scripts.high: prefs.scripts[scriptAt] = toLine(scriptNow) else: prefs.scripts.add toLine(scriptNow)
         prefsChanged()
         tellStyles()

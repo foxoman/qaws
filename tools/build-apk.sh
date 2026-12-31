@@ -28,9 +28,6 @@ for kit in ../retroui ../foxoman/retroui; do
   [ -x "$kit/build/retroapk" ] && retroapk=$kit/build/retroapk
 done
 [ -n "$retroapk" ] || { echo "no retroapk: nimble install retroui, or RETROAPK=..."; exit 1; }
-# (the kit with its scrolling right on every graphics chip: tools/kit.py says what)
-QAWS_KIT=$(python3 tools/kit.py)
-export QAWS_KIT
 python3 tools/engine.py "$abi" > build/engine.log 2>&1 || { cat build/engine.log; exit 1; }
 gecko=$(sed -n 's/^ENGINE //p' build/engine.log)
 grep -v '^Picked up\|^Note' build/engine.log

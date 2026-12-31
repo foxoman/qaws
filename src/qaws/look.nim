@@ -281,6 +281,12 @@ proc say*(x, y: int; s: string; c: Color; st = TextStyle(); w = 0; align = 0) =
     text(px, y, t, c, st)
   if w > 0: go(elided(s, w, st)) else: go(s)
 
+proc linesOf*(s: string; w: int; st = TextStyle(); most = 3): seq[string] =
+  ## `s` in lines no wider than `w`, broken between words; what is over `most` of them stays in the last.
+  for word in s.split(' '):
+    if result.len > 0 and (result.len == most or textWidth(result[^1] & " " & word, st) <= w): result[^1].add " " & word
+    else: result.add word
+
 proc twoLines*(s: string; w: int; st: TextStyle): (string, string) =
   ## `s` on one line, or broken between two of its words where that is too narrow.
   if textWidth(s, st) <= w: return (s, "")
@@ -401,41 +407,9 @@ proc pressYoung*(): bool =
   result = finger() and ui.mouseDown and since < PressWait
   if result: wakeIn(PressWait - since)
 
-proc withWord*(id: Id; s: string): string =
-  ## What is in the box `id`, with the word a phone's keyboard still holds: it comes into `s` only once the word is done.
-  if ui.composing.len == 0: return s
-  let st = state(id)
-  let a = clamp(min(st.caret, st.anchor), 0, s.len)
-  let b = clamp(max(st.caret, st.anchor), 0, s.len)
-  s[0 ..< a] & ui.composing & s[b .. ^1]
-
-proc findBox*(s: var string; hint: string): string =
-  ## A box to look for things with. What to look for is given back, letter for letter as it is typed.
-  let id = peekIdOf(s, "search")
-  discard searchBox(s, placeholder = hint)
-  if ui.focus == id: withWord(id, s) else: s
-
 proc pressSeen*(h: Hit): bool = h.down and not pressYoung()
   ## What lies in a list shows that it is pressed once the finger rests on it. Shown at once, each scroll began with
   ## a row that lit up and went out again.
-
-template listRow*(args: varargs[untyped]): untyped =
-  ## The kit's row (`tableRow`), its press shown in the same way.
-  block:
-    let held = ui.mouseDown
-    if pressYoung(): ui.mouseDown = false
-    let row = tableRow(args)
-    ui.mouseDown = held
-    row
-
-template restButton*(args: varargs[untyped]): bool =
-  ## The kit's `button` on a page that scrolls, its press shown in the same way.
-  block:
-    let held = ui.mouseDown
-    if pressYoung(): ui.mouseDown = false
-    let hit = retroui.button(args)
-    ui.mouseDown = held
-    hit
 
 proc iconButton*(key, glyph, tip: string; r: Rect; ink = Color(); on = false; enabled = true; size = 18; radius = 10.0): Press {.discardable.} =
   ## A button that is an icon: its veil under the pointer, its name for a screen reader and as a tip.
@@ -478,7 +452,7 @@ proc readHosts() =
       # (written a line at a time: put together once it has grown)
       var all = ""
       for h, u in hostIcons: all.add h & "\t" & u & "\n"
-      writeFile(hostsPath(), all)
+      writeWhole(hostsPath(), all, sync = false)
   except CatchableError: discard
 
 proc keepIcon*(url, page, data: string; toDisk = true) =
@@ -498,7 +472,7 @@ proc keepIcon*(url, page, data: string; toDisk = true) =
       let png = decode(text)
       if toDisk:
         createDir(path.parentDir)
-        writeFile(path, png)
+        writeWhole(path, png, sync = false)
         if new:
           let f = open(hosts, fmAppend)
           f.write(host & "\t" & u & "\n")
@@ -534,7 +508,7 @@ proc siteIcon*(url: string): Bitmap =
         if r.status != 200 or r.body.len == 0 or r.body.len > 1_500_000: return nil
         data = r.body
         createDir(path.parentDir)
-        writeFile(path, data)
+        writeWhole(path, data, sync = false)
       {.cast(gcsafe).}: pictureFromBytes(data, 96, 96)
     except CatchableError: nil,
     onDone = proc () =

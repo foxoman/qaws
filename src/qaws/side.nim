@@ -806,7 +806,8 @@ proc drawSide*(r: Rect; float0 = false; bare = false) =
     let fw = iconButton("fwd", if arabic: "arrow-left" else: "arrow-right", "Forward", mir(rect(x + w - 2 * b, y, b, b), top), ink = pal.soft, enabled = can and l.canForward)
     if fw.clicked: act(acForward)
     let bk = iconButton("back", if arabic: "arrow-right" else: "arrow-left", "Back", mir(rect(x + w - 3 * b, y, b, b), top), ink = pal.soft, enabled = (can and l.canBack) or onTop != pnNone)
-    if bk.clicked: act(acBack)
+    if bk.held and can: openPast(a, x + w - 3 * b, y + b)
+    elif bk.clicked: act(acBack)
     y += b + dp(6)
   # (a phone has it on its bar)
   if not phoneNow and not bare:

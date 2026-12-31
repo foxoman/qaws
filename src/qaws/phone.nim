@@ -115,7 +115,7 @@ proc pill(r: Rect) =
   if h.held and not onReload and pillWay == 0:
     haptic(hTap)
     footMenu = r
-    openPopupMenu("qaws:footaddress", r.x + dp(20), r.y)
+    openPopupMenuBeside("qaws:footaddress", r, rows = 5)
   elif h.clicked and not onReload and pillBy == 0: startBar(u, if u.len > 0: a else: 0)
 
 proc drawFoot*(r: Rect) =
@@ -131,11 +131,16 @@ proc drawFoot*(r: Rect) =
   let x0 = r.x + ui.safe.left + dp(5)
   let x1 = r.x + r.w - ui.safe.right - dp(5)
   tabsButton(rect(x0, y, b, b))
+  # (nothing before this page, and one after it: a press shows what is there, the bar has no other way forward)
+  let can = (l != nil and l.canBack) or onTop != pnNone
+  let ahead = not can and l != nil and l.canForward
   let back = iconButton("footback", if arabic: "arrow-right" else: "arrow-left", "Back", rect(x0 + b, y, b, b), size = 20,
-                        enabled = (l != nil and l.canBack) or onTop != pnNone)
-  if back.held and a > 0:
+                        ink = (if ahead: pal.soft else: pal.ink), enabled = can or ahead)
+  if a > 0 and (back.held or (ahead and back.clicked)):
     haptic(hTap)
-    openPopupMenu("qaws:footback", x0 + b, y)
+    lookPast(a)
+    # (over the bar: under the finger would be the menu's last item, Close Tab)
+    openPopupMenuBeside("qaws:footback", rect(x0 + b, r.y, b, high), rows = 5 + min(pastCount(), 8))
   elif back.clicked: act(acBack)
   if iconButton("footsite", if a > 0: "ellipsis" else: "settings", if a > 0: "This Site" else: "Settings", rect(x1 - b, y, b, b), size = 20, on = siteCard).clicked:
     if a > 0: siteCard = not siteCard else: act(acSettings)
@@ -150,6 +155,8 @@ proc footMenus*() =
   popupMenu "qaws:footback":
     let a = activeId()
     let l = live(a)
+    pastItems()
+    menuSeparator()
     if menuItem("Forward", enabled = l != nil and l.canForward): act(acForward)
     if menuItem("Back to the Top"): act(acTop)
     if menuItem("Reopen Closed Tab"): act(acReopen)

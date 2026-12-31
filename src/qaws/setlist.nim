@@ -19,7 +19,7 @@ const AllSettings*: seq[Setting] = @[
   (0, "Hide the Bar as You Scroll", "phone toolbar hide"), (0, "Turn the Screen for a Video", "rotate landscape full screen"),
   (0, "Suggestions as You Type", "search engine google duckduckgo"), (0, "Make Qaws the Default Browser", "links open"),
   (0, "Links From Other Apps", "quick window"), (0, "Back Up Everything...", "backup export save transfer move device"),
-  (0, "Restore a Backup...", "import bring back"), (0, "Import Bookmarks or Arc's Sidebar...", "chrome firefox html"), (2, "Bring Passwords...", "import csv chrome firefox edge logins"),
+  (0, "Restore a Backup...", "import bring back"), (0, "Go Back to an Earlier Day...", "undo recover lost tabs history copy yesterday"), (0, "Import Bookmarks or Arc's Sidebar...", "chrome firefox html"), (2, "Bring Passwords...", "import csv chrome firefox edge logins"),
   (0, "Export Pinned Tabs as Bookmarks...", "html"),
   (0, "Qaws Opens On", "start last tab new tab startup"), (0, "Closer Rows", "compact density sidebar"), (0, "Dark for Every Site", "adaptive night mode force"),
   (0, "Learn the Sites You Visit", "site search opensearch"), (0, "Rules for Links", "air traffic control routing"), (0, "Tabs on Your Other Devices", "sync phone tablet"),

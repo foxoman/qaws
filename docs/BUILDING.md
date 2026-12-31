@@ -25,10 +25,6 @@ Mozilla's Maven, and `tools/engine.py` makes Qaws's own engine of it, in `build/
 Each change looks for the words it replaces, and stops the build when an engine has others: then look whether the change
 is still needed.
 
-**What is changed in the kit:** a line of its Vulkan, and how its boxes go with a phone's keyboard, in a copy that
-`tools/kit.py` makes in `build/kit` (it says each change); the kit beside Qaws stays as it is. What a newer kit has right
-is left as it is.
-
 **Your signing key.** An update installs over an app only when both are signed with one key.
 `retroapk` makes one the first time, in `~/.retro/android`; keep that folder, or give your own with
 `KEY=key.pem CERT=cert.der`.
@@ -108,6 +104,7 @@ python3 tools/next.py                                   # Qaws's version one mor
 | `src/qaws/setlist.nim` | every setting by its name, for the search |
 | `src/qaws/photos.nim` | a photo as an icon |
 | `src/qaws/state.nim` | settings, and all that is kept on the device |
+| `src/qaws/keeping.nim` | how it is kept: files whole or not at all, a copy of each day, a start that did not last |
 | `src/qaws/android/src/*.java` | GeckoView: sessions, prompts, add-ons, media, files; downloads in parts (`QawsGet`), the installer (`QawsRenew`) |
 | `src/qaws/android/assets/qaws/` | the part inside pages: icons, blocking, the reader, styles |
 | `tools/engine.py`, `src/qaws/android/engine/` | what is changed in the engine, and how |

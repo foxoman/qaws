@@ -16,6 +16,7 @@ const Tips: seq[Tip] = @[
   ("tabs", "panels-top-left", "Hold a Tab", "Pin it, rename it, move it to another space, or open it beside this one.", true, true),
   ("address", "search", "Swipe the Address", "Swipe it sideways for the next tab, or up for all of them. Hold it to copy, share or paste and go.", true, false),
   ("pull", "rotate-cw", "Pull Down to Reload", "Pull the page down from its top and let go.", true, false),
+  ("back", "arrow-left", "Hold Back", "It lists the pages you came from, to go straight to one of them.", true, true),
   ("split", "columns-2", "Two Pages Side by Side", "Drag a tab from the sidebar to the page's edge.", false, true),
   ("link", "external-link", "Hold a Link", "Open it beside the page, in a quick peek, or in another space.", true, true),
   ("film", "picture-in-picture-2", "Videos Follow You", "Switch tabs while a video plays, and it continues in a small window.", true, true),

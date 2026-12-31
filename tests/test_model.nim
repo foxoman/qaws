@@ -99,11 +99,6 @@ block keeping:
   doAssert fromText(n.toText).toText == n.toText
   let odd = fromText("""{"spaces":[{"name":"x","active":9,"today":[{"id":3},{"id":3},{"url":"u"}]}],"splits":[{"panes":[3,77]}],"at":5}""")
   doAssert odd.cur.active == 0 and odd.splits.len == 0 and odd.cur.today.ids.toHashSet.len == 3
-  let d = getTempDir() / "qaws-test"
-  createDir d
-  writeFile(d / "q.json", "{broken")
-  doAssert load(d / "q.json").spaces.len == 1 and not fileExists(d / "q.json")
-  removeDir d
 
 block bringing:
   var m = start()

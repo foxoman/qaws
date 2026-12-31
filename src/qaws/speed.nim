@@ -41,7 +41,7 @@ proc keepStart() =
   except CatchableError: starts = @[]
   starts.insert(Start(version: Version, first: ofVersion, asked: askedAt, answered: answeredAt, seen: seenAt), 0)
   if starts.len > 10: starts.setLen(10)
-  try: writeFile(startsFile(), $(%starts))
+  try: writeWhole(startsFile(), $(%starts), sync = false)
   except CatchableError: discard
 
 proc windowCame*(tab: int) =
@@ -71,7 +71,7 @@ proc tookTold*(id, answer: int) =
   answeredAt = askedAt + answer
   if seenAt == 0 or starts.len == 0: return
   starts[0].answered = answeredAt
-  try: writeFile(startsFile(), $(%starts))
+  try: writeWhole(startsFile(), $(%starts), sync = false)
   except CatchableError: discard
 
 proc middle(l: seq[int]): int =
@@ -291,8 +291,8 @@ proc speedPage*(r: Rect) =
     tile(rtl(rect(g.x + (i mod cols) * (tw + gap), g.y + (i div cols) * (th + gap), tw, th), rect(g.x, g.y, w, g.h)), t.name, t.big, t.unit, t.small, t.v)
   space(dp(2))
   row([-1, -1]):
-    if restButton(if probed == nil: "Start the Test" else: "Test Again", accent = true, h = dp(46)): probeBegin()
-    if restButton("Copy the Numbers", h = dp(46)):
+    if button(if probed == nil: "Start the Test" else: "Test Again", accent = true, h = dp(46)): probeBegin()
+    if button("Copy the Numbers", h = dp(46)):
       putClipboardText("Qaws " & Version & ", " & deviceName() & "\n" & speedText())
       tell2("Copied")
   let l = advice()
@@ -301,15 +301,15 @@ proc speedPage*(r: Rect) =
     tableGroup "What Would Help":
       for a in l:
         if a.press.len > 0:
-          if listRow(tr(a.press), subtitle = tr(a.text), lines = 4, accessory = taChevron, key = "advice" & $a.what).clicked: follow(a.what)
-        else: (discard listRow(tr("Draw With"), subtitle = tr(a.text), lines = 4, key = "advice" & $a.what))
+          if tableRow(tr(a.press), subtitle = tr(a.text), lines = 4, accessory = taChevron, key = "advice" & $a.what).clicked: follow(a.what)
+        else: (discard tableRow(tr("Draw With"), subtitle = tr(a.text), lines = 4, key = "advice" & $a.what))
   elif probed != nil:
     space(dp(8))
     paragraph("Everything that makes Qaws faster is already on.", color = pal.soft)
   if processes.len > 0:
     space(dp(4))
     tableGroup("Memory, by Process", "Web pages may use more than one process. Each includes its share of the memory they have in common."):
-      for i, p in processes: (discard listRow(tr(p.name), detail = $p.mb & " MB", key = "proc" & $i))
+      for i, p in processes: (discard tableRow(tr(p.name), detail = $p.mb & " MB", key = "proc" & $i))
   space(dp(20))
   discard popFrame()
   endScroll()

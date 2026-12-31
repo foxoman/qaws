@@ -64,6 +64,25 @@ final class QawsFiles {
     }).start();
   }
 
+  /** The link on the clipboard: when it was copied, a tab, and the link itself -- where Android says that it was read
+   *  (12 and newer) only that there is one: it is read when the person asks for it. "" for anything else. */
+  static String copied(Activity a) {
+    try {
+      android.content.ClipboardManager m = a.getSystemService(android.content.ClipboardManager.class);
+      android.content.ClipDescription d = m == null || !m.hasPrimaryClip() ? null : m.getPrimaryClipDescription();
+      if (d == null) return "";
+      if (d.getExtras() != null && d.getExtras().getBoolean("android.content.extra.IS_SENSITIVE")) return "";
+      if (android.os.Build.VERSION.SDK_INT >= 31) {
+        if (d.getClassificationStatus() != android.content.ClipDescription.CLASSIFICATION_COMPLETE) return "";
+        return d.getConfidenceScore(android.view.textclassifier.TextClassifier.TYPE_URL) >= 0.9f ? d.getTimestamp() + "\t" : "";
+      }
+      CharSequence c = m.getPrimaryClip().getItemAt(0).getText();
+      String s = c == null ? "" : c.toString().trim();
+      boolean link = s.length() < 2000 && (s.startsWith("https://") || s.startsWith("http://")) && s.indexOf(' ') < 0 && s.indexOf('\n') < 0;
+      return link ? d.getTimestamp() + "\t" + s : "";
+    } catch (Throwable x) { return ""; }
+  }
+
   private static final java.util.concurrent.ExecutorService looks = java.util.concurrent.Executors.newSingleThreadExecutor();
 
   /** A page as it looks, for the next time its tab is gone to: whole or not at all. The picture is let go of. */

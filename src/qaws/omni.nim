@@ -13,6 +13,7 @@ type
     fkGo, fkSearch, fkTab, fkFav, fkPinned, fkHistory, fkHint, fkAction, fkSpace, fkArchive, fkCalc, fkNote, fkSetting,
     fkSite,                   ## a site to be searched: `detail` is its line
     fkEmoji, fkFar             ## an emoji; a tab open on another device
+    fkCopied                  ## the link on the clipboard: `detail` is it, where it could be read without asking
   Found* = object
     kind*: FoundKind
     title*, detail*, icon*: string

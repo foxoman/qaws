@@ -39,6 +39,7 @@ The SHA-256 of its certificate:
 | keep a tab | hold it and press Pin, or drag it above the line |
 | see two pages at once | drag a tab to the edge of the page, or hold a link |
 | go to another space | swipe the sidebar, or press its icon below |
+| go back several pages at once | hold Back |
 | get more room | press the first button: the sidebar goes, and comes back the same way |
 | do something with the page | press the button beside the address: zoom, notes, reader, picture, QR code and more |
 | find a setting | type its name in the bar |
@@ -111,6 +112,12 @@ Everything Qaws can do is also a command in the bar: type *qr*, *dark*, *pdf*, *
 - Everything is drawn by the graphics card, by [Retro Nim UI](https://github.com/foxoman/retroui) and Firefox's engine.
 - A tab you left is there at once as you last saw it, while the real page comes.
 - Tabs out of sight sleep. Settings, Speed Test says where time and memory go on your device.
+
+**Nothing lost**
+
+- Tabs, notes and settings are written whole or not at all, also on a device that is full.
+- A copy of each of the last seven days. Settings, General, Go Back to an Earlier Day.
+- A page that stops is loaded again, and one that keeps Qaws from opening is left closed.
 
 **Safe**
 

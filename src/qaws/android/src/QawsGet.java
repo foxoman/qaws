@@ -346,6 +346,7 @@ final class QawsGet {
       JSONArray l = new JSONArray();
       for (long x : far) l.put(x);
       o.write(Qaws.j("url", url, "name", name, "mime", mime, "mark", mark, "uri", uri, "size", size, "piece", piece, "at", l).toString().getBytes("UTF-8"));
+      o.getFD().sync();
     } catch (Throwable x) { return; }
     t.renameTo(f);
   }

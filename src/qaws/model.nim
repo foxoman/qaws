@@ -7,6 +7,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
 import std/[strbasics, algorithm, json, os, strutils, times, sequtils, sets]
+from retroui/wholefile import writeWhole
 
 type
   RowId* = int                  ## a row's own number, never used twice
@@ -966,19 +967,9 @@ proc fromText*(text: string): Model =
     if s.active notin seen: s.active = 0
 
 proc keep*(path, text: string) =
-  ## Written beside and put in its place whole: a crash in the middle leaves the one before.
+  ## A file of no great worth, written whole or not at all. (What is the person's: `keeping.nim`.)
   createDir(path.parentDir)
-  writeFile(path & ".new", text)
-  moveFile(path & ".new", path)
-
-proc load*(path: string): Model =
-  ## The model at `path`; one that cannot be read is put aside, not written over.
-  if not fileExists(path): return start()
-  try: fromText(readFile(path))
-  except CatchableError:
-    try: moveFile(path, path & "." & $nowSec() & ".unread")
-    except CatchableError: discard
-    start()
+  writeWhole(path, text, sync = false)
 
 # ---- from another browser -------------------------------------------------------------------------
 

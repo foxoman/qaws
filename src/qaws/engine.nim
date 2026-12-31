@@ -5,7 +5,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
-import std/[json, tables, strutils, os]
+import std/[json, tables, strutils, os, times]
 import retroui
 from retroui/uirelays/input import interruptWaitEvent
 import omni
@@ -28,6 +28,8 @@ type
     ## An open tab as it is now (nothing of it is kept).
     key*, view*: string      ## its session's, its surface's
     asleep*, loading*, painted*, canBack*, canForward*, full*, article*, gone*, offered*: bool
+    zoom*: int                   ## how large its page is made now, in percent (0: not told)
+    fellAt*: int                 ## when its process last ended by itself (`ui.now`; 0: never)
     started*: bool           ## the engine has it
     progress*: int
     security*: Security
@@ -163,6 +165,18 @@ else:
   proc cmd(what: string; args: varargs[string]): string {.discardable.} =
     template a(i: int): string = (if args.len > i: args[i] else: "")
     case what
+    of "past":
+      let f = fakes.getOrDefault(a(0))
+      var l = newJArray()
+      for i, u in f.trail: l.add %*[i, fakeTitle(u), u]
+      return $(%*{"at": f.at, "l": l})
+    of "goto":
+      if fakes.hasKey(a(0)):
+        fakes[a(0)].at = clamp(parseInt(a(1)), 0, fakes[a(0)].trail.high)
+        fakeGo(a(0), fakes[a(0)].trail[fakes[a(0)].at], push = false)
+    of "copied":
+      let t = getClipboardText().strip
+      return if t.startsWith("https://"): $int64(epochTime() * 1000) & "\t" & t else: ""
     of "start": later("ready", %*{"version": "stand-in"})
     of "open":
       let o = parseJson(a(1))
@@ -309,11 +323,16 @@ proc openTab*(id: int; url: string; profile = ""; private = false; desktop = fal
   l.deep = depthOf(if state.len > 0: state elif l.started: cmd("state", l.key) else: "")
   l.holdTill = 0
   l.goneAt = 0
+  # (its page has a view of its own, a new one: placed anew, also where the old one was in sight till now -- told nothing,
+  # the kit thinks that it is where it should be, and the new page is drawn nowhere)
+  when defined(android):
+    if l.started: closeGlueView(l.view)
   l.started = true
   l.asleep = false
   l.gone = false
   l.painted = false
   l.want = url
+  l.zoom = zoom
   l.blank = true                    # (the engine's own empty page comes first: its picture is not the page's)
   l.blankAt = 0
   l.loading = true
@@ -349,11 +368,8 @@ proc closeTab*(id: int) =
   keyIds.del l.key
   lives.del id
 
-proc sleepTab*(id: int) =
-  ## Tab `id` let go of, its history and its place kept: shown again, it is where it was.
-  let l = live(id)
-  if l == nil or not l.started or l.asleep: return
-  cmd("sleep", l.key)
+proc rested(l: ptr Live) =
+  ## (its page is no more, let go of or fallen: what the engine was told of it goes for none that comes after)
   l.asleep = true
   l.over = false
   l.painted = false
@@ -364,7 +380,16 @@ proc sleepTab*(id: int) =
   l.foot = (0, 0)
   l.footHid = false
   l.lookedAt = 0
+  l.full = false
+  l.wide = 0
   l.media = Media()
+
+proc sleepTab*(id: int) =
+  ## Tab `id` let go of, its history and its place kept: shown again, it is where it was.
+  let l = live(id)
+  if l == nil or not l.started or l.asleep: return
+  cmd("sleep", l.key)
+  rested(l)
 
 proc stateOf*(id: int): string =
   ## Its history and its place, as a text (for the next start of the app).
@@ -605,10 +630,7 @@ proc handle(event: string; j: JsonNode) =
   of "gone":
     if l != nil:
       l.gone = true
-      l.asleep = true
-      l.loading = false
-      l.painted = false
-      l.active = false
+      rested(l)
   of "found":
     if l != nil:
       l.findAt = j{"at"}.getInt

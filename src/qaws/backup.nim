@@ -6,7 +6,7 @@
 
 import std/[json, jsonutils, os, strutils, times, tables, sets, algorithm]
 import retroui, retroui/[jobs, system, device, allow, systemfiles, zip]
-import model, omni, engine, state, look, acts
+import model, omni, engine, state, look, acts, keeping
 
 type Found0 = object
   ## What a file holds, read and not yet taken.
@@ -97,7 +97,7 @@ proc into(path, dir: string; rename: proc (folder, name: string): string {.gcsaf
       let name = rename(parts[0], parts[1])
       if name.len > 0:
         createDir(dir / parts[0])
-        writeFile(dir / parts[0] / name, readEntry(path, e))
+        writeWhole(dir / parts[0] / name, readEntry(path, e), sync = false)
 
 proc settle0() =
   ## (what is here now is other: the engine told, the tab one is in opened)
@@ -236,10 +236,66 @@ proc bringAddons() =
   for id in found.addons:
     if id notin here: ask("ext.install", "https://addons.mozilla.org/firefox/downloads/latest/" & id & "/latest.xpi")
 
+proc dayWords*(at: int64): string =
+  ## When a copy is of, in words.
+  fromUnix(at).local.format(if arabic: "d/M/yyyy, HH:mm" else: "ddd d MMM, HH:mm")
+
+var
+  daysOpen = false
+  days: seq[tuple[at: int64, file: string; spaces, tabs, notes: int]]
+
+proc earlierDays*() =
+  ## The copies of the last days: Qaws keeps one itself, the first time something changes on a day.
+  days.setLen(0)
+  daysOpen = true
+  let path = modelFile()
+  var j: Job[typeof(days)]
+  j = job(proc (): typeof(days) {.gcsafe.} =
+    for d in daysOf(path):
+      try:
+        let o = fromText(readFile(d.file))
+        var n = o.favs.len
+        for s in o.spaces:
+          for r in s.pinned & s.today: (if not r.folder: inc n)
+        result.add (d.at, d.file, o.spaces.len, n, o.notes.len)
+      except CatchableError: discard,
+    onDone = proc () =
+      days = j.value
+      if days.len == 0:
+        daysOpen = false
+        tell2("There is no copy of a day before yet")
+      j = nil)
+
+proc goBackTo*(text: string): bool =
+  ## Spaces, tabs, notes and the reading list as `text` has them; settings and history stay.
+  var o: Model
+  if not modelOf(text, o): return
+  closeAll()
+  forgetStates()
+  m = o
+  settle0()
+  true
+
 proc backupDialogs*() =
+  dialog(daysOpen, "Go Back to an Earlier Day", 440):
+    paragraph("Spaces, tabs and notes as they were then. Settings and history stay as they are.", color = pal.soft)
+    space(dp(4))
+    for i, d in days:
+      withId(i):
+        row([-1]):
+          let words = trn(d.spaces, "{n} space", "{n} spaces") & ", " & trn(d.tabs, "{n} tab", "{n} tabs") & ", " & trn(d.notes, "{n} note", "{n} notes")
+          if tableRow(dayWords(d.at), subtitle = words, accessory = taChevron, key = "day" & $i).clicked:
+            daysOpen = false
+            if beforeKeep != nil: beforeKeep()
+            let was = m.toText
+            let ok = try: goBackTo(readFile(d.file)) except CatchableError: false
+            if ok: tell2(tr("As it was on") & " " & dayWords(d.at), proc () = (if goBackTo(was): tell2("Back to how it was")))
+            else: tell2("The copy could not be read")
+    row([-1]):
+      if button("Cancel", h = dp(46)): daysOpen = false
   if filePicker(saveOpen, savePath, fmSave, ["*.zip"], "Back Up"):
     try:
-      writeFile(savePath, made)
+      writeFully(savePath, made)
       tell2("Backed up")
     except CatchableError as e: tell2(tr("Not written:") & " " & e.msg)
     made = ""
@@ -267,7 +323,7 @@ proc backupDialogs*() =
         let before = dataDir() / "before.zip"
         make(proc (data: string) =
           var kept = true
-          try: writeFile(before, data)
+          try: writeWhole(before, data)
           except CatchableError: kept = false
           if replaceWith(path):
             bringAddons()

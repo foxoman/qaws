@@ -144,6 +144,21 @@ proc askHints(q: string) =
         foundFor = "\0", key = "qaws:hints", debounce = 110)
   hintJob = j
 
+var
+  copied: tuple[at: int64, url: string]        # (the link on the clipboard as the bar was opened)
+  copiedDone: int64                            # (the one gone to already)
+
+proc lookCopied() =
+  let t = ask("copied").split('\t', 1)
+  copied = (0'i64, "")
+  if t.len < 2: return
+  let at = try: parseBiggestInt(t[0]).int64 except ValueError: 0
+  # (one of the last hour: an older one is not what is on the person's mind)
+  if at == copiedDone or epochTime().int64 - at div 1000 > 3600: return
+  let a = activeId()
+  if t[1].len > 0 and a > 0 and rowUrl(a) == t[1]: return
+  copied = (max(at, 1), t[1])
+
 proc gather(q: string) =
   ## What answers `q`.
   found.setLen(0)
@@ -257,6 +272,8 @@ proc gather(q: string) =
       for i, h in hints:
         if h.toLowerAscii != words.toLowerAscii: found.add Found(kind: fkHint, title: h, score: 13.0 - float(i) * 0.8)
   else:
+    if copied.at != 0 and barFor == 0:
+      found.add Found(kind: fkCopied, title: tr("The Link You Copied"), detail: copied.url, icon: "clipboard-paste", score: 60)
     for i in [acSettings, acAddons, acNewSpace]:
       for k, a in Acts:
         if a.kind == i: found.add Found(kind: fkAction, title: a.name, detail: a.keys, icon: a.icon, id: k, score: 0.2)
@@ -340,6 +357,10 @@ proc take(f: Found; behind: bool) =
     to(f.detail)
   of fkSearch: to(if prefs.ownSearch.len > 0 and f.id == prefs.engine: go(q, prefs.engine, prefs.ownSearch) else: searchUrl(Engines[f.id], f.title))
   of fkHint: to(searchUrl(Engines[prefs.engine], f.title))
+  of fkCopied:
+    let t = getClipboardText().strip
+    copiedDone = copied.at
+    if t.len > 0: to(go(t, prefs.engine, prefs.ownSearch))
   of fkTab, fkFav, fkPinned:
     learn(rowUrl(f.id))
     show(f.id)
@@ -373,6 +394,7 @@ proc drawBar*() =
     typedAt = 0
     hints.setLen(0)
     siteNow = Site2()
+    lookCopied()
   let was = ui.curDialog
   ui.curDialog = id
   ui.dialogTopNow = id
@@ -530,6 +552,7 @@ proc drawBar*() =
     of fkFar: drawSite(f.detail, "", ir)
     of fkSearch, fkHint: sign("search")
     of fkCalc: sign("copy")
+    of fkCopied: sign(f.icon)
     of fkAction, fkSetting: sign(f.icon)
     of fkSpace: drawSpaceIcon(m.spaces[clamp(f.id, 0, m.spaces.high)], ir.x + dp(9), ir.y + dp(9), dp(18), ink)
     of fkNote: sign("notebook-pen")
@@ -559,6 +582,7 @@ proc drawBar*() =
     let more = case f.kind
                of fkHistory, fkFar: shown(f.detail)
                of fkCalc: f.detail
+               of fkCopied: shown(f.detail)
                of fkTab, fkPinned, fkFav, fkArchive: f.detail
                else: ""
     if more.len > 0 and room - tw > dp(60):

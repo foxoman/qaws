@@ -1,6 +1,6 @@
 # Qaws and your privacy
 
-*Sultan Al Isaiee, 29 December 2026. For Qaws 1.7.0 and newer.*
+*Sultan Al Isaiee, 31 December 2026. For Qaws 1.9.0 and newer.*
 
 **I get nothing.** Qaws has no account, no advertising, no analytics and no crash reports. I run no server for it.
 I do not know who uses it, or what for.
@@ -18,7 +18,14 @@ Payment cards are never kept.
 **The camera's picture**, when you scan a QR code, is read on the device and not kept. Qaws shows what the code says and
 opens nothing before you press Open.
 
-**A private space** keeps nothing once it is closed.
+**The last seven days.** Qaws keeps a copy of your spaces, tabs, notes and settings of each of the last seven days you used
+it, in the same folder, so that you can go back to one. A tab or a note you delete is in those copies until they are a
+week old. Clear the archive in the Library and they are deleted at once. History is not in them.
+
+**A private space** keeps nothing once it is closed, and is in none of these copies.
+
+**The link you copied** is offered in the bar. On Android 12 and newer Qaws asks only whether there is a link, and reads it
+when you press; before that it reads the clipboard as the bar opens. It is not kept and not sent.
 
 **A backup** is a file you ask for and put where you want. Who has that file can read what is in it.
 

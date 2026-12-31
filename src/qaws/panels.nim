@@ -6,7 +6,7 @@
 
 import std/[json, strutils, times, tables, math, os, algorithm, sequtils]
 import retroui, retroui/[system, device, allow, picture, jobs, gpubackend, memwatch, speedlog, systemfiles]
-import model, omni, answers, engine, state, look, acts, side, prompts, easel, speed, tips, getlist, backup, setlist, renew, photos, moves
+import model, omni, answers, engine, state, look, acts, side, prompts, easel, speed, tips, getlist, backup, setlist, renew, photos, moves, keeping
 from films import filmText
 
 var
@@ -127,23 +127,25 @@ proc library*(r: Rect) =
   space(dp(4))
   var seek = ""
   row(if libTab == ltDownloads or (libTab == ltPasswords and keptPart == 0 and loginsOpen): @[-1, 0, 0] else: @[-1, 0]):
-    seek = findBox(libFind, tr("Search"))
+    searchBox(libFind, placeholder = tr("Search"))
+    seek = withWord(libFind)
     case libTab
     of ltArchive:
-      if restButton("Clear", enabled = m.archive.anyIt(listed(it.space))):
+      if button("Clear", enabled = m.archive.anyIt(listed(it.space))):
         let was = m.archive
         m.archive.keepItIf(not listed(it.space))
         changed()
+        forgetDays(modelFile())            # (what is cleared is in no copy of the days before either)
         tell2("Archive cleared", proc () = (m.archive = was; changed()))
     of ltHistory:
-      if restButton("Clear", enabled = history.anyIt(listed(it.space))):
+      if button("Clear", enabled = history.anyIt(listed(it.space))):
         let was = history
         history.keepItIf(not listed(it.space))
         dirtyHistory = max(1, ui.now)
         tell2("History cleared", proc () = (history = was; dirtyHistory = max(1, ui.now)))
     of ltDownloads:
-      if restButton("Open the Folder", accent = true): ask("dl.folder")
-      if restButton("Clear", enabled = downs.len > 0):
+      if button("Open the Folder", accent = true): ask("dl.folder")
+      if button("Clear", enabled = downs.len > 0):
         let was = downs
         var keep0: seq[Down]
         for d in downs:
@@ -152,17 +154,17 @@ proc library*(r: Rect) =
         dirtyDowns = max(1, ui.now)
         tell2("List cleared. The files stay", proc () = (downs = was; dirtyDowns = max(1, ui.now)))
     of ltLater:
-      if restButton("Keep This Page", accent = true, enabled = activeId() > 0): readLater()
+      if button("Keep This Page", accent = true, enabled = activeId() > 0): readLater()
     of ltEasels:
-      if restButton("New Easel", accent = true): startEasel()
+      if button("New Easel", accent = true): startEasel()
     of ltNotes:
       discard
     of ltPasswords:
       if loginsOpen and keptPart == 1:
-        if restButton("New Address", accent = true): asks.add Asked(kind: "place", j: %*{"place": {}}, at: ui.now)
+        if button("New Address", accent = true): asks.add Asked(kind: "place", j: %*{"place": {}}, at: ui.now)
       else:
-        if keptPart == 0 and restButton("Bring..."): act(acBring)
-        if (keptPart == 1 or loginsOpen) and restButton("Lock", enabled = loginsOpen): lockLogins()
+        if keptPart == 0 and button("Bring..."): act(acBring)
+        if (keptPart == 1 or loginsOpen) and button("Lock", enabled = loginsOpen): lockLogins()
   if manyPasts() and libTab in {ltArchive, ltHistory, ltLater}:
     let w = addr keptCopy(libAll, ord(libAll))
     if segmented(["This Space", "All Spaces"], w[], w = (if area.w < dp(480): area.w else: dp(320))): libAll = w[] == 1
@@ -272,11 +274,11 @@ proc library*(r: Rect) =
           of laOk: (loginsOpen = true; unlockAsked = false; readLogins())
           of laFailed: unlockAsked = false
           else: wakeIn(200)
-        if restButton("Unlock", accent = true, w = dp(200), h = dp(44)):
+        if button("Unlock", accent = true, w = dp(200), h = dp(44)):
           askUnlock(tr(if keptPart == 1: "See your addresses" else: "See your passwords"))
           unlockAsked = true
       else:
-        if restButton("Show Them", accent = true, w = dp(200), h = dp(44)):
+        if button("Show Them", accent = true, w = dp(200), h = dp(44)):
           loginsOpen = true
           readLogins()
     elif keptPart == 1:
@@ -390,10 +392,10 @@ proc addonsPanel*(r: Rect) =
   scrollPage("qaws:addons", dp(720), 0, dp(20)):
     if not hasEngine: label("A stand-in: the add-ons are Firefox's, on Android", color = pal.soft)
     row(buttonsRow("Get Add-ons", "Update All", "Put In the Fast Set")):
-      if restButton("Get Add-ons", accent = true, h = dp(42)): act(acGetAddons)
-      if restButton("Update All", enabled = addons.len > 0, h = dp(42)):
+      if button("Get Add-ons", accent = true, h = dp(42)): act(acGetAddons)
+      if button("Update All", enabled = addons.len > 0, h = dp(42)):
         for a in addons: ask("ext.update", a.id)
-      if restButton("Put In the Fast Set", enabled = not pickedHere(ForSpeed[0]) or not pickedHere(ForSpeed[1]) or not pickedHere(ForSpeed[2]), h = dp(42)):
+      if button("Put In the Fast Set", enabled = not pickedHere(ForSpeed[0]) or not pickedHere(ForSpeed[1]) or not pickedHere(ForSpeed[2]), h = dp(42)):
         putIn(ForSpeed[0 .. 2])
         tell2("Getting uBlock Origin, Decentraleyes and ClearURLs")
     space(dp(6))
@@ -420,9 +422,9 @@ proc addonsPanel*(r: Rect) =
         if a.about.len > 0: paragraph(a.about, color = pal.soft)
         let can = if addonOpen == a.id: "Less" else: "What It Can Do"
         row(if a.options.len > 0: buttonsRow("Its Settings", can, "Remove") else: buttonsRow(can, "Remove")):
-          if a.options.len > 0 and restButton("Its Settings", enabled = a.on): newTab(a.options)
-          if restButton(can): addonOpen = if addonOpen == a.id: "" else: a.id
-          if restButton("Remove"):
+          if a.options.len > 0 and button("Its Settings", enabled = a.on): newTab(a.options)
+          if button(can): addonOpen = if addonOpen == a.id: "" else: a.id
+          if button("Remove"):
             let (id, name) = (a.id, a.name)
             asks.add Asked(kind: "confirm", j: %*{"title": tr("Remove") & " " & name & "?", "text": tr("Its settings go with it.")}, at: ui.now, text: id, text2: "remove-addon")
         if addonOpen == a.id:
@@ -458,7 +460,7 @@ proc addonsPanel*(r: Rect) =
     label("From a file's address (.xpi, signed by Mozilla)", color = pal.soft)
     row([-1, 0]):
       discard edit(addonUrl, hint = "https://", h = dp(42))
-      if restButton("Put In", enabled = addonUrl.strip.len > 8, h = dp(42)):
+      if button("Put In", enabled = addonUrl.strip.len > 8, h = dp(42)):
         ask("ext.install", addonUrl.strip, "install-from-file")
         addonUrl = ""
   discard popFrame()
@@ -527,29 +529,10 @@ proc pick*(title: string; v: var int; names: openArray[string]; glyph = ""): boo
   if result: v = k[][]
   discard popFrame()
 
-proc switchRow(title: string; v: var bool; subtitle = ""): bool =
-  ## The kit's row with a switch. A name longer than the room before the switch is set smaller: it ran on under it.
-  let room = layoutWidth() - dp(100)
-  let w = textWidth(tr(title))
-  if w <= room: return tableSwitch(title, v, subtitle = subtitle)
-  withTextStyle(style(size = max(0.72, float(room) / float(w)))): result = tableSwitch(title, v, subtitle = subtitle)
-
 proc sw*(title: string; v: var bool; glyph = ""; about = ""): bool =
+  ## The kit's row with a switch: a long name, and what it is about, go on in more lines before the switch.
   spot(title)
-  if about.len == 0 or (not phoneNow and textWidth(tr(about)) < layoutWidth() - dp(100)):
-    return switchRow(title, v, if about.len > 0: tr(about) else: "")
-  # (more than fits beside the switch: what it is about in as many lines as it takes)
-  result = switchRow(title, v)
-  let st = addr state(idOfLabel("qaws:about", title))
-  let r = place(0, max(dp(20), st.aux), fill = true)
-  pushFrame(rect(r.x + dp(16), r.y - dp(4), r.w - dp(80), 0))
-  let y0 = layoutY()
-  paragraph(tr(about), color = pal.soft)
-  let used = layoutY() - y0 + dp(4)
-  discard popFrame()
-  if st.aux != used:
-    st.aux = used
-    ui.redraw = true
+  tableSwitch(title, v, subtitle = (if about.len > 0: tr(about) else: ""))
 
 template inGroup*(h: int; body: untyped) =
   ## (a field or a slider in a group's box, with the room its rows have)
@@ -562,7 +545,7 @@ template inGroup*(h: int; body: untyped) =
 proc go0*(title: string; detail = ""; subtitle = ""; key = ""): bool =
   ## A row that is pressed.
   spot(title)
-  listRow(tr(title), detail = detail, subtitle = subtitle, lines = 3, accessory = taChevron, key = (if key.len > 0: key else: title)).clicked
+  tableRow(tr(title), detail = detail, subtitle = subtitle, lines = 3, accessory = taChevron, key = (if key.len > 0: key else: title)).clicked
 
 proc told*(changed0: bool) =
   if changed0:
@@ -663,7 +646,8 @@ proc settingsPanel*(r: Rect) =
   var body0 = area
   # (what one looks for, by its name or by any word for it)
   pushFrame(rect(area.x, area.y, area.w, 0))
-  let seek = findBox(setFind, tr("Find a setting"))
+  searchBox(setFind, placeholder = tr("Find a setting"))
+  let seek = withWord(setFind)
   let under0 = layoutY() + dp(4)
   discard popFrame()
   body0 = rect(area.x, under0, area.w, area.y + area.h - under0)
@@ -681,7 +665,7 @@ proc settingsPanel*(r: Rect) =
         tableGroup "":
           for k in 0 ..< min(l.len, 14):
             let x = AllSettings[l[k][1]]
-            if listRow(tr(x.title), detail = tr(SetTabs[x.tab]), accessory = taChevron, key = "found" & $l[k][1]).clicked:
+            if tableRow(tr(x.title), detail = tr(SetTabs[x.tab]), accessory = taChevron, key = "found" & $l[k][1]).clicked:
               openSetting(l[k][1])
               setFind = ""
               if ui.composing.len > 0: keyboardForget()
@@ -771,7 +755,7 @@ proc settingsPanel*(r: Rect) =
               tellNames()
         for i in countdown(prefs.seenBy.high, 0):
           let x = prefs.seenBy[i]
-          if listRow(x.site, detail = tr(SeenNames[clamp(x.who, 0, SeenWords)]), accessory = taChevron, key = "seen" & x.site).clicked:
+          if tableRow(x.site, detail = tr(SeenNames[clamp(x.who, 0, SeenWords)]), accessory = taChevron, key = "seen" & x.site).clicked:
             prefs.seenBy.delete(i)
             told(true)
             tellNames()
@@ -816,7 +800,7 @@ proc settingsPanel*(r: Rect) =
         var gone = -1
         for i, q in prefs.quick:
           let s = site2Of(q)
-          if s.url.len > 0 and listRow(s.word, detail = s.name, subtitle = shown(s.url), key = "quick" & $i).clicked: gone = i
+          if s.url.len > 0 and tableRow(s.word, detail = s.name, subtitle = shown(s.url), key = "quick" & $i).clicked: gone = i
         if gone >= 0:
           let was = prefs.quick[gone]
           prefs.quick.delete(gone)
@@ -830,14 +814,14 @@ proc settingsPanel*(r: Rect) =
           row([110, -1, 0]):
             discard edit(quickWord, hint = tr("Word"), h = dp(42))
             discard edit(quickTo, hint = "https://example.com/?q=%s", h = dp(42))
-            if restButton("Add", enabled = quickWord.strip.len > 0 and quickTo.strip.len > 3, h = dp(42)):
+            if button("Add", enabled = quickWord.strip.len > 0 and quickTo.strip.len > 3, h = dp(42)):
               let u = toUrl(quickTo)
               prefs.quick.add toLine(Site2(word: quickWord.strip.toLowerAscii, name: hostOf(u).replace("www.", ""), url: u))
               quickWord = ""
               quickTo = ""
               prefsChanged()
       tableGroup "Default Browser":
-        if listRow(if isDefaultNow(): tr("Qaws opens your links") else: tr("Make Qaws the Default Browser"), accessory = taChevron).clicked: ask("default")
+        if tableRow(if isDefaultNow(): tr("Qaws opens your links") else: tr("Make Qaws the Default Browser"), accessory = taChevron).clicked: ask("default")
         if pick("Links From Other Apps", prefs.links, ["Quick Window", "New Tab"], "external-link"): prefsChanged()
         if go0("Rules for Links", detail = (if m.routes.len > 0: $m.routes.len else: "")): act(acRules)
       tableGroup("Money and Measures", "Type 100 usd, 5 km in miles or 72 f in the command bar. The day's rates come from a free public list."):
@@ -855,6 +839,7 @@ proc settingsPanel*(r: Rect) =
       tableGroup("Backup", "Spaces, tabs, notes, drawings, history and settings in one file. Sign-ins and passwords are not in it."):
         if go0("Back Up Everything..."): backUp()
         if go0("Restore a Backup..."): takeBack()
+        if go0("Go Back to an Earlier Day...", detail = (let n = daysOf(modelFile()).len; if n > 0: $n else: "")): earlierDays()
       tableGroup("Bring In, Take Out", "A bookmarks file of any browser, Arc's StorableSidebar.json, a space's file, or any text with links in it."):
         if go0("Import Bookmarks or Arc's Sidebar..."): importOpen = true
         if go0("Open Links From the Clipboard"): act(acPasteLinks)
@@ -866,7 +851,7 @@ proc settingsPanel*(r: Rect) =
       tableGroup "":
         if go0("Speed Test", subtitle = tr("How fast Qaws is on this device, and what would help")): act(acSpeed)
       tableGroup("Drawing", "Pages and the app are both drawn by the graphics card. Qaws never falls back to the processor by itself."):
-        if listRow(tr("Drawn By"), detail = gpuDescription()).clicked: discard
+        if tableRow(tr("Drawn By"), detail = gpuDescription()).clicked: discard
         if pick("Draw With", prefs.draw, ["Automatic", "OpenGL"], "monitor"):
           prefsChanged()
           tell2("Works the next time Qaws opens")
@@ -918,7 +903,7 @@ proc settingsPanel*(r: Rect) =
           rulesOpen = true
         if prefs.spared.len > 0:
           for s in prefs.spared:
-            if listRow(s, detail = tr("let be"), accessory = taNone, key = "spare" & s).clicked:
+            if tableRow(s, detail = tr("let be"), accessory = taNone, key = "spare" & s).clicked:
               spare(s, false)
               break
       tableGroup "Connections":
@@ -994,7 +979,7 @@ proc settingsPanel*(r: Rect) =
       tableGroup("Links Kept in a Space", "Also on a site's own card: Always Open Here."):
         if go0("Rules for Links", detail = (if m.routes.len > 0: $m.routes.len else: tr("None yet")), key = "rules2"): act(acRules)
       tableGroup "Sites With a Style of Their Own":
-        if m.styles.len == 0: (discard listRow(tr("None yet"), enabled = false, key = "nonestyles"))
+        if m.styles.len == 0: (discard tableRow(tr("None yet"), enabled = false, key = "nonestyles"))
         for i in 0 ..< m.styles.len:
           var on = m.styles[i].on
           if tableSwitch(m.styles[i].site, on):
@@ -1008,7 +993,7 @@ proc settingsPanel*(r: Rect) =
       tableGroup("Spaces", "Press one to change its name, icon, color and sign-ins."):
         for i in 0 ..< m.spaces.len:
           if m.spaces[i].private: continue
-          if listRow(m.spaces[i].name, detail = $(m.spaces[i].pinned.len + m.spaces[i].today.len) & " " & tr("tabs"), accessory = taChevron, key = "space" & $m.spaces[i].id).clicked:
+          if tableRow(m.spaces[i].name, detail = $(m.spaces[i].pinned.len + m.spaces[i].today.len) & " " & tr("tabs"), accessory = taChevron, key = "space" & $m.spaces[i].id).clicked:
             goSpace(i)
             spaceEdit = i
         if go0("New Space"): act(acNewSpace)
@@ -1018,14 +1003,14 @@ proc settingsPanel*(r: Rect) =
       if not fromStore:
         renewCard()
         tableGroup "":
-          if listRow(tr("Version"), detail = renewWords(), accessory = taChevron, key = "renew").clicked: lookForNewer(asked = true)
+          if tableRow(tr("Version"), detail = renewWords(), accessory = taChevron, key = "renew").clicked: lookForNewer(asked = true)
           if sw("Look for New Versions", prefs.renew, about = "Once a day, on the project's page at GitHub."): prefsChanged()
         if renewing == rsFailed and renewWhy.len > 0: paragraph(renewWhy, color = pal.soft)
       tableGroup "":
         if go0("Tips and Gestures"): act(acTips)
         if go0("Privacy Policy"): newTab(PolicyAt)
-        if listRow(tr("Engine"), detail = "GeckoView " & engineVersion).clicked: discard
-        if listRow(tr("Developed by"), detail = (if phoneNow: "Sultan Al Isaiee" else: "Sultan Al Isaiee  @foxoman")).clicked: newTab("https://www.foxoman.net")
+        if tableRow(tr("Engine"), detail = "GeckoView " & engineVersion).clicked: discard
+        if tableRow(tr("Developed by"), detail = (if phoneNow: "Sultan Al Isaiee" else: "Sultan Al Isaiee  @foxoman")).clicked: newTab("https://www.foxoman.net")
         if go0("Source Code"): newTab(Home)
         if go0("Licences"): newTab("about:license")
         if go0("Every Setting of the Engine"): newTab("about:config")
@@ -1217,7 +1202,7 @@ proc spaceCard*() =
     else:
       disc(float(q.x) + dpf(23), float(q.y) + dpf(23), dpf(19), onGround(16))
       icon("image", q.x + dp(23), q.y + dp(23), dp(18), pal.soft)
-    if restButton(if making == s.id: "One Moment" elif isPhoto(s.icon): "Another Photo..." elif phoneNow: "Photo..." else: "Choose a Photo...", h = dp(42), enabled = making == 0): pickPhoto(s.id)
+    if button(if making == s.id: "One Moment" elif isPhoto(s.icon): "Another Photo..." elif phoneNow: "Photo..." else: "Choose a Photo...", h = dp(42), enabled = making == 0): pickPhoto(s.id)
     emojiEdit = if iconIndex(s.icon) >= 0 or s.icon == "home" or isPhoto(s.icon): "" else: s.icon
     if edit(emojiEdit, hint = tr("Emoji"), h = dp(42)):
       if emojiEdit.strip.len > 0: s.icon = emojiEdit.strip
@@ -1288,7 +1273,7 @@ proc spaceCard*() =
   row([-1, 0]):
     accessName(tr("Color"))
     if slider(s.depthOfColor, 0, 100): changed()
-    if restButton("Gray", enabled = sourceOf(s) == 1):
+    if button("Gray", enabled = sourceOf(s) == 1):
       s.hue = -1
       s.more.setLen(0)
       hueAt = 0
@@ -1322,11 +1307,11 @@ proc spaceCard*() =
   label("Sign in to a site twice, once in each space. Favorites go with the sign-ins.", color = pal.soft)
   space(dp(8))
   row([0, -1, 120]):
-    if restButton("Delete", enabled = m.spaces.len > 1, h = dp(42)):
+    if button("Delete", enabled = m.spaces.len > 1, h = dp(42)):
       spaceEdit = -1
       dropSpaceAt(i)
     space(0)
-    if restButton("Done", accent = true, isDefault = true, h = dp(42)): spaceEdit = -1
+    if button("Done", accent = true, isDefault = true, h = dp(42)): spaceEdit = -1
   let used = layoutY() - y0 + dp(44)
   endScroll()
   discard popFrame()
@@ -1370,7 +1355,7 @@ proc styleCard*(area: Rect) =
       tell(activeId(), "reload", "0")
     row([-1, 0]):
       label("Tint", color = pal.soft)
-      if restButton("No Tint", enabled = s.hue >= 0):
+      if button("No Tint", enabled = s.hue >= 0):
         s.hue = -1
         dirty = true
     let hr = place(0, dp(30), fill = true)
@@ -1398,28 +1383,28 @@ proc styleCard*(area: Rect) =
     if slider(z[], 70, 160):
       s.size = if z[] in 97 .. 103: 0 else: z[]
       dirty = true
-    if restButton(if zapping: "Done Hiding" else: "Hide Parts of the Page...", accent = zapping, w = w - dp(36)):
+    if button(if zapping: "Done Hiding" else: "Hide Parts of the Page...", accent = zapping, w = w - dp(36)):
       zapping = not zapping
       tell(activeId(), "tell", $(%*{"t": "zap", "on": zapping}))
     if zapping: label("Press what should go", color = pal.accent)
     if s.hidden.len > 0:
       row([-1, 0]):
         label(trn(s.hidden.len, "{n} part hidden", "{n} parts hidden"), color = pal.soft)
-        if restButton("Undo"):
+        if button("Undo"):
           s.hidden.setLen(s.hidden.len - 1)
           tryStyle()
           tellStyles()
           tell(activeId(), "reload", "0")
-    if restButton("Your Own CSS and Script...", w = w - dp(36)):
+    if button("Your Own CSS and Script...", w = w - dp(36)):
       ownFor = styleFor
       ownCss = s.css
       ownJs = s.js
       ownOpen = true
     row([-1, -1]):
-      if restButton("Start Over"):
+      if button("Start Over"):
         m.styles[i] = Style(site: styleFor, on: true, hue: -1)
         dirty = true
-      if restButton("Keep", accent = true): endStyle()
+      if button("Keep", accent = true): endStyle()
     if dirty: tryStyle()
   let used = layoutY() - y0 + dp(30)
   endScroll()
@@ -1438,18 +1423,18 @@ proc ownDialogs*() =
     beginScroll(min(ui.h div 2, dp(12) + l * dp(48)), "qaws:sitesmet", framed = false)
     for i in 0 ..< l:
       let s = site2Of(prefs.sites[i])
-      if listRow(s.name, detail = s.word, subtitle = shown(s.url), key = "met" & $i).clicked: gone = i
+      if tableRow(s.name, detail = s.word, subtitle = shown(s.url), key = "met" & $i).clicked: gone = i
     endScroll()
     if gone >= 0:
       prefs.sites.delete(gone)
       prefsChanged()
     row:
-      if restButton("Forget Them All"):
+      if button("Forget Them All"):
         prefs.sites.setLen(0)
         prefsChanged()
         sitesOpen = false
       spring()
-      if restButton("Done", isDefault = true, accent = true): sitesOpen = false
+      if button("Done", isDefault = true, accent = true): sitesOpen = false
   dialog(rulesOpen, "Your Own Lists and Rules", 560):
     label("More lists of ads and trackers", bold = true)
     for i in 1 .. MoreLists.high:
@@ -1466,8 +1451,8 @@ proc ownDialogs*() =
     discard editArea(rulesText, lines = 6, wrap = false)
     row:
       spring()
-      if restButton("Cancel"): rulesOpen = false
-      if restButton("Keep", isDefault = true, accent = true):
+      if button("Cancel"): rulesOpen = false
+      if button("Keep", isDefault = true, accent = true):
         rulesOpen = false
         if rulesText != prefs.ownRules:
           prefs.ownRules = rulesText
@@ -1483,8 +1468,8 @@ proc ownDialogs*() =
     label("Only run what you wrote or trust: it can read this site as you see it.", color = pal.soft)
     row:
       spring()
-      if restButton("Cancel"): ownOpen = false
-      if restButton("Keep", isDefault = true, accent = true):
+      if button("Cancel"): ownOpen = false
+      if button("Keep", isDefault = true, accent = true):
         ownOpen = false
         let i = styleOf(ownFor)
         m.styles[i].css = ownCss
@@ -1499,10 +1484,10 @@ proc ownDialogs*() =
     discard edit(liveUrl, hint = "https://", h = dp(42))
     row:
       spring()
-      if restButton("Cancel"):
+      if button("Cancel"):
         liveAsk = false
         liveUrl = ""
-      if restButton("Follow", isDefault = true, accent = true, enabled = liveUrl.strip.len > 3):
+      if button("Follow", isDefault = true, accent = true, enabled = liveUrl.strip.len > 3):
         liveAsk = false
         newLive(liveUrl.strip)
         liveUrl = ""
@@ -1522,15 +1507,15 @@ proc ownDialogs*() =
         iconOpen = false
     row([-1, 0, 0, 0]):
       discard edit(emojiEdit, hint = tr("Or an emoji"), h = dp(42))
-      if restButton("Use It", enabled = emojiEdit.strip.len > 0, h = dp(42)):
+      if button("Use It", enabled = emojiEdit.strip.len > 0, h = dp(42)):
         withRow(m, iconFor, r): r.glyph = emojiEdit.strip
         emojiEdit = ""
         changed()
         iconOpen = false
-      if restButton("Photo...", h = dp(42)):
+      if button("Photo...", h = dp(42)):
         pickPhoto(iconFor)
         iconOpen = false
-      if restButton("Its Own Icon", h = dp(42)):
+      if button("Its Own Icon", h = dp(42)):
         withRow(m, iconFor, r): r.glyph = ""
         changed()
         iconOpen = false
@@ -1547,7 +1532,7 @@ proc ownDialogs*() =
     except CatchableError as e: tell2(tr("Not read:") & " " & e.msg)
   if filePicker(exportOpen, exportPath, fmSave, ["*.html"], "Export"):
     try:
-      writeFile(exportPath, m.toBookmarks)
+      writeFully(exportPath, m.toBookmarks)
       tell2("Exported")
     except CatchableError as e: tell2(tr("Not written:") & " " & e.msg)
 
@@ -1560,7 +1545,8 @@ proc spacesPanel*(r: Rect) =
   frame0(r)
   let area = title0(r, "Every Space")
   pushFrame(area)
-  let q = findBox(spacesFind, tr("Find a tab")).strip
+  searchBox(spacesFind, placeholder = tr("Find a tab"))
+  let q = withWord(spacesFind).strip
   let top = layoutY() + dp(6)
   let n = m.spaces.len
   let gap = dp(10)
@@ -1642,13 +1628,13 @@ proc welcome*(r: Rect) =
   say(t.x, t.y, if arabic: "قوس" else: "Qaws", pal.ink, st, w = t.w, align = 1)
   let sub = place(0, dp(56), fill = true)
   say(sub.x, sub.y, tr("Everything on the web, one calm window."), pal.soft, style(size = 1.1), w = sub.w, align = 1)
-  if listRow(tr("Bring In Your Bookmarks"), subtitle = tr("From any browser, or Arc's own sidebar"), lines = 3, accessory = taChevron).clicked: importOpen = true
+  if tableRow(tr("Bring In Your Bookmarks"), subtitle = tr("From any browser, or Arc's own sidebar"), lines = 3, accessory = taChevron).clicked: importOpen = true
   if go0("Bring In Your Passwords", subtitle = tr("From Chrome, Firefox or a password app")): act(acBring)
-  if listRow(tr("Put In uBlock Origin"), subtitle = tr("The ad blocker most people want beside the built-in one"), lines = 3, accessory = taChevron).clicked:
+  if tableRow(tr("Put In uBlock Origin"), subtitle = tr("The ad blocker most people want beside the built-in one"), lines = 3, accessory = taChevron).clicked:
     ask("ext.install", "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi")
   if go0("Make Qaws the Default Browser"): ask("default")
   space(dp(14))
-  if restButton("Start", accent = true, isDefault = true, w = w, h = dp(50)):
+  if button("Start", accent = true, isDefault = true, w = w, h = dp(50)):
     prefs.met = true
     prefsChanged()
     onTop = pnNone
