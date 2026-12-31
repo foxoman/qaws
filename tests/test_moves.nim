@@ -1,4 +1,4 @@
-## A space as a file, lists of links.
+## Space export and import, link lists.
 import std/[strutils, json]
 import ../src/qaws/[model, moves]
 

@@ -1,17 +1,14 @@
-// Qaws' script in each page: its icon and its color for the bar over it, whether it reads as an
-// article, and what the app asks of it -- the article alone, a part hidden by a tap, the zoom.
-// It runs beside the page's own scripts, not among them: a page cannot call it or see it.
+// Content script: favicon, color, article detection, reader, element picker and other requests from the app. It runs in
+// an isolated world, so pages cannot access it.
 // Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 (() => {
   if (window.top !== window) return;
   const port = browser.runtime.connectNative("qaws");
   const send = o => { try { port.postMessage(o); } catch (e) { } };
 
-  // ---- its icon, its color --------------------------------------------------------------------------
-  // Its icon, by the engine itself: whatever kind it is -- a drawing (SVG), an .ico, a picture written into the
-  // page, one only a signed-in reader may have -- it is fetched as the page would, drawn once at the size the app
-  // shows it, and sent as a small picture. When one cannot be read the next is tried, then the web app's own
-  // (its manifest), then the one every site used to have.
+  // ---- favicon and color ---------------------------------------------------------------------------- The engine
+  // loads the icon with the page's own access, so SVG, .ico, data: URLs and icons behind a login work. It is sent as a
+  // small PNG. If one fails, try the next: other link tags, the web manifest, then /favicon.ico.
   let lastTone = "", lastArticle = null, iconList = "", iconTurn = 0;
   const big = z => { let n = 0; for (const m of (z || "").matchAll(/(\d+)x\d+/gi)) n = Math.max(n, +m[1]); return /any/i.test(z || "") ? 256 : n; };
   function icons() {
@@ -20,7 +17,7 @@
       if (!e.href) continue;
       const n = big(e.sizes ? e.sizes.value : ""), apple = /apple/i.test(e.rel);
       const svg = /svg/i.test(e.type) || /^data:image\/svg|\.svg([?#]|$)/i.test(e.href);
-      // (as near as can be to what is drawn: 96. A drawing fits any size; one for the home screen has a ground of its own)
+      // Prefer the size closest to 96 px. SVG fits every size, maskable icons are for the home screen.
       let w = svg ? 95 : n >= 48 ? 100 - Math.min(30, Math.abs(n - 96) / 12) : apple ? 80 : n >= 32 ? 60 : n ? 30 : 50;
       if (apple && n) w = Math.min(w, 85);
       if (e.media && !matchMedia(e.media).matches) w -= 40;
@@ -36,7 +33,7 @@
     return b;
   };
   async function drawn(u, side) {
-    // (drawn in Qaws' own background page: what a page forbids itself does not matter there)
+    // converted in the background script, where the page's CSP does not apply
     let blob = null;
     try { blob = await get(u); } catch (e) { if (/^data:/.test(u)) return ""; }
     try { return await browser.runtime.sendMessage({ t: "draw", u, side, blob, type: /\.svg([?#]|$)/i.test(u) ? "image/svg+xml" : "" }) || ""; } catch (e) { return ""; }
@@ -76,7 +73,7 @@
     return [Math.round(m[1]), Math.round(m[2]), Math.round(m[3])];
   }
   function tone() {
-    // (the color at its top corner, as the page is drawn there; else its own word for it)
+    // color at the top of the page, else the theme-color tag
     let c = null;
     for (let e = document.elementFromPoint(innerWidth - 6, 4); e && !c; e = e.parentElement)
       c = solid(getComputedStyle(e).backgroundColor);
@@ -96,24 +93,24 @@
   let later = 0;
   function look() { later = 0; icon(); tone(); article(); }
   const soon = ms => { if (!later) later = setTimeout(look, ms); };
-  window.qawsSoon = soon;                      // (dark.js: the page's colors are others now)
+  window.qawsSoon = soon;                      // dark.js calls this after it changed the colors
   document.addEventListener("DOMContentLoaded", () => {
     look();
     soon(900);
-    // (an icon put in, or changed, later on: a chat's with a number on it, a page that builds itself)
+    // icon added or changed later, for example an unread counter or a single page app
     if (document.head) new MutationObserver(l => {
       for (const r of l) for (const n of r.type === "attributes" ? [r.target] : r.addedNodes)
         if (n.nodeName === "LINK" && /icon/i.test(n.rel)) { soon(700); return; }
     }).observe(document.head, { childList: true, attributes: true, attributeFilter: ["href"], subtree: true });
   });
   addEventListener("load", () => soon(60));
-  // (scrolled: only the color at its top can have changed)
+  // after a scroll only the top color can change
   let toned = 0;
   addEventListener("scroll", () => { if (!toned) toned = setTimeout(() => { toned = 0; tone(); }, 300); }, { passive: true, capture: true });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => soon(250));
   if (document.readyState !== "loading") look();
 
-  // ---- how long it took ------------------------------------------------------------------------------
+  // ---- load times -----------------------------------------------------------------------------------
   addEventListener("load", () => setTimeout(() => {
     const n = performance.getEntriesByType("navigation")[0];
     const p = performance.getEntriesByType("paint").find(x => x.name === "first-contentful-paint");
@@ -121,8 +118,7 @@
                   answer: Math.round(n.responseStart), parts: performance.getEntriesByType("resource").length + 1 });
   }, 50));
 
-  // ---- how far it is read ------------------------------------------------------------------------------
-  // (said once a scroll has come to rest, and only where there is something to scroll down)
+  // ---- reading progress ---- sent when scrolling stops, only for long pages
   let farSaid = -1, farSoon = 0, heads = [], goTo = -1;
   const deep = () => { const e = document.scrollingElement || document.documentElement; return e ? e.scrollHeight - innerHeight : 0; };
   function far(all) {
@@ -141,7 +137,7 @@
     far();
   }, 300));
 
-  // ---- its headings -----------------------------------------------------------------------------------
+  // ---- page outline ---------------------------------------------------------------------------------
   function outline() {
     heads = [...document.querySelectorAll("h1, h2, h3, h4, [role=heading]")].filter(e => {
       const r = e.getBoundingClientRect();
@@ -151,7 +147,7 @@
     far(true);
   }
 
-  // ---- the page as Markdown ----------------------------------------------------------------------------
+  // ---- copy as Markdown -----------------------------------------------------------------------------
   function md(n, deep0, list) {
     if (n.nodeType === 3) return n.data.replace(/\s+/g, " ").replace(/([*_`\[\]])/g, "\\$1");
     if (n.nodeType !== 1 || DROP.has(n.tagName) || n.tagName === "HEAD") return "";
@@ -192,7 +188,7 @@
     return t ? h + t + "\n\n" + location.href + "\n" : "";
   }
 
-  // ---- a part of it drawn round, for a picture ------------------------------------------------------------
+  // ---- area screenshot ------------------------------------------------------------------------------
   let parting = null;
   function part(words) {
     if (parting) parting();
@@ -210,7 +206,7 @@
       box.style.pointerEvents = "none";
       let e = document.elementFromPoint(x, y);
       box.style.pointerEvents = "";
-      // (a word is no part: the block it is in)
+      // inline element: use the block that contains it
       while (e && e.parentElement && (e.getBoundingClientRect().height < 34 || /^inline/.test(getComputedStyle(e).display) && e.nodeName !== "IMG")) e = e.parentElement;
       if (!e) return null;
       const q = e.getBoundingClientRect(), x0 = Math.max(0, q.left), y0 = Math.max(0, q.top);
@@ -238,8 +234,8 @@
     parting = over;
   }
 
-  // ---- the site's own search, for the command bar; a copy of a page at Google's, left for the page itself -----
-  // (what the person set is there a moment after this script, or before it: background.js puts it in)
+  // ---- site search detection, and leaving AMP pages ---- the settings from background.js can arrive before or after
+  // this script
   let set = null;
   const cfg = () => set || window.qawsSet || {};
   function finds() {
@@ -263,18 +259,18 @@
   document.addEventListener("DOMContentLoaded", () => {
     whole();
     setTimeout(finds, 1200);
-    // (a page of text that is a list of headings or a tree of names, shown as one)
+    // plain text page with Markdown or JSON: show it formatted
     if (/^(text\/(plain|markdown|x-markdown)|application\/(json|ld\+json|manifest\+json))$/.test(document.contentType) &&
         (/json|markdown/.test(document.contentType) || /\.(md|markdown|mdown|json|geojson|webmanifest)$/i.test(location.pathname))) {
       window.qawsSend = send;
-      // (asked again when nobody answers: the other half may be a moment late right after an update)
+      // retry, because the background script can be late after an update
       let left = 4;
       const show = () => { if (left-- > 0) browser.runtime.sendMessage({ t: "docs" }).then(ok => ok || setTimeout(show, 1500), () => setTimeout(show, 1500)); };
       show();
     }
   });
 
-  // ---- what an app on this device may ask of a page (only while the person has that on) ------------------------
+  // ---- requests of the `qaws` command, only while it is enabled ---------------------------------------
   function doIt(m) {
     const find = () => {
       if (m.sel) return document.querySelector(m.sel);
@@ -305,9 +301,8 @@
     send({ t: "did", n: m.n, out });
   }
 
-  // ---- a link's site made ready as a finger lands on it ----------------------------------------------
-  // (a press lasts about a tenth of a second: time enough to look a site up and shake hands with it, and
-  // for a page of the same site to be on its way. Nothing that changes something: no "log out", no forms)
+  // ---- prefetch on touch ---- A tap takes about 0.1 s, enough for DNS and TLS, and for prefetching a page of the same
+  // site. Only for safe links, no logout links and no forms.
   let ahead = true;
   const readied = new Set();
   function ready(e) {
@@ -330,8 +325,7 @@
   addEventListener("touchstart", ready, { passive: true, capture: true });
   addEventListener("mousedown", ready, { passive: true, capture: true });
 
-  // ---- a film refused by its own service ---------------------------------------------------------------
-  // (Netflix's page says so in words of its own; the app offers the other ways)
+  // ---- streaming service not supported ---- Netflix shows its own error text, then the app suggests other options.
   if (/(^|\.)netflix\.com$/.test(location.hostname)) {
     let said = "";
     const see = () => {
@@ -341,14 +335,13 @@
     setInterval(see, 1500);
   }
 
-  // ---- a frame that may play protected films --------------------------------------------------------------
-  // (a player in a frame of another site's says so of itself; films.js is put in it, as it is in the page)
+  // ---- frames that may play DRM video ---- A player in a frame of another site reports itself, so films.js is added
+  // there too.
   document.addEventListener("load", e => {
     if (e.target.nodeName === "IFRAME" && /encrypted-media/.test(e.target.allow)) browser.runtime.sendMessage({ t: "films" }).catch(() => 0);
   }, true);
 
-  // ---- the site for the device's home screen -------------------------------------------------------------
-  // Its name, where it begins, and its icon as large as it has one: a web app says all three (its manifest).
+  // ---- home screen shortcut ---- Name, start URL and the largest icon from the web manifest.
   async function home() {
     let name = "", url = location.href, l = [];
     const m = document.querySelector("link[rel~='manifest' i]");
@@ -371,9 +364,9 @@
     send({ t: "home", url, name: (name || document.title || location.hostname).trim().slice(0, 40), icon, maskable });
   }
 
-  // ---- a page that does not take this browser ------------------------------------------------------------
-  // (one that says so and little else: the app offers to open it as another browser. Looked at twice, as such a page
-  // may be made by its script; a page with much on it is not read)
+  // ---- browser not supported ---- Detects a page that only says this browser is not supported, so the app can suggest
+  // another user agent. Checked twice because the message can come from a script. Pages with a lot of content are
+  // skipped.
   const Unliked = [/(browser|version)[^.\n]{0,60}(not|no longer|n['\u2019]t|un)[ -]?(currently |yet |being |be |officially )?(supported|compatible)/i,
     /(unsupported|incompatible|outdated|not a supported) (web ?)?browser/i,
     /(use|switch to|download|install|upgrade to|open[^.\n]{0,30} in|works (best )?(in|with|on))[^.\n]{0,40}(chrome|microsoft edge|safari)[^]{0,400}browser|browser[^]{0,400}(use|switch to|download|install|upgrade to)[^.\n]{0,40}(chrome|microsoft edge|safari)/i,
@@ -387,7 +380,7 @@
   };
   addEventListener("load", () => { setTimeout(asks, 700); setTimeout(asks, 4000); });
 
-  // ---- the reader -----------------------------------------------------------------------------------
+  // ---- reader ---------------------------------------------------------------------------------------
   const KEEP = new Set(["P", "H1", "H2", "H3", "H4", "UL", "OL", "LI", "BLOCKQUOTE", "PRE", "CODE", "FIGURE", "FIGCAPTION",
                         "IMG", "A", "EM", "I", "STRONG", "B", "BR", "TABLE", "THEAD", "TBODY", "TR", "TD", "TH", "HR", "SUP", "SUB"]);
   const DROP = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "NAV", "ASIDE", "FOOTER", "FORM", "BUTTON", "IFRAME", "SVG", "INPUT",
@@ -410,7 +403,7 @@
     const g = n.tagName.toLowerCase();
     if (g === "br" || g === "hr") return `<${g}>`;
     if (!t.trim()) return "";
-    if (g === "h1") return "";                   // (the page's name stands over the article already)
+    if (g === "h1") return "";                   // the title is already shown above the article
     return g === "a" && /^https?:/.test(n.href) ? `<a href="${esc(n.href)}">${t}</a>` : `<${g}>${t}</${g}>`;
   }
   function reader() {
@@ -432,7 +425,7 @@
            rtl: getComputedStyle(best || document.documentElement).direction === "rtl" });
   }
 
-  // ---- a part of the page hidden by a tap (a site's own style) --------------------------------------
+  // ---- hide an element by tapping it (site style) ---------------------------------------------------
   let zap = null;
   function pathOf(e) {
     if (e.id && !/\d{3,}/.test(e.id)) return "#" + CSS.escape(e.id);
@@ -473,7 +466,7 @@
     zap = () => { for (const [n, f] of evs) removeEventListener(n, f, { capture: true }); box.remove(); zap = null; };
   }
 
-  // ---- a style tried before it is kept --------------------------------------------------------------
+  // ---- live preview of a style ----------------------------------------------------------------------
   let trial = null;
   function tryStyle(css) {
     if (!trial) { trial = document.createElement("style"); document.documentElement.appendChild(trial); }
@@ -481,8 +474,7 @@
     soon(200);
   }
 
-  // ---- a video shown alone, for the app's small window ----------------------------------------------
-  // (background.js looks in every frame of the page)
+  // ---- video only mode for picture in picture ---- background.js looks for the video in all frames
   const pop = m => browser.runtime.sendMessage({ t: "pop", on: m.on, auto: !!m.auto }).catch(() => null).then(
     r => { if (m.on) send(Object.assign({ t: "popped", ok: false, auto: !!m.auto }, r || {})); });
   browser.runtime.onMessage.addListener(m => {

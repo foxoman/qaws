@@ -1,5 +1,5 @@
-• Each space keeps to itself: its own history, open pages, closed pages and reading list. The Library shows this space, or all of them
-• What you had before the update is given to the space it was most likely opened in
-• Undo brings back the very tab you closed, whatever was closed after it
-• Buttons, names and notes that ran off a phone's screen are whole
-• Leaving with Back and opening Qaws again at once no longer makes it start over
+• Separate history, open tabs, closed tabs and reading list for each space
+• Existing data is assigned to the most likely space
+• Undo always restores the right tab
+• Fixed cut buttons, names and notes on phones
+• Fixed a restart when opening Qaws right after leaving it with Back

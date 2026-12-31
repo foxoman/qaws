@@ -1,154 +1,175 @@
 # Building Qaws
 
-You need Nim 2.4.4 or newer, the Retro Nim UI kit in a folder beside this one (`../retroui`) or from
-nimble, clang with lld (or zig), a JDK 17 or newer, Python 3, and the Android SDK (`ANDROID_HOME`: a platform and its
-build-tools). The kit alone needs no SDK: it is here for GeckoView, which is an Android library, and for Qaws's own Java.
-The NDK is not needed, nor used where there is one: the kit carries what Android's C needs.
+## Requirements
+
+- Nim 2.4.4 or newer
+- The Retro Nim UI kit, in a folder next to this one (`../retroui`) or from nimble
+- clang with lld, or zig
+- JDK 17 or newer, and Python 3
+- Android SDK (`ANDROID_HOME`) with a platform and build-tools. The kit itself does not need it, but GeckoView is an Android
+  library and Qaws has its own Java code.
+
+The NDK is not needed. The kit includes the Android headers and libraries for the C code.
+
+## Commands
 
 ```sh
-nimble desktop                 # the window on a computer, a stand-in for the engine
-nimble test                    # the model, the command bar, versions, the search of the settings, the backup
-nimble speed                   # how long the parts between two frames take
+nimble desktop                 # run the UI on a computer with a mock engine
+nimble test                    # unit tests
+nimble speed                   # benchmark of the work done between two frames
 nimble apk                     # build/qaws-VERSION-arm64.apk
 ```
 
-`tools/build-apk.sh` says each setting. The first build fetches GeckoView (some 80 MB) from
-Mozilla's Maven, and `tools/engine.py` makes Qaws's own engine of it, in `build/engine`.
+All options are described at the top of `tools/build-apk.sh`. The first build downloads GeckoView (about 80 MB) from
+Mozilla's Maven repository. `tools/engine.py` patches it and writes the result to `build/engine`.
 
-**What is changed in the engine**, none of which needs the engine itself to be built:
+## Engine patches
 
-- Its Java: a page in an isolated process may not bind Android services, and so had no video decoder and no key for
-  protected films. It asks the app's process now, which has them (`src/qaws/android/engine/MediaBroker.java`).
-- One of its scripts: a closed page is let go of whole.
-- What Qaws never opens is left out. A file that is kept and names one that is not stops the build.
+The engine does not have to be compiled for these:
 
-Each change looks for the words it replaces, and stops the build when an engine has others: then look whether the change
-is still needed.
+- **Java:** a page in an isolated process cannot bind Android services, so it has no video decoder and no Widevine. The
+  patch gets both through the app process (`src/qaws/android/engine/MediaBroker.java`).
+- **Script:** fixes a memory leak for closed pages.
+- **Unused files:** removes parts that Qaws does not use. If a remaining file still refers to a removed one, the build
+  stops.
+- **Unwind tables:** removed from the engine library.
 
-**Your signing key.** An update installs over an app only when both are signed with one key.
-`retroapk` makes one the first time, in `~/.retro/android`; keep that folder, or give your own with
-`KEY=key.pem CERT=cert.der`.
+Each patch checks the original code first. If a new engine version changed it, the build stops, and I have to check if the
+patch is still needed.
 
-**A release at GitHub.** `.github/workflows/build.yml` tests and builds every push. When the commit has its
-version's tag it also makes the release, and every Qaws from 1.3.0 on finds it within a day:
+## Signing key
+
+Android installs an update only if it has the same signing key as the installed app. `retroapk` creates a key in
+`~/.retro/android` on the first build. Keep that folder, or use your own key with `KEY=key.pem CERT=cert.der`.
+
+## Releases on GitHub
+
+`.github/workflows/build.yml` tests and builds every push. If the commit has a version tag, it also creates the release.
+Qaws 1.3.0 and newer finds it within a day.
 
 ```sh
-# the version in src/qaws/state.nim, qaws.nimble and assets/qaws/manifest.json, its part at the top of CHANGELOG.md
+# update the version in src/qaws/state.nim, qaws.nimble and assets/qaws/manifest.json, and add an entry to CHANGELOG.md
 python3 tools/release.py --check
 git commit -am "Qaws 1.6.1" && git tag v1.6.1
 git push origin main v1.6.1
 ```
 
-GitHub may let a run wait for hours. Should an older version's release come after a newer one's, the newer stays the
-latest: that is the one devices find.
+GitHub can delay a run for hours. If an older version is released after a newer one, the newer one stays marked as the
+latest, and that is the one devices look for.
 
-It signs with one of the repository's secrets, `ANDROID_KEY_PEM` (Settings, Secrets and variables, Actions, New
-repository secret): the text of the key's file, `~/.retro/android/debug-key.pem`, as it is or in base64.
+The signing key is the repository secret `ANDROID_KEY_PEM` (Settings, Secrets and variables, Actions, New repository
+secret). It contains the PEM file, `~/.retro/android/debug-key.pem`, as text or base64:
 
 ```sh
 gh secret set ANDROID_KEY_PEM < ~/.retro/android/debug-key.pem
 ```
 
-The key's certificate is `tools/cert.der`; every APK carries it, it is no secret. A release with another key would not
-install over the ones before, so none is made: `tools/key.sh` looks whether the two belong together, before anything
-is built. For a key of your own put its certificate there. Keep a copy of the key somewhere safe, and never in the
-repository. `tools/release.py` writes `update.json`, which the app reads: the version, what is new, the APK's address, its size and SHA-256. Before
-it installs one, the app checks all of them, and that it is signed as the app itself is.
+The certificate of the key is `tools/cert.der`. It is public and part of every APK. `tools/key.sh` checks that key and
+certificate match before the build starts, because a release with another key could not update existing installations. To
+use your own key, replace the certificate too. Keep a backup of the key and never commit it.
 
-**For the stores.** `STORE=1 sh tools/build-apk.sh` makes the bundle for Google Play, `STORE=apk` an APK for the
-stores that take one. Neither renews itself, and neither asks to install packages. [STORES.md](STORES.md) has the rest.
+`tools/release.py` writes `update.json` for the in-app update: version, release notes, APK URL, size and SHA-256. The app
+checks all of them and the signing key before it opens the installer.
 
-**Its size.** The build leaves out what nothing uses of the libraries' classes (R8, from the SDK) and packs
-the APK again at the highest level (`tools/pack.py`, `pip install deflate` for a little less still): 82 MB.
-`FULL=1` does none of it, and is quicker.
+`python3 tools/notes.py` updates the text of published releases after a change in the changelog (`--dry` only prints it).
 
-**A newer engine.** `.github/workflows/engine.yml` looks for one each night. It builds Qaws with it, tries it on an
-emulator (`tests/android/try.py`) and opens a pull request; merged, `build.yml` makes the release. GitHub lets a workflow
-open one only where that is allowed, once for the repository:
+## Store builds
+
+`STORE=1 sh tools/build-apk.sh` builds the bundle for Google Play, `STORE=apk` an APK for other stores. Both have no in-app
+updates and no install permission. See [STORES.md](STORES.md).
+
+## APK size
+
+R8 removes unused library classes, and `tools/pack.py` recompresses the APK with the highest level (`pip install deflate`
+makes it slightly smaller). Result: 82 MB. `FULL=1` skips both steps for a faster build.
+
+## Engine updates
+
+`.github/workflows/engine.yml` checks every night for a new GeckoView version. It builds Qaws with it, runs
+`tests/android/try.py` on an emulator and opens a pull request. After merging, `build.yml` creates the release. GitHub
+needs this setting once, so that workflows can open pull requests:
 
 ```sh
 gh api -X PUT repos/foxoman/qaws/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=true
 ```
 
-Without it the branch is there, and an issue has the link. By hand it is
+Without it, the branch is pushed and an issue has the link to open the pull request. To update by hand:
 
 ```sh
 python3 tools/engine.py --newest
-python3 tools/engine.py --take 163.0.20270115000000     # its version and its fingerprints written down
-python3 tools/next.py                                   # Qaws's version one more, a line in the changelog
+python3 tools/engine.py --take 163.0.20270115000000     # writes the version and its checksums
+python3 tools/next.py                                   # bumps the Qaws version and adds a changelog entry
 ```
 
-## The parts
+## Source files
 
-| File | What it does |
+| File | Content |
 |---|---|
-| `src/qaws.nim` | the window: what stands where, the engine kept with what is on the screen |
-| `src/qaws/model.nim` | spaces, tabs, folders, splits, the archive: no window needed |
-| `src/qaws/omni.nim` | the command bar's rules: an address or a search, what fits first |
-| `src/qaws/engine.nim` | the tabs open in the engine; the stand-in on a computer |
-| `src/qaws/acts.nim` | everything the browser does, and what the engine says taken in |
-| `src/qaws/side.nim`, `bar.nim`, `pages.nim`, `panels.nim`, `prompts.nim` | what is drawn |
-| `src/qaws/phone.nim` | a phone's bar and its sheet of tabs, a film's buttons on a half-folded one |
-| `src/qaws/notes.nim`, `easel.nim` | the notes; the sheets drawn on |
-| `src/qaws/words.nim` | the interface in Arabic (`python3 tools/words.py` says what is missing) |
-| `src/qaws/start.nim`, `tips.nim` | a new tab's page; tips, the name of a space gone to, the pull that loads again |
-| `src/qaws/getlist.nim` | the downloads: their button, their card, their page's rows |
-| `src/qaws/speed.nim` | the speed test, how long starts take, where the memory goes |
-| `src/qaws/backup.nim` | everything in one file, and back |
-| `src/qaws/renew.nim`, `versions.nim` | a newer Qaws: looked for, fetched, installed; which is newer, what is trusted |
-| `src/qaws/codes.nim` | QR codes: one read with the camera, a page shown as one |
-| `src/qaws/films.nim`, `QawsFilm.java`, `assets/qaws/films.js` | what the device can play; the screen's protection told to pages; a film that does not start |
-| `QawsPlaces.java`, `QawsHome.java`, `QawsPad.java` | kept addresses; a site on the home screen; the panel over a page, for fingers and for screen readers |
-| `src/qaws/bring.nim`, `passfile.nim`, `QawsBring.java` | passwords from another browser's file |
-| `src/qaws/names.nim`, `assets/qaws/names.js` | what a site is told of the browser it is seen in |
-| `src/qaws/setlist.nim` | every setting by its name, for the search |
-| `src/qaws/photos.nim` | a photo as an icon |
-| `src/qaws/state.nim` | settings, and all that is kept on the device |
-| `src/qaws/keeping.nim` | how it is kept: files whole or not at all, a copy of each day, a start that did not last |
-| `src/qaws/android/src/*.java` | GeckoView: sessions, prompts, add-ons, media, files; downloads in parts (`QawsGet`), the installer (`QawsRenew`) |
-| `src/qaws/android/assets/qaws/` | the part inside pages: icons, blocking, the reader, styles |
-| `tools/engine.py`, `src/qaws/android/engine/` | what is changed in the engine, and how |
-| `src/qaws/android/manifest.txt` | what Qaws adds to the manifest: the engine begun with the process |
+| `src/qaws.nim` | main window: layout, and sync between the UI and the engine |
+| `src/qaws/model.nim` | data model: spaces, tabs, folders, splits, archive (no UI) |
+| `src/qaws/omni.nim` | command bar logic: URL or search, ranking |
+| `src/qaws/answers.nim` | instant answers: units, currency, emoji, site search |
+| `src/qaws/engine.nim` | interface to the engine, and the desktop mock |
+| `src/qaws/acts.nim` | all actions, and the handling of engine events |
+| `src/qaws/side.nim`, `bar.nim`, `pages.nim`, `panels.nim`, `prompts.nim`, `cards.nim` | UI: sidebar, command bar, page area, library and settings, prompts, dialogs |
+| `src/qaws/phone.nim` | phone layout and video controls for foldables |
+| `src/qaws/notes.nim`, `easel.nim` | notes and drawings |
+| `src/qaws/words.nim` | Arabic translation (`python3 tools/words.py` lists missing texts) |
+| `src/qaws/start.nim`, `tips.nim` | start page, tips, pull to refresh indicator |
+| `src/qaws/getlist.nim` | downloads: button, panel and list |
+| `src/qaws/speed.nim` | speed report |
+| `src/qaws/backup.nim` | backup and restore |
+| `src/qaws/renew.nim`, `versions.nim`, `QawsRenew.java` | in-app updates |
+| `src/qaws/codes.nim` | QR codes |
+| `src/qaws/films.nim`, `QawsFilm.java`, `assets/qaws/films.js` | video and DRM support |
+| `src/qaws/bring.nim`, `passfile.nim`, `QawsBring.java` | password import |
+| `src/qaws/names.nim`, `assets/qaws/names.js` | user agents |
+| `src/qaws/setlist.nim` | search index of the settings |
+| `src/qaws/photos.nim` | photos as icons |
+| `src/qaws/state.nim` | app state, settings and engine preferences |
+| `src/qaws/keeping.nim` | safe storage: atomic writes, daily copies, failed starts |
+| `src/qaws/android/src/*.java` | GeckoView: sessions, prompts, add-ons, media, files, downloads (`QawsGet`), saved addresses (`QawsPlaces`), home screen shortcuts (`QawsHome`), touch overlay (`QawsPad`) |
+| `src/qaws/android/assets/qaws/` | built-in extension: icons, blocking, reader, styles |
+| `src/qaws/android/manifest.txt` | additions to the Android manifest |
+| `tools/engine.py`, `src/qaws/android/engine/` | engine patches |
 
-## Trying a phone, and one that folds
+## Testing phone and foldable layouts
 
-On a computer, with the stand-in for the engine:
+On a computer with the mock engine:
 
 ```sh
-RETRO_TOUCH=1 RETRO_SIZE=412x915 build/qaws                          # a phone
-RETRO_TOUCH=1 RETRO_SIZE=840x740 RETRO_FOLD=book:420 build/qaws      # half open, as a book
-RETRO_TOUCH=1 RETRO_SIZE=840x740 RETRO_FOLD=tabletop:370 build/qaws  # standing on the table
+RETRO_TOUCH=1 RETRO_SIZE=412x915 build/qaws                          # phone
+RETRO_TOUCH=1 RETRO_SIZE=840x740 RETRO_FOLD=book:420 build/qaws      # half open like a book
+RETRO_TOUCH=1 RETRO_SIZE=840x740 RETRO_FOLD=tabletop:370 build/qaws  # half open on a table
+QAWS_TEXT=200 build/qaws                                             # system text size 200% (with -d:retroCheck)
 ```
 
-On an emulator `adb shell wm size 1080x2340; adb shell wm density 420` makes a phone of any of them while
-Qaws runs, `wm size reset; wm density reset` what it was. `--es RETRO_FOLD tabletop:1000` after `am start`
-half folds it.
+On an emulator, `adb shell wm size 1080x2340; adb shell wm density 420` switches to a phone screen while Qaws is running,
+and `wm size reset; wm density reset` switches back. For a half open foldable add `--es RETRO_FOLD tabletop:1000` to
+`am start`.
 
-## Trying to break it
+`tests/android/README.md` describes the tests on Android.
+
+## Fuzzing
 
 ```sh
-nim r -d:release tests/fuzz_texts.nim 1 4000        # what is read from outside, with bytes changed (seed, rounds)
+nim r -d:release tests/fuzz_texts.nim 1 4000        # file parsers with changed bytes (seed, rounds)
 
 nim c -d:release -d:useMalloc -d:qawsFuzz -d:retroCheck -o:build/fuzz src/qaws.nim
 QAWS_FUZZ=1 QAWS_DATA=/tmp/fuzz RETRO_SNAPSHOT=/tmp/fuzz.png RETRO_SCRIPT="wait:20" build/fuzz
 ```
 
-The second is Qaws itself, told nonsense in the engine's name while it is drawn (`tests/fuzz_events.nim`). `QAWS_FUZZ` is the
-seed; `QAWS_FUZZ_LOG=file` has each event, the last one is the one it fell over. `QAWS_TEXT=200` shows the screens as with the
-device's text at 200 %. With the kit's `tests/faults/faults.c` in front (`LD_PRELOAD`) the system refuses calls as well.
+The second one runs the app and sends random engine events (`tests/fuzz_events.nim`). `QAWS_FUZZ` is the seed.
+`QAWS_FUZZ_LOG=file` writes all events, so after a crash the last line is the cause. The kit's `tests/faults/faults.c` can
+be loaded with `LD_PRELOAD` to make system calls fail as well.
 
-## Its memory
+## Memory
 
-`sh tools/memory.sh` says what each process holds. Qaws has as few as it can: its own, with the engine and
-the graphics card's work in it, and one for each few sites. The engine's crash helper is off (`manifest.txt`),
-the add-ons' process is there once there is an add-on, the graphics card's with Speed set to Fastest
-(`speedSettings` in `state.nim`).
+`sh tools/memory.sh` prints the memory of each process. Qaws uses one process for the app, the engine and the GPU, and a
+few shared ones for pages. There is an add-on process only if an add-on is installed, and a GPU process only with Speed set
+to Fastest (`speedSettings` in `state.nim`). The engine's crash helper is off (`manifest.txt`).
 
-## A crash in the engine
+## Engine crashes
 
-Android's log says where it fell over, and no more: the tables that lead back from there are left out of the engine's
-library. `UNWIND=1 sh tools/build-apk.sh` leaves them in, for a build that is to be looked into.
-
-## Testing on Android
-
-`tests/android/README.md`.
+The Android log shows only the function where the crash happened, because the unwind tables are removed. Build with
+`UNWIND=1 sh tools/build-apk.sh` to get full stack traces.

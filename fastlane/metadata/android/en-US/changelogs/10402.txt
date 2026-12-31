@@ -1,8 +1,6 @@
-Less work in every frame, less memory.
-
-• The app asks the device far less: smoother sidebar, bar and tabs
-• A page's picture is taken once, as you leave its tab, and can be turned off
-• Fewer white gaps when a page is thrown fast on a large screen
-• Smoother Pages, a new choice in Settings, Speed
-• The page a site expects you to open next is fetched early
-• A smaller download
+• Smoother sidebar, command bar and tabs
+• Lower memory use for page snapshots
+• Fewer white areas when scrolling fast
+• New setting: Smoother Pages
+• Prefetch for the next page if a site supports it
+• Smaller download

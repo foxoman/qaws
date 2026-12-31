@@ -1,5 +1,5 @@
-## Every setting by its name, with the words one may look for it by: what the settings' own search and the
-## command bar find, and where each is. (tests/test_setlist.nim: each is on its page still.)
+## List of all settings with search words, for the settings search and the command bar. tests/test_setlist.nim checks
+## that every entry still exists on its page.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -51,11 +51,11 @@ const AllSettings*: seq[Setting] = @[
 
 var
   setTab* = 0
-  setTo* = ""                       ## the setting to bring into sight and mark
+  setTo* = ""                       ## setting to scroll to and highlight
   setToAt* = 0
 
 proc openSetting*(i: int) =
-  ## The settings' page with setting `i` on it, brought into sight and marked for a moment.
+  ## Opens the settings page at setting `i` and highlights it.
   let s = AllSettings[i]
   onTop = pnSettings
   setTab = s.tab
@@ -63,5 +63,5 @@ proc openSetting*(i: int) =
   setToAt = ui.now
 
 proc settingFits*(q: Sought; s: Setting): float =
-  ## How well setting `s` answers `q`, in the interface's language or in English.
+  ## Match score of setting `s` for `q`, in the UI language or English.
   max(fits(q, tr(s.title)), max(fits(q, s.title), fits(q, s.also) * 0.75))

@@ -1,6 +1,5 @@
-## What the command bar answers by itself, without a page: units and money turned into others, an emoji by
-## its name, a new document in one line, the search inside a site -- and what is never sent to a search
-## engine as it is typed. No window, no engine: tests/test_answers.nim.
+## Instant answers in the command bar: unit and currency conversion, emoji by name, new documents and site search. Also
+## decides what must not be sent to a search engine while typing. No UI and no engine code, see tests/test_answers.nim.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -10,7 +9,7 @@ import omni
 # ---- numbers ----------------------------------------------------------------------------------------
 
 proc latinDigits*(s: string): string =
-  ## Arabic digits as 0..9, and Arabic's own point and comma.
+  ## Converts Arabic digits, decimal point and thousands separator.
   result = newStringOfCap(s.len)
   var i = 0
   while i < s.len:
@@ -21,7 +20,7 @@ proc latinDigits*(s: string): string =
     else: (result.add s[i]; inc i)
 
 proc neat*(v: float; most = 4): string =
-  ## A number as one would write it: six figures that matter, thousands parted.
+  ## Formats a number with six significant digits and thousands separators.
   if v == 0: return "0"
   let a = abs(v)
   let after = if a >= 100_000: 0 elif a >= 1000: min(most, 2) elif a >= 1: most else: min(10, most + int(-floor(log10(a))) - 1)
@@ -38,7 +37,7 @@ proc neat*(v: float; most = 4): string =
 type Asked2 = tuple[ok: bool; n: float; frm, to: string]
 
 proc parts(q: string): Asked2 =
-  ## "5 km in miles", "5km to mi", "12 كم بالميل", "72 f": the number, its unit, the one asked for ("": none said).
+  ## Parses "5 km in miles", "5km to mi", "12 كم بالميل", "72 f" into number, unit and target unit (empty = none).
   let s = latinDigits(q.strip.toLowerAscii).multiReplace(("°", ""), ("\xD9\x8B", ""))
   var i = 0
   var n = ""
@@ -58,14 +57,14 @@ proc parts(q: string): Asked2 =
   if rest.len == 0 or rest.len > 60: return
   for w in [" in ", " to ", " as ", " = ", " إلى ", " الى ", " كم ", " → "]:
     let k = (" " & rest & " ").find(w)
-    if w == " كم " and k <= 0: continue        # ("5 كم" is a length; "دولار كم ريال" asks how many)
+    if w == " كم " and k <= 0: continue        # "كم" means km in "5 كم" and "how much" in "دولار كم ريال"
     if k >= 0:
       let r0 = " " & rest & " "
       result.frm = r0[0 ..< k].strip
       result.to = r0[k + w.len .. ^1].strip
       break
   if result.frm.len == 0:
-    # ("بالميل", "بالريال": the word for "in" is one with the unit)
+    # in Arabic the word "in" is attached to the unit: "بالميل", "بالريال"
     let k = rest.find(" بال")
     if k > 0:
       result.frm = rest[0 ..< k].strip
@@ -78,40 +77,40 @@ proc parts(q: string): Asked2 =
 # ---- units --------------------------------------------------------------------------------------------
 
 type Unit = tuple[kind: int; names: string; by: float; short, other: string]
-  ## (`by`: how much of its kind's first one it is; `other`: what it is turned into when none is said)
+  ## `by`: factor to the base unit, `other`: default target unit
 
 const Units: seq[Unit] = @[
-  # lengths, in meters
+  # length, in meters
   (0, "m|meter|meters|metre|metres|متر|امتار|أمتار", 1.0, "m", "ft"), (0, "km|kilometer|kilometers|kilometre|kilometres|كم|كيلومتر|كيلو متر", 1000.0, "km", "mi"),
   (0, "cm|centimeter|centimeters|centimetre|centimetres|سم|سنتيمتر|سنتي", 0.01, "cm", "in"), (0, "mm|millimeter|millimeters|مم|مليمتر", 0.001, "mm", "in"),
   (0, "mi|mile|miles|ميل|اميال|أميال", 1609.344, "mi", "km"), (0, "ft|foot|feet|قدم|اقدام|أقدام", 0.3048, "ft", "m"),
   (0, "in|inch|inches|\"|بوصة|بوصه|انش|إنش", 0.0254, "in", "cm"), (0, "yd|yard|yards|ياردة|يارده", 0.9144, "yd", "m"), (0, "nmi|nautical mile|nautical miles|ميل بحري", 1852.0, "nmi", "km"),
-  # weights, in grams
+  # weight, in grams
   (1, "g|gram|grams|جرام|غرام|جم|غم", 1.0, "g", "oz"), (1, "kg|kilo|kilos|kilogram|kilograms|كجم|كغ|كغم|كيلو|كيلوجرام|كيلوغرام", 1000.0, "kg", "lb"),
   (1, "mg|milligram|milligrams|ملجم|ملغ|ملغم", 0.001, "mg", "g"), (1, "lb|lbs|pound|pounds|رطل|باوند", 453.59237, "lb", "kg"), (1, "oz|ounce|ounces|اونصة|أونصة|اونصه", 28.349523125, "oz", "g"),
   (1, "t|ton|tons|tonne|tonnes|طن|اطنان|أطنان", 1_000_000.0, "t", "lb"), (1, "st|stone", 6350.29318, "st", "kg"), (1, "tola|تولة|توله", 11.6638038, "tola", "g"),
-  # what a vessel holds, in liters
+  # volume, in liters
   (2, "l|liter|liters|litre|litres|لتر|لترات", 1.0, "L", "gal"), (2, "ml|milliliter|milliliters|مل|مليلتر", 0.001, "ml", "fl oz"),
   (2, "gal|gallon|gallons|جالون|غالون", 3.785411784, "gal", "L"), (2, "cup|cups|كوب|اكواب|أكواب", 0.24, "cups", "ml"), (2, "fl oz|floz|fluid ounce|fluid ounces", 0.0295735295625, "fl oz", "ml"),
   (2, "tbsp|tablespoon|tablespoons|ملعقة كبيرة|ملعقة طعام", 0.0147867648, "tbsp", "ml"), (2, "tsp|teaspoon|teaspoons|ملعقة صغيرة|ملعقة شاي", 0.00492892159, "tsp", "ml"),
   (2, "pint|pints|pt", 0.473176473, "pt", "ml"), (2, "m3|cubic meter|cubic meters|متر مكعب", 1000.0, "m³", "L"),
-  # areas, in square meters
+  # area, in square meters
   (3, "m2|sqm|sq m|square meter|square meters|square metre|square metres|متر مربع", 1.0, "m²", "sq ft"), (3, "ft2|sqft|sq ft|square foot|square feet|قدم مربع", 0.09290304, "sq ft", "m²"),
   (3, "km2|sq km|square kilometer|square kilometers|كيلومتر مربع", 1_000_000.0, "km²", "acres"), (3, "acre|acres|فدان", 4046.8564224, "acres", "m²"), (3, "ha|hectare|hectares|هكتار", 10_000.0, "ha", "acres"),
-  # speeds, in meters a second
+  # speed, in meters per second
   (4, "km/h|kmh|kph|كم/س|كم/ساعة", 1 / 3.6, "km/h", "mph"), (4, "mph|mi/h|ميل/س", 0.44704, "mph", "km/h"), (4, "m/s|م/ث", 1.0, "m/s", "km/h"), (4, "knot|knots|kn|kt|عقدة|عقده", 0.514444, "knots", "km/h"),
-  # what a disk holds, in bytes
+  # data size, in bytes
   (5, "b|byte|bytes|بايت", 1.0, "B", "KB"), (5, "kb|كيلوبايت", 1000.0, "KB", "MB"), (5, "mb|ميجا|ميجابايت|ميغا|ميغابايت", 1e6, "MB", "GB"), (5, "gb|جيجا|جيجابايت|غيغا|غيغابايت", 1e9, "GB", "MB"),
   (5, "tb|تيرا|تيرابايت", 1e12, "TB", "GB"), (5, "kib", 1024.0, "KiB", "KB"), (5, "mib", 1048576.0, "MiB", "MB"), (5, "gib", 1073741824.0, "GiB", "GB"),
   # time, in seconds
   (6, "s|sec|second|seconds|ثانية|ثانيه|ثواني", 1.0, "s", "min"), (6, "min|mins|minute|minutes|دقيقة|دقيقه|دقائق", 60.0, "min", "h"), (6, "h|hr|hour|hours|ساعة|ساعه|ساعات", 3600.0, "h", "min"),
   (6, "day|days|يوم|ايام|أيام", 86400.0, "days", "h"), (6, "week|weeks|اسبوع|أسبوع|اسابيع|أسابيع", 604800.0, "weeks", "days"), (6, "month|months|شهر|شهور|اشهر|أشهر", 2629746.0, "months", "days"),
   (6, "year|years|سنة|سنه|سنوات|عام", 31556952.0, "years", "days"),
-  # strength and pressure
+  # energy, power and pressure
   (7, "hp|horsepower|حصان", 745.699872, "hp", "kW"), (7, "kw|kilowatt|kilowatts|كيلوواط", 1000.0, "kW", "hp"), (7, "w|watt|watts|واط", 1.0, "W", "hp"),
   (8, "bar|بار", 100_000.0, "bar", "psi"), (8, "psi", 6894.757293, "psi", "bar"), (8, "kpa", 1000.0, "kPa", "psi"), (8, "atm", 101_325.0, "atm", "bar"),
   (9, "kcal|calorie|calories|سعرة|سعره|سعرات", 4184.0, "kcal", "kJ"), (9, "kj", 1000.0, "kJ", "kcal"), (9, "kwh|كيلوواط ساعة", 3_600_000.0, "kWh", "kcal"),
-  # how warm it is: not a share of anything (worked out apart)
+  # temperature: not a plain factor, handled separately
   (20, "c|celsius|centigrade|مئوية|مئويه|درجة مئوية", 0.0, "°C", "°F"), (20, "f|fahrenheit|فهرنهايت", 1.0, "°F", "°C"), (20, "k|kelvin|كلفن", 2.0, "K", "°C")]
 
 proc unitOf(name: string; kind = -1): int =
@@ -123,14 +122,13 @@ proc unitOf(name: string; kind = -1): int =
   -1
 
 proc converted*(q: string): string =
-  ## "5 km in miles" -> "3.1069 mi" ("": it asks for no such thing). Only a unit after the number is enough:
-  ## it is turned into the one most often wanted.
+  ## "5 km in miles" -> "3.1069 mi" (empty = not a conversion). Without a target it uses the default one.
   let a = parts(q)
   if not a.ok: return
   let f = unitOf(a.frm)
   if f < 0: return
   let u = Units[f]
-  # (one letter after a number, with nothing asked: too little to go by)
+  # a single letter after a number is not enough
   if a.to.len == 0 and a.frm.len == 1 and a.frm[0] in {'a'..'z'} and a.frm notin ["f", "c"]: return
   let t = if a.to.len > 0: unitOf(a.to, u.kind) else: unitOf(u.other, u.kind)
   if t < 0 or t == f: return
@@ -174,7 +172,8 @@ proc coinOf*(name: string): string =
 type Money* = tuple[ok: bool; n: float; frm, to: string]
 
 proc moneyIn*(q: string; mine = "omr"): Money =
-  ## "100 usd in omr", "100 دولار": what is to be changed, and into what (`mine`: the person's own; from it, dollars, or from those euros).
+  ## Parses "100 usd in omr" or "100 دولار". The default target is the user's currency (`mine`), and for amounts in that
+  ## currency it is USD, or EUR if the user's currency is USD.
   let a = parts(q)
   if not a.ok: return
   let f = coinOf(a.frm)
@@ -184,7 +183,7 @@ proc moneyIn*(q: string; mine = "omr"): Money =
   (true, a.n, f, t)
 
 proc changedMoney*(a: Money; rates: Table[string, float]): string =
-  ## ... changed by the day's rates, each what a dollar is ("": one of them is not known).
+  ## Converts with the daily rates, which are per USD (empty = unknown currency).
   if not a.ok: return
   let (f, t) = (rates.getOrDefault(a.frm), rates.getOrDefault(a.to))
   if f <= 0 or t <= 0: return
@@ -193,7 +192,7 @@ proc changedMoney*(a: Money; rates: Table[string, float]): string =
   neat(v, if three: 3 elif abs(v) < 1: 4 else: 2) & " " & a.to.toUpperAscii
 
 proc ratesOf*(text: string): Table[string, float] =
-  ## The day's rates, from {"date": ..., "usd": {"omr": 0.38, ...}}.
+  ## Parses the daily rates: {"date": ..., "usd": {"omr": 0.38, ...}}.
   try:
     let j = parseJson(text)
     for k, v in j{"usd"}.getFields:
@@ -203,7 +202,7 @@ proc ratesOf*(text: string): Table[string, float] =
 
 const RatesAt* = ["https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.min.json",
                   "https://latest.currency-api.pages.dev/v1/currencies/usd.min.json"]
-  ## Where the day's rates are (free for all, CC0): the second where the first does not answer.
+  ## Free daily rates (CC0). The second URL is the fallback.
 
 # ---- a new document ------------------------------------------------------------------------------------
 
@@ -218,11 +217,11 @@ const Makes*: seq[Make] = @[
   ("New GitHub Repository", "code project repo مشروع", "https://github.com/new", "git-branch"), ("New Gist", "github code snippet", "https://gist.github.com/", "code"),
   ("New Notion Page", "note wiki ملاحظة", "https://notion.new", "notebook-pen"), ("New Figma Design", "drawing ui تصميم", "https://figma.new", "pen-tool"), ("New Canva Design", "poster picture تصميم", "https://design.new", "image")]
 
-# ---- searching inside a site ---------------------------------------------------------------------------
+# ---- site search ---------------------------------------------------------------------------------------
 
 type Site2* = object
   ## A site that can be searched from the command bar.
-  word*, name*, url*: string           ## (the short word, "%s" in the address where the words go)
+  word*, name*, url*: string           ## keyword, and the search URL with "%s"
 
 const KnownSites*: seq[Site2] = @[
   Site2(word: "yt", name: "YouTube", url: "https://www.youtube.com/results?search_query=%s"), Site2(word: "w", name: "Wikipedia", url: "https://en.wikipedia.org/w/index.php?search=%s"),
@@ -242,7 +241,7 @@ const KnownSites*: seq[Site2] = @[
   Site2(word: "p", name: "Pinterest", url: "https://www.pinterest.com/search/pins/?q=%s"), Site2(word: "q", name: "Quran.com", url: "https://quran.com/search?q=%s"), Site2(word: "ddg", name: "DuckDuckGo", url: "https://duckduckgo.com/?q=%s")]
 
 proc site2Of*(line: string): Site2 =
-  ## A site as it is kept: "word\tname\taddress" -- or, as before 1.4, "word\taddress".
+  ## Saved format: "word\tname\turl", or "word\turl" before 1.4.
   let p = line.split('\t')
   if p.len == 3: Site2(word: p[0], name: p[1], url: p[2])
   elif p.len == 2: Site2(word: p[0], name: hostOf(p[1]).replace("www.", ""), url: p[1])
@@ -253,13 +252,13 @@ proc toLine*(s: Site2): string = s.word & "\t" & s.name & "\t" & s.url
 proc searchIn*(s: Site2; words: string): string = s.url.replace("%s", encodeUrl(words.strip, usePlus = false))
 
 proc homeOf*(s: Site2): string =
-  ## The site itself, with nothing looked for.
+  ## Home page of the site.
   let h = hostOf(s.url)
   if h.len > 0: "https://" & h & "/" else: s.url
 
 proc siteFor*(typed: string; own, met: openArray[Site2]; frequent: proc (host: string): int = nil): Site2 =
-  ## The site what is typed begins: by its word, whole; by its name or its address, two letters at least. The
-  ## person's own first, then those met as they browsed, then the well-known ones.
+  ## Finds the site for the typed text: by full keyword, or by name or host with at least two letters. Order: the user's
+  ## own, sites found while browsing, built-in ones.
   let q = typed.strip.toLowerAscii
   if q.len == 0 or ' ' in q: return
   template eachSite(body: untyped) =
@@ -278,7 +277,7 @@ proc siteFor*(typed: string; own, met: openArray[Site2]; frequent: proc (host: s
         if n > best: (best = n; result = it)
 
 proc bang*(q: string; own, met: openArray[Site2]): tuple[ok: bool; site: Site2; words: string] =
-  ## "!yt cats", "cats !yt": the words looked for there. A mark not known goes to DuckDuckGo, which has thousands.
+  ## Bang search: "!yt cats" or "cats !yt". Unknown bangs go to DuckDuckGo.
   var word = ""
   var rest: seq[string]
   for w in q.splitWhitespace:
@@ -292,7 +291,7 @@ proc bang*(q: string; own, met: openArray[Site2]): tuple[ok: bool; site: Site2; 
   (true, Site2(word: word, name: "!" & word, url: "https://duckduckgo.com/?q=%21" & word & "%20%s"), words)
 
 proc begun*(q: string; own, met: openArray[Site2]): tuple[ok: bool; site: Site2; words: string] =
-  ## "yt cats": begun with a site's short word. Offered after the search for all of it: many such words are words too.
+  ## "yt cats": keyword first. Listed after the normal search, because many keywords are also normal words.
   let p = q.strip.split(' ', maxsplit = 1)
   if p.len < 2 or p[1].strip.len == 0: return
   let word = p[0].toLowerAscii
@@ -301,7 +300,7 @@ proc begun*(q: string; own, met: openArray[Site2]): tuple[ok: bool; site: Site2;
       if s.word.toLowerAscii == word and "%s" in s.url: return (true, s, p[1].strip)
 
 proc wordFor*(host: string; taken: openArray[Site2]): string =
-  ## A short word for a site met: its name, or as much of it as nobody else has.
+  ## Makes a unique keyword from the name of a site.
   let p = siteOf(host.replace("www.", "")).split('.')
   let name = if p.len > 0: p[0] else: host
   result = name
@@ -314,8 +313,7 @@ proc wordFor*(host: string; taken: openArray[Site2]): string =
     if free and n >= min(4, name.len): return w
 
 proc searched*(url: string): string =
-  ## The words looked for, of a search engine's own page of answers ("": it is another page). (Google's pictures,
-  ## maps and the like say theirs too.)
+  ## Search words from a results page URL (empty = not a results page). Google Images and Maps work too.
   let h = hostOf(url)
   let key = if h.startsWith("google.") or h in ["bing.com", "duckduckgo.com", "search.brave.com", "ecosia.org", "html.duckduckgo.com"]: "q"
             elif h == "startpage.com": "query" elif h == "search.yahoo.com": "p" elif h.startsWith("yandex."): "text" else: ""
@@ -329,11 +327,10 @@ proc searched*(url: string): string =
       try: return decodeUrl(x[key.len + 1 .. ^1]).strip
       except CatchableError: return ""
 
-# ---- what is never sent --------------------------------------------------------------------------------
+# ---- privacy -------------------------------------------------------------------------------------------
 
 proc secretish*(q: string): bool =
-  ## What is typed may be a thing one would not tell a search engine: an address, an e-mail, a password, a
-  ## card's or a person's number. Nothing of it is sent for suggestions.
+  ## True if the text looks private: URL, email, password, card or ID number. Then no suggestions are requested.
   let s = latinDigits(q.strip)
   if s.len == 0: return
   let low = s.toLowerAscii
@@ -341,7 +338,7 @@ proc secretish*(q: string): bool =
   var digits, letters = 0
   for c in s:
     if c in {'0'..'9'}: inc digits elif c in {'a'..'z', 'A'..'Z'}: inc letters
-  # (long numbers: a card, a phone, a civil number)
+  # long numbers: card, phone or ID
   if digits >= 8 and digits * 10 >= s.len * 7: return true
   for w in s.splitWhitespace:
     let at = w.find('@')
@@ -351,7 +348,7 @@ proc secretish*(q: string): bool =
       for c in w:
         if c in {'A'..'Z'}: up = 1 elif c in {'a'..'z'}: down = 1 elif c in {'0'..'9'}: dig = 1 elif c.ord in 33 .. 126 and c notin {'-', '.', ',', '\'', '"', '?', '/', '(', ')', ':', ';'}: sign = 1
       if up + down + dig + sign >= 3 and dig + sign >= 1: return true
-      # (a key of a service's: twenty letters and digits with no word in them)
+      # API key: 20 or more letters and digits without a word
       if w.len >= 20 and dig == 1 and w.allCharsInSet({'a'..'z', 'A'..'Z', '0'..'9', '_', '-'}): return true
   false
 
@@ -369,7 +366,7 @@ let emojis: seq[Emoji] = block:
   l
 
 proc emojiAsked*(q: string): string =
-  ## What emoji is asked for: ":fire", "fire emoji", "ايموجي نار" ("": none is).
+  ## Emoji search: ":fire", "fire emoji", "ايموجي نار" (empty = not an emoji search).
   let s = q.strip
   if s.len > 1 and s[0] == ':' and s[1] notin {' ', '/', '0'..'9'}: return s[1 .. ^1].strip(chars = {':', ' '})
   let low = s.toLowerAscii
@@ -378,7 +375,7 @@ proc emojiAsked*(q: string): string =
     if low.endsWith(" " & w): return s[0 ..< s.len - w.len - 1].strip
 
 proc emojiFor*(q: string; most = 8): seq[Emoji] =
-  ## The emoji that go by that name, the likeliest first.
+  ## Emojis for that name, best match first.
   let a = sought(q)
   var l: seq[(float, int)]
   for i, e in emojis:

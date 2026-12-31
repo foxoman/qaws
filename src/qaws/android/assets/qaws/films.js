@@ -1,7 +1,6 @@
-// Protected films. A page may ask how the way to the screen is protected (HDCP) before it sends its best picture:
-// the engine has no answer on Android, so the device's own is given here. And one that wants to play and cannot --
-// its key refused, or never come -- is told to the app, which says what can be done.
-// In the page itself, and in a frame that may play such films. Nothing of it runs until a page asks.
+// DRM video. Answers the HDCP query of a page with the value from the device, because the engine has no answer on
+// Android. Also reports DRM video that fails to start, so the app can explain it. Injected into pages and into frames
+// that may play DRM. Does nothing until a page uses the API.
 // Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 (() => {
   if (window.qawsFilms) return;
@@ -15,7 +14,7 @@
     return l;
   };
 
-  // ---- what the device says ----
+  // ---- HDCP level ----
   const num = v => { const m = /^(\d)\.(\d)$/.exec(v); return m ? +m[1] * 10 + +m[2] : 0; };
   const M = page.MediaKeys && page.MediaKeys.prototype;
   if (M) {
@@ -36,7 +35,7 @@
     Object.defineProperty(M, "getStatusForPolicy", { value: exportFunction(status, window), configurable: true, enumerable: true, writable: true });
   }
 
-  // ---- one that does not start ----
+  // ---- playback failure ----
   let given = false, refused = 0, said = false, waits = 0;
   const plays = v => !v.paused && !v.ended && v.readyState > 2 && v.currentTime > 0;
   const tell = why => { if (!said) { said = true; ask({ t: "nofilm", why }).catch(() => 0); } };
@@ -45,7 +44,8 @@
     value: exportFunction(function (system, wants) {
       const r = arguments.length > 1 ? real.call(this, system, wants) : real.call(this, system);
       if (/^com\.widevine\.alpha/.test(String(system))) r.then(exportFunction(() => { given = true; }, window), exportFunction(() => {
-        // (some ask for the best first, then for less: only once none of it was given for a while, with a film there)
+        // Some players try the best quality first and then lower ones. Report it only if nothing worked for a while and
+        // there is a video.
         clearTimeout(refused);
         refused = setTimeout(() => { const l = videos(); if (!given && l.length && !l.some(plays)) tell("refused"); }, 5000);
       }, window));
@@ -57,7 +57,7 @@
     waits = setInterval(() => {
       const l = videos();
       if (l.some(plays) || ++n > 60) { clearInterval(waits); waits = 0; return; }
-      // (one the person has not started is not one that does not start)
+      // the user has not pressed play yet
       if (l.some(v => v.error) || (n > 9 && l.some(v => !v.paused && v.readyState < 3))) { clearInterval(waits); tell("still"); }
     }, 2000);
   }, true);

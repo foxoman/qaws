@@ -9,7 +9,7 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import java.util.ArrayList;
 
-/** What is said, as text for the command bar: the device's own recognizer listens, and only while it is asked to.
+/** Voice input for the command bar with the device's speech recognizer. It only listens after a tap on the button.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 final class QawsVoice {

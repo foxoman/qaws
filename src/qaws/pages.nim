@@ -1,6 +1,5 @@
-## The page's side of the window: the page in its card, its bar, a split's panes, find on page, what
-## can be done with chosen words, a link's menu, the site's card, the peek, an add-on's popup, a
-## video's small window.
+## Page area: the page card and its toolbar, split view, find on page, selection toolbar, context menu, site card, peek,
+## add-on popups and picture in picture.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -9,22 +8,22 @@ import retroui, retroui/[system, device, allow, picture]
 import model, omni, answers, engine, state, look, acts, side, start, cards
 
 var
-  covered* = false                 ## something of the app's lies over the page now
-  paneBar: int                     ## (the bar between two panes that is dragged: its index + 1)
+  covered* = false                 ## app UI is above the page
+  paneBar: int                     ## divider being dragged: index + 1
   paneAt: float
   siteAnchor: Rect
   menuFor: MenuOn
   menuAt: Rect
   focusFind = false
   findShown = false
-  findSent = ""                    # (what the page was last asked to look for)
-  pageRects*: seq[(int, Rect)]     ## the panes on the screen this frame
+  findSent = ""                    # last text sent to find on page
+  pageRects*: seq[(int, Rect)]     ## visible panes of this frame
   pipMove: tuple[on: bool, dx, dy: int]
   pipSizes = false
-  leaves = 0                       ## (a pane asked out of its split)
+  leaves = 0                       ## pane to remove from its split
 
 proc corners(r: Rect; radius: float) =
-  ## The page's corners rounded: the window's color over them (a page is a surface of the system's).
+  ## Rounded page corners: the page is a system surface, so the window color is drawn over its corners.
   let n = int(radius + 0.5)
   if n < 2: return
   template corner(cx, cy, x, y: int) =
@@ -40,15 +39,13 @@ proc toneOf(l: ptr Live): Color =
   if l != nil and l.tone.a > 0: l.tone else: pal.card
 
 proc wallOf(l: ptr Live): Color =
-  ## What a page is waited for on: its own color, unless that is a site's bright bar -- nobody wants a whole
-  ## screen of it for a moment.
+  ## Placeholder color while a page loads: its own color, unless that is too bright for a full screen.
   result = toneOf(l)
   let spread = max(result.r, max(result.g, result.b)).int - min(result.r, min(result.g, result.b)).int
   if spread > 48 and luma(result) > 0.12: result = pal.card
 
 proc pageBar(r: Rect; id: int; single: bool; focused = true) =
-  ## The bar over a page, in the page's own color. `focused`: of a split's pages the one that is typed in,
-  ## the one the sidebar speaks of: its bar is whole, the others' are pale.
+  ## Toolbar above a page, in the page's color. `focused` = the active pane of a split, the others are dimmed.
   let l = live(id)
   let c = toneOf(l)
   let ink = if luma(c) > 0.4: color(24, 26, 32) else: color(244, 245, 248)
@@ -62,7 +59,7 @@ proc pageBar(r: Rect; id: int; single: bool; focused = true) =
   template atStart(): Rect = (let q = rtl(rect(left, y, b, b), r); left += b; q)
   template atEnd(): Rect = (right -= b; rtl(rect(right, y, b, b), r))
   if single and not railNow and not phoneNow:
-    # (the sidebar gone: one press and it is beside the page again -- over it where there is no room)
+    # sidebar hidden: button to show it again, floating if there is no room
     if iconButton("bside" & k, (if prefs.right != arabic: "panel-right" else: "panel-left"), "Show the Sidebar", atStart(), ink = soft).clicked: act(acSide)
   let br = atStart()
   let bk = iconButton("bback" & k, if arabic: "arrow-right" else: "arrow-left", "Back", br, ink = soft, enabled = l != nil and l.canBack)
@@ -74,14 +71,14 @@ proc pageBar(r: Rect; id: int; single: bool; focused = true) =
       if l != nil and l.loading: tell(id, "halt") else: tell(id, "reload", "0")
   if not single:
     if iconButton("bx" & k, "x", "Leave the Split", atEnd(), ink = soft, size = 16).clicked:
-      leaves = id                          # (once the panes are drawn: they are of the split as it is)
+      leaves = id                          # after the panes are drawn, because it changes the split
   let tune = atEnd()
   if iconButton("bsite" & k, "sliders-horizontal", "This Site", tune, ink = soft, on = siteCard and activeId() == id).clicked:
     if activeId() != id: show(id)
     siteCard = not siteCard
     siteAnchor = tune
   if single:
-    # (the add-ons' own buttons, as many as there is room for)
+    # add-on buttons, as many as fit
     var n = 0
     for e, x in buttons:
       if not x.on or n >= clamp((r.w - dp(560)) div b, 0, 6): continue
@@ -110,7 +107,7 @@ proc pageBar(r: Rect; id: int; single: bool; focused = true) =
       if iconButton("bread" & k, "book-open", "Reader", atEnd(), ink = soft).clicked: startReader()
     if l != nil and l.offered and l.lang != l.langTo:
       if iconButton("blang" & k, "languages", "Translate Page", atEnd(), ink = soft).clicked: act(acTranslate)
-  # its address in the middle
+  # URL in the center
   let u = rowUrl(id)
   let h0 = placeOf(u)
   let words = if u.startsWith("moz-extension:"): tr("Add-on") elif h0.len > 0: h0 else: tr("New Tab")
@@ -136,7 +133,7 @@ proc pageBar(r: Rect; id: int; single: bool; focused = true) =
     fill(rect(r.x, r.y + r.h - dp(2), w, dp(2)), pal.accent)
 
 proc page(r: Rect; id: int; focused, single, bar: bool; clear: bool) =
-  ## Tab `id` in its card.
+  ## Draws tab `id` in its card.
   let l = live(id)
   let rad = dpf(12)
   let bh = if bar: dp(44) else: 0
@@ -150,7 +147,7 @@ proc page(r: Rect; id: int; focused, single, bar: bool; clear: bool) =
       if button("Load It Again", accent = true, isDefault = focused, w = dp(320), h = dp(44)): wake(id)
       discard popFrame()
   elif pip.id == id:
-    # (its video is in the small window, its page with it)
+    # the video is in picture in picture, and the page with it
     fill(pr, pal.card)
     pushFrame(rect(pr.x + (pr.w - dp(320)) div 2, pr.y + pr.h div 3, dp(320), 0))
     emptyState("", tr("Its video is in the small window"), h = dp(70))
@@ -161,8 +158,8 @@ proc page(r: Rect; id: int; focused, single, bar: bool; clear: bool) =
     drawPage(id, pr, clear, less = if offer.on and offer.tab == id and offerBar.w > 0: max(0, pr.y + pr.h - offerBar.y) else: 0)
     let much = covers(id)
     if much > 0 and l.pic.w > 0 and abs(l.pic.w * pr.h - l.pic.h * pr.w) * 4 < l.pic.w * pr.h:
-      # (as it was last seen, till it is there again: as wide as the page, from its top. One of another shape --
-      # the screen turned since -- would show it as it is not)
+      # Snapshot until the page is ready, scaled to the page width from the top. Not used if the shape changed, for
+      # example after a rotation.
       if much == 255: fill(pr, wallOf(l))
       pushClip(pr)
       drawBitmapFaded(rect(pr.x, pr.y, pr.w, pr.w * l.pic.h div l.pic.w), l.pic, much)
@@ -174,21 +171,21 @@ proc page(r: Rect; id: int; focused, single, bar: bool; clear: bool) =
       fill(pr, wallOf(l))
       wakeIn(16)
     elif not l.painted:
-      # (its first picture not there yet: the page's own color, not a flash of black)
+      # no first paint yet: use the page color instead of black
       fill(pr, wallOf(l))
       if l.loading and ui.now - l.shownAt >= 0:
         spin(pr.x + pr.w div 2, pr.y + pr.h div 2, dp(28), withAlpha(if luma(wallOf(l)) > 0.4: color(0, 0, 0) else: color(255, 255, 255), 120))
-  # (a phone's page goes to the screen's edges: rounded where the bar begins, and under the status bar)
+  # phone: the page is full width, rounded only at the bottom bar, and goes under the status bar
   corners(if pageFoot > 0 and single: rect(r.x, r.y, r.w, r.h - pageFoot) else: r, rad)
   if not focused and not single:
-    # (a split's other pages stand back a little, their bars with them: one color, page and bar)
+    # dim the inactive panes together with their toolbars
     fill(r, withAlpha(if pal.dark: color(0, 0, 0) else: color(60, 64, 76), if pal.dark: 38 else: 26))
   if focused and not single:
-    # (the pane the keys go to)
+    # pane with keyboard focus
     roundFrame(r, rad, dpf(3), pal.accent, smooth = false)
 
 proc drawPages*(r: Rect; bar: bool) =
-  ## The tabs on the screen in `r`: one, or a split's.
+  ## Draws the visible tabs in `r`: one tab or a split.
   if leaves != 0:
     m.leaveSplit(leaves)
     leaves = 0
@@ -200,7 +197,7 @@ proc drawPages*(r: Rect; bar: bool) =
     startPage(r)
     return
   for id in ps:
-    # (each that is to be seen is there: a split's other pages too, as the app begins)
+    # make sure all panes are loaded, also after a restart
     let l = live(id)
     if l == nil or (l.asleep and not l.gone): wake(id)
   let clear = not covered
@@ -208,29 +205,29 @@ proc drawPages*(r: Rect; bar: bool) =
     page(r, ps[0], true, true, bar, clear)
     return
   let s = m.splitOf(ps[0])
-  # (on a phone held upright one over the other, however they were put)
+  # upright phone: always stack the panes
   let down = m.splits[s].down or (phoneNow and r.h > r.w)
-  # (a folding phone half open: two panes part where it does)
+  # foldable half open: split at the hinge
   let fold = foldState()
   let hx = if rightToLeft(): ui.w - fold.hinge.x - fold.hinge.w else: fold.hinge.x
   let atHinge = fold.separating and ps.len == 2 and not down and fold.hinge.h > fold.hinge.w and hx > r.x + dp(160) and hx < r.x + r.w - dp(160)
   let gap = if atHinge: max(dp(10), fold.hinge.w + dp(8)) else: dp(10)
   let room = (if down: r.h else: r.w) - gap * (ps.len - 1)
-  # (the page keeps its size while the bar between is dragged: it is laid out anew once, let go)
+  # while the divider is dragged the pages keep their size, they are resized once at the end
   var at = 0
   for i, id in ps:
     let n = if i == ps.high: room - at elif atHinge: hx + fold.hinge.w div 2 - gap div 2 - r.x else: int(float(room) * m.splits[s].parts[i])
     let o = at + i * gap
     let pr = if down: rect(r.x, r.y + o, r.w, n) else: rtl(rect(r.x + o, r.y, n, r.h), r)
     page(pr, id, activeId() == id, false, true, clear)
-    # (a press on a pane gives it the keys)
+    # touching a pane gives it the focus
     if ui.pressed and mouseIn(pr) and activeId() != id and canInput() and not covered:
       m.cur.active = id
       lastFocus = id
       changed()
     at += n
   at = 0
-  if atHinge: return                   # (the hinge is the bar between them)
+  if atHinge: return                   # the hinge is the divider
   for i in 0 ..< ps.high:
     at += int(float(room) * m.splits[s].parts[i])
     let o = at + i * gap
@@ -250,11 +247,11 @@ proc drawPages*(r: Rect; bar: bool) =
         let d = (if down: h.y - h.startY else: (h.x - h.startX))
         var p = m.splits[s].parts[i] + float(d) / float(room)
         p = clamp(p, 0.16, total - 0.16)
-        if abs(p - total / 2) < 0.02: p = total / 2          # (it stops at the middle)
+        if abs(p - total / 2) < 0.02: p = total / 2          # snap to the middle
         paneAt = p
         let dd = int((p - m.splits[s].parts[i]) * float(room))
         if down: my += dd else: mx += (dd)
-        # (where it will be)
+        # preview of the new position
         if down: roundRect(rect(r.x, my - dp(2), r.w, dp(4)), dpf(2), pal.accent)
         else: roundRect(rect(mx - dp(2), r.y, dp(4), r.h), dpf(2), pal.accent)
       elif paneBar == i + 1 and not ui.mouseDown:
@@ -271,10 +268,10 @@ proc drawPages*(r: Rect; bar: bool) =
       if down: roundRect(rect(mx - dp(14), my - dp(1), dp(28), dp(3)), dpf(1.5), c)
       else: roundRect(rect(mx - dp(1), my - dp(14), dp(3), dp(28)), dpf(1.5), c)
 
-# ---- over the page ------------------------------------------------------------------------------------
+# ---- over the page -----------------------------------------------------------------------------------------
 
 proc drawFind*(area: Rect) =
-  ## Find on page, at the page's upper end.
+  ## Find on page bar.
   if not finding or onTop != pnNone:
     finding = false
     findShown = false
@@ -291,7 +288,7 @@ proc drawFind*(area: Rect) =
   let w = min(dp(380), area.w - dp(24))
   var r = rtl(rect(area.x + area.w - w - dp(12), area.y + dp(12), w, dp(50)), area)
   if phoneNow:
-    # (over the keyboard, or the bar)
+    # above the keyboard or the bottom bar
     let kb = keyboardRect()
     r = rect((ui.w - w) div 2, (if kb.h > 0: kb.y else: area.y + area.h) - dp(60), w, dp(50))
   beginFloating(r)
@@ -312,7 +309,7 @@ proc drawFind*(area: Rect) =
   styled(fieldStyle, ControlStyle(face: paint(pal.card, pal.card), selected: paint(pal.card, pal.card), ink: pal.ink, radius: 10)):
     discard edit(findText, w = fw, h = dp(38), hint = tr("Find on page"))
   let fid = ui.lastId
-  # (letter for letter, the word the keyboard still holds with it; that word done, nothing new is looked for)
+  # search while typing, including the text the keyboard is still composing, and skip repeated requests
   let seek = withWord(findText)
   if seek != findSent:
     findSent = seek
@@ -328,11 +325,11 @@ proc drawFind*(area: Rect) =
   endFloating()
 
 proc inPage(r: Rect; x, w: int): int =
-  ## Where the page's own `x` is in the window (a page is never mirrored, the window is in Arabic).
+  ## Converts a page x position to window coordinates. Pages are not mirrored, the Arabic UI is.
   if arabic: r.x + r.w - x - w else: r.x + x
 
 proc drawSelection*() =
-  ## What can be done with the words chosen in a page, over them.
+  ## Selection toolbar above the selected text.
   selBar = Rect()
   if not sel.on or barOpen or asks.len > 0: return
   var pr = Rect()
@@ -348,7 +345,7 @@ proc drawSelection*() =
   add0("PASTE", "Paste")
   add0("SELECT_ALL", "Select All")
   let words = sel.text.strip
-  # (an address written in plain words is as good as a link)
+  # a plain text URL works like a link
   let isUrl = words.len < 2000 and looksLikeUrl(words.strip(leading = false, chars = {'.', ',', ';', ')'})) and '.' in words
   if isUrl:
     items.add ("open", "Open")
@@ -361,7 +358,7 @@ proc drawSelection*() =
     items.add ("share", "Share")
   if items.len == 0: return
   let st = style(bold = true, size = 0.95)
-  # (in one line, or as many as the page's width asks for)
+  # one row, or more if the page is narrow
   let most = pr.w - dp(20)
   var w, line = dp(8)
   var lines = 1
@@ -391,7 +388,7 @@ proc drawSelection*() =
     let hit = control(idOfLabel("qaws:sel", a), br, arButton, s0, focusable = false)
     if hit.down or (hit.hover and canHover()): roundRect(br, dpf(10), onGround(if hit.down: 34 else: 16))
     text(x + dp(13), midY(br, st), s, pal.ink, st)
-    if hit.clicked or hit.held:           # (a slow finger means the same as a quick one)
+    if hit.clicked or hit.held:           # a long press works like a tap here
       case a
       of "open":
         newTab(toUrl(words.strip(leading = false, chars = {'.', ',', ';', ')'})), under = max(0, sel.id))
@@ -415,13 +412,12 @@ proc drawSelection*() =
         discard share(text = sel.text)
         sel.on = false
       else:
-        # (the words are here already: put on the clipboard at once, whatever the engine makes of it. It adds how
-        # they look, for an app that takes that)
+        # The text is already here, so copy it at once. The engine adds the formatted version later.
         if a in ["COPY", "CUT"] and sel.text.len > 0:
           putClipboardText(sel.text)
           tell2("Copied")
         tell(sel.id, "selection", a)
-        giveKeys(sel.id)                  # (the page goes on with the keyboard: a press here took it)
+        giveKeys(sel.id)                  # give the keyboard back to the page
         if a != "SELECT_ALL": sel.on = false
     x += bw
   endFloating()
@@ -433,14 +429,14 @@ proc fillIn(i: int) =
   giveKeys(offer.tab)
 
 proc shutOffer(forNow = false) =
-  ## The offer away, and none more on this page (`forNow`: till the next box written in).
+  ## Closes the login bar for this page, or with `forNow` only until the next field.
   answer(offer.id, %*{"ok": false})
   if not forNow and offer.tab notin offerShut: offerShut.add offer.tab
   offer.on = false
 
 proc drawOffer*() =
-  ## The kept sign-ins that fit the box being written in, at the page's foot, over the keyboard. The page keeps
-  ## the keyboard meanwhile: another name, a new password are typed as if this was not here.
+  ## Saved logins for the focused field, shown at the bottom of the page above the keyboard. The page keeps the focus,
+  ## so the user can keep typing.
   let was = offerBar
   offerBar = Rect()
   if not offer.on: return
@@ -456,14 +452,14 @@ proc drawOffer*() =
   if pr.w == 0:
     shutOffer(forNow = true)
     return
-  # (something else of the app's pressed: the page has lost the keyboard for good, and its offer goes)
-  # (`over`: the bar itself is a window of its own, over which nothing here counts as pressed)
+  # Another part of the app was pressed: the page lost the focus, so close the bar. `over`: the bar is its own layer,
+  # where nothing counts as pressed here.
   if ui.pressed and was.w > 0 and not over(was) and underHasKeys().len == 0 and defined(android):
     shutOffer(forNow = true)
     return
   let st = style(bold = true, size = 0.95)
   let bh = dp(36)
-  let ends = 2 * bh + dp(16)                      # (the key at its start, the way out at its end)
+  let ends = 2 * bh + dp(16)                      # key icon at the start, close button at the end
   let most = min(dp(560), pr.w - dp(16))
   var ws: seq[int]
   var used = 0
@@ -477,12 +473,12 @@ proc drawOffer*() =
   let w = ends + used
   let t = animated(1.0, 140, "qaws:offer:" & $offer.at, start = 0)
   let h = bh + dp(12)
-  # (on a wide page at its corner: a form is most often in the middle)
+  # wide page: in the corner, because forms are usually in the center
   let x0 = if pr.w > w + dp(380): (if arabic: pr.x + dp(10) else: pr.x + pr.w - w - dp(10)) else: pr.x + (pr.w - w) div 2
   let r = rect(x0, pr.y + pr.h - pageFoot - h - dp(8) + int((1 - t) * dpf(16)), w, h)
   offerBar = rect(r.x, pr.y + pr.h - pageFoot - h - dp(8), w, h)
-  if offerBar != was: ui.redraw = true                      # (the page's touch panel ends above it)
-  # (a press here leaves the keyboard with the page: the box written in stays the one that is filled)
+  if offerBar != was: ui.redraw = true                      # the touch overlay of the page ends above the bar
+  # keep the focus in the page, so the login goes into the right field
   beginKeepsKeys()
   beginFloating(r)
   floating(r, float(h) / 2 / dpf(1))
@@ -523,7 +519,7 @@ proc drawOffer*() =
   if pick >= 0 and offer.on: fillIn(pick)
 
 proc pageMenus*() =
-  ## A link's or a picture's menu, where it was pressed.
+  ## Context menu for a link or an image.
   if pageMenu.id != 0:
     menuFor = pageMenu
     pageMenu = MenuOn()
@@ -571,7 +567,7 @@ proc pageMenus*() =
         newTab("https://lens.google.com/uploadbyurl?url=" & searchUrl(Engine(url: "%s"), menuFor.src), under = from0)
 
 proc rowSwitch(title: string; on: bool; key: string; glyph: string): bool =
-  ## A line of the site's card with a switch; true when it is pressed.
+  ## Row with a switch in the site card. Returns true when it is pressed.
   let r = place(0, dp(44), fill = true)
   let h = control(idOfLabel("qaws:site", key), r, arCheckBox, title, checked = on, focusable = false)
   if pressSeen(h) or (h.hover and canHover()): roundRect(r, dpf(10), onGround(if pressSeen(h): 24 else: 12))
@@ -596,14 +592,14 @@ proc rowPress(title, glyph, key: string; more = ""): bool =
   h.clicked
 
 var transTo = ""
-var cardBy = 0                     # (the card drawn down by a finger, on a phone)
+var cardBy = 0                     # swipe distance of the card on a phone
 var cardHeld = false
 var langsAsked = 0
 
-var cardDrawn = -9                # (the frame it was last drawn in)
+var cardDrawn = -9                # last frame it was drawn
 
 proc permWords(what, third: string): (string, string) =
-  ## (what a site may, its icon)
+  ## permission name and its icon
   case what
   of "place": ("Location", "map-pin")
   of "notify": ("Notifications", "bell")
@@ -613,7 +609,7 @@ proc permWords(what, third: string): (string, string) =
   else: ("Devices on Your Network", "house")
 
 proc drawSiteCard*(area: Rect; anchor: Rect) =
-  ## The site's own card: how safe it is, what is kept out, and what this page can be told.
+  ## Site card: security, blocking, permissions and page settings.
   if not siteCard: return
   let a = activeId()
   let l = live(a)
@@ -623,11 +619,11 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
     return
   let host = hostOf(u)
   if ui.frameNo - cardDrawn > 1:
-    # (opened: what the site may is asked of the engine)
+    # card opened: request the permissions of the site
     sitePerms.l.setLen(0)
     if host.len > 0: tell(a, "perms")
   cardDrawn = ui.frameNo
-  # (a phone: a sheet at the window's foot)
+  # phone: bottom sheet
   let low = phoneNow
   let w = if low: min(ui.w, dp(560)) else: dp(340)
   let st = addr state(idOfLabel("qaws", "sitecard"))
@@ -649,7 +645,7 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
   pushFrame(rect(r.x + dp(12), r.y + top, r.w - dp(24), 0))
   beginScroll(r.h - top - (if low: ui.safe.bottom else: dp(6)), "qaws:sitecard", framed = false)
   let y0 = layoutY()
-  # the site
+  # site
   block:
     let q = place(0, dp(56), fill = true)
     withRow(m, a, row): drawSite(row.url, row.icon, rtl(rect(q.x + dp(6), q.y + dp(14), dp(28), dp(28)), q))
@@ -660,7 +656,7 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
                      of seOpen: (tr("Not secure"), badColor())
                      of seBroken: (tr("Its certificate cannot be trusted"), badColor())
                      else: ("", pal.soft)
-    # (and how fast it was: the first picture of it, all of it)
+    # load times: first paint and complete
     proc sec(ms: int): string = formatFloat(float(ms) / 1000, ffDecimal, 2)
     let quickly = if l.took.done > 0: sec(l.took.seen) & " / " & sec(l.took.done) & " s" else: ""
     let st = style(size = 0.9)
@@ -669,7 +665,7 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
     if words.len > 0: say(tx, y1, words, c, st, w = q.w - dp(52))
     if quickly.len > 0 and wide < q.w - dp(130):
       say(tx + q.w - dp(56) - textWidth(quickly, st), y1, quickly, pal.soft, st, w = textWidth(quickly, st) + dp(4))
-  # the page's size
+  # zoom
   block:
     let q = place(0, dp(48), fill = true)
     let z = zoomOf(a)
@@ -683,7 +679,7 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
     let zh = control(idOfLabel("qaws:site", "zoom"), rect(zr.x + bw, zr.y, zr.w - 2 * bw, zr.h), arButton, "Zoom to 100%", focusable = false)
     say(zr.x + bw, midY(zr), $z & "%", pal.ink, w = zr.w - 2 * bw, align = 1)
     if zh.clicked: zoomBy(0, 100)
-  # what can be done with the page: twenty things, a press each
+  # page actions, up to twenty tiles
   block:
     let th = dp(62)
     let q = place(0, CardTools div 4 * th + dp(6), fill = true)
@@ -701,7 +697,7 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
       if hit.clicked:
         siteCard = false
         if k == acNotes: openNotes(noteHere()) else: act(k)
-  # the add-ons' own buttons: a phone's bar has no room for them
+  # add-on buttons, there is no room for them in the phone's bar
   if phoneNow:
     var l: seq[string]
     for e, x in buttons:
@@ -732,7 +728,7 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
     if rowSwitch("Keep Ads and Trackers Out", on and (prefs.ads or prefs.tracking > 0), "ads", if on: "shield-check" else: "shield-off"): spare(host, on)
     if on and l.kept > 0: label(trn(l.kept, "{n} kept out of this page", "{n} kept out of this page"), color = pal.soft)
   if sitePerms.id == a:
-    # (what it was allowed or refused: one said in haste is not for ever)
+    # permissions allowed or denied, can be changed here
     for i, p in sitePerms.l.mpairs:
       let (name, glyph) = permWords(p.what, p.third)
       if rowSwitch(name, p.on, "perm" & $i, glyph):
@@ -745,7 +741,7 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
     siteCard = false
     seenOn = true
   if host.len > 0 and prefs.darkSites and isDark():
-    # (light sites are made dark: this one, too?)
+    # forced dark mode is on: option to exclude this site
     let s = siteOf(host)
     if rowSwitch("Made Dark", s notin prefs.lightSites, "madedark", "moon"):
       let i = prefs.lightSites.find(s)
@@ -756,7 +752,7 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
   let styled0 = si >= 0 and m.styles[si].on and dragStyle(m.styles[si]).len > 0
   if host.len > 0:
     if not (prefs.darkSites and isDark()) and rowSwitch("Dark Page", m.styles[si].on and m.styles[si].dark, "dark", "moon"):
-      # (turning a dark page's colors round would make it light)
+      # inverting a dark page would make it light
       if not m.styles[si].dark and l.tone.a > 0 and luma(l.tone) < 0.3: tell2("This page is dark already")
       else:
         m.styles[si].dark = not (m.styles[si].on and m.styles[si].dark)
@@ -766,7 +762,7 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
         if not m.styles[si].dark: tell(a, "reload", "0")
         changed()
     if rowPress("This Site's Own Style", "paintbrush", "style", if styled0: tr("On") else: ""): startStyle()
-  # its language
+  # language
   if l.langNow.len > 0:
     if rowPress("Show the Original", "languages", "untrans", l.lang & " > " & l.langNow): tell(a, "untranslate")
   else:
@@ -810,7 +806,7 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
     let i = l.issuer.find("O=")
     let who = if i >= 0: l.issuer[i + 2 .. ^1].split(',')[0] else: l.issuer
     label(tr("Certificate from") & " " & who, color = pal.soft)
-  # (a style begun for nothing is not kept)
+  # remove a style without any changes
   if si >= 0 and si < m.styles.len and styleFor.len == 0 and dragStyle(m.styles[si]).len == 0 and m.styles[si].js.len == 0: m.styles.delete(si)
   let used = layoutY() - y0 + dp(18)
   endScroll()
@@ -824,18 +820,18 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
     cardBy = 0
 
 proc parting(): bool =
-  ## A folding phone half open, held as a book.
+  ## Foldable half open like a book.
   foldState().separating and foldHalves().b.x > 0
 
 proc foldHalf(right: bool): Rect =
-  ## Its half -- the right one, or the left --, in from its edges.
+  ## Its right or left half, with padding.
   let (a, b) = foldHalves()
   let h = if right: b else: a
   result = rect(h.x + dp(12), ui.safe.top + dp(12), h.w - dp(80), h.h - ui.safe.top - ui.safe.bottom - dp(24))
   if rightToLeft(): result.x = ui.w - result.x - result.w
 
 proc drawPeek*() =
-  ## A page looked at over the others: made a tab, put beside this one, or dismissed.
+  ## Peek: open as a tab, open next to the page, or close.
   if not peeked.open: return
   let t = animated(1.0, 200, "qaws:peek" & $peeked.at, start = 0)
   let id = idOfLabel("qaws", "peek")
@@ -848,7 +844,7 @@ proc drawPeek*() =
   let bottom = if kb.h > 0: kb.y else: ui.h - ui.safe.bottom
   let mx = if peeked.quick: max(dp(24), (ui.w - dp(900)) div 2) else: max(dp(20), ui.w div 14)
   let my = max(dp(14), ui.h div 26)
-  # (its buttons beside it; on a phone under it, and it is as wide as the window)
+  # buttons on the side, or below on a phone where the page has the full width
   let low = phoneNow
   let side0 = if low: 0 else: dp(56)
   let top = ui.safe.top + my
@@ -869,7 +865,7 @@ proc drawPeek*() =
   say(r.x + dp(50), midY(rect(r.x, r.y, r.w, bh)), if peeked.title.len > 0: peeked.title & "  " & h0 else: h0, ink, w = r.w - dp(100), align = 1)
   if iconButton("pkback", if arabic: "arrow-right" else: "arrow-left", "Back", rtl(rect(r.x + dp(6), r.y + dp(4), dp(34), dp(34)), r), ink = ink, enabled = l != nil and l.canBack).clicked: tell(peeked.id, "back")
   if l != nil:
-    # (laid out once it has come up: a page is not laid out at every step of the way)
+    # place the page after the animation, not on every step
     if t >= 1:
       if not isActive(peeked.id): setActive(peeked.id, true, front = true)
       layOver(peeked.id, true)
@@ -881,7 +877,7 @@ proc drawPeek*() =
     if l.loading:
       let w = int(float(r.w) * animated(float(max(8, l.progress)) / 100, 300, "peekbar"))
       fill(rect(r.x, r.y + bh - dp(2), w, dp(2)), pal.accent)
-  # its buttons
+  # buttons
   if low: fill(rect(0, r.y + r.h, ui.w, ui.h - r.y - r.h), color(0, 0, 0, int(150 * t)))
   var y = if low: r.y + r.h + dp(10) else: r.y + dp(4)
   let many = 3 + ord(not peeked.quick and peeked.from0 > 0) + ord(peeked.quick and m.spaces.len > 1)
@@ -914,7 +910,7 @@ proc drawPeek*() =
     closePeek()
 
 proc drawExtPopup*(area: Rect) =
-  ## An add-on's popup, under its button.
+  ## Add-on popup, below its button.
   if extPopup.id == 0: return
   let w = min(dp(400), ui.w - dp(20))
   let h = min(dp(580), ui.h - ui.safe.top - dp(80))
@@ -939,7 +935,7 @@ proc drawExtPopup*(area: Rect) =
     extPopup = (0, "", 0)
 
 proc drawPip*(area: Rect) =
-  ## A page's video in a small window over everything; the app away, it is the system's.
+  ## Picture in picture inside the app. In the background Android's own is used.
   if pip.id == 0: return
   let l = live(pip.id)
   if l == nil:
@@ -948,7 +944,7 @@ proc drawPip*(area: Rect) =
   if inPictureInPicture():
     drawPage(pip.id, rect(0, 0, ui.w, ui.h), false)
     return
-  # (its shape the video's own, at the page's lower corner until it is dragged)
+  # aspect ratio of the video, in the bottom corner until it is moved
   let shape = clamp(float(pip.w) / float(max(1, pip.h)), 0.4, 2.6)
   if pipR.w == 0:
     let w = if phoneNow: min(ui.w, ui.h) * (if shape >= 1: 62 else: 38) div 100 elif shape >= 1: dp(380) else: dp(220)
@@ -963,7 +959,7 @@ proc drawPip*(area: Rect) =
   drawPage(pip.id, r, false)
   let id = idOfLabel("qaws", "pip")
   let h = interact(id, r, focusable = false, drags = true)
-  # (its lower corner makes it larger or smaller, anywhere else moves it)
+  # drag the corner to resize, anywhere else to move
   if h.dragging:
     if not pipMove.on:
       pipMove = (true, ui.mx - pipR.x, ui.my - pipR.y)
@@ -994,7 +990,7 @@ proc drawPip*(area: Rect) =
     if iconButton("pipplay", if l.media.playing: "pause" else: "play", "Play or Pause", q, ink = color(255, 255, 255), size = 22, radius = 26).clicked:
       tell(pip.id, "media", if l.media.playing: "pause" else: "play")
   if pip.id != 0 and r.w >= dp(210):
-    # (its foot: ten seconds back and on, how fast, its words)
+    # controls: 10 seconds back and forward, speed, subtitles
     let f = filmNow(pip.id)
     let y = r.y + r.h - b - dp(8)
     var x = r.x + dp(8)
@@ -1026,7 +1022,7 @@ proc drawPip*(area: Rect) =
 var toastLines: tuple[text: string; room: int; l: seq[string]; w: int]
 
 proc drawToast*() =
-  ## What was just said, at the window's foot -- at its top while the bar one types in is down there.
+  ## Toast at the bottom, or at the top while the command bar is at the bottom.
   if ui.now > toastTill or toastText.len == 0: return
   wakeIn(max(16, toastTill - ui.now))
   let st = style(bold = true, size = 0.96)

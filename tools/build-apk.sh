@@ -1,19 +1,19 @@
 #!/bin/sh
-# Builds Qaws's APK for an Android tablet (arm64), with Firefox's engine in it.
+# Builds the APK for arm64 with the Firefox engine included.
 #
-#   sh tools/build-apk.sh                 build/qaws-VERSION-arm64.apk
-#   ABI=x86_64 DEBUG=1 sh tools/build-apk.sh     one for the emulator, debuggable
-#   STORE=1 sh tools/build-apk.sh         build/qaws-VERSION-play.aab, for Google Play: it does not renew itself
-#                                         (the store does), and does not ask to install packages
-#   STORE=apk sh tools/build-apk.sh       the same as an APK, for the stores that take one
+#   sh tools/build-apk.sh                       build/qaws-VERSION-arm64.apk
+#   ABI=x86_64 DEBUG=1 sh tools/build-apk.sh    debug build for the emulator
+#   STORE=1 sh tools/build-apk.sh               build/qaws-VERSION-play.aab for Google Play, without in-app updates
+#                                               and without the install permission
+#   STORE=apk sh tools/build-apk.sh             same as an APK, for other stores
 #
-# Needs: Nim 2.4.4 or newer, the kit (../retroui, or nimble's) with its retroapk, clang with lld or zig, a JDK
-# (17 or newer) and the Android SDK's build-tools and a platform (ANDROID_HOME); no NDK. GeckoView (some 80 MB) is fetched
-# from Mozilla's Maven the first time, and a few things of it changed (tools/engine.py says which and
-# why); MAVEN_MIRROR: a folder that has it already, nothing fetched.
-# FULL=1: the libraries' classes whole and the APK packed the quick way.
-# KEY and CERT: your signing key (else retroapk's own of this computer, ~/.retro/android) -- an
-# update installs over an app only when both are signed with one key.
+# Needs Nim 2.4.4 or newer, the kit (../retroui or the nimble package) with retroapk, clang with lld or zig, JDK 17 or
+# newer, and the Android SDK (ANDROID_HOME) with build-tools and a platform. No NDK. GeckoView (about 80 MB) is
+# downloaded from Mozilla's Maven repository on the first build and patched, see tools/engine.py.
+#
+# Options: MAVEN_MIRROR = local folder with the Maven files, nothing is downloaded. FULL=1 = no R8 and fast compression.
+# KEY and CERT = signing key, default is retroapk's key in ~/.retro/android. Android installs an update only if it has
+# the same key.
 #
 # Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 set -e
@@ -49,21 +49,21 @@ set -- src/qaws.nim --name:Qaws --id:net.foxoman.qaws --version:"$version" --cod
   --min-sdk:26 --target-sdk:36 --nim:-d:retroFonts=none -o:"$out" "$@"
 [ "$STORE" = 1 ] && set -- "$@" --aab
 if [ -n "$STORE" ]; then set -- "$@" --nim:-d:qawsStore; else set -- "$@" --permission:REQUEST_INSTALL_PACKAGES; fi
-# (the changed engine is in build/engine, and what comes with it in Google's repository and Maven Central)
+# the patched engine is in build/engine, its dependencies are on Google's repository and Maven Central
 set -- "$@" --maven-repo:"$PWD/build/engine"
 if [ -n "$MAVEN_MIRROR" ]; then set -- "$@" --offline --maven-repo:"$MAVEN_MIRROR"; fi
 [ -n "$KEY" ] && set -- "$@" --key:"$KEY" --cert:"$CERT"
-# (what nothing uses of the libraries' classes left out: R8, which comes in the SDK's d8.jar)
+# R8 removes unused classes, it is part of the SDK's d8.jar
 r8=${RETRO_R8_JAR:-$(ls -d "$ANDROID_HOME"/build-tools/*/lib/d8.jar 2>/dev/null | tail -1)}
 if [ -z "$FULL" ] && [ -f "$r8" ]; then
   export RETRO_R8_JAR=$r8
   set -- "$@" --shrink --keep-rules:src/qaws/android/keep.pro
 fi
-# (Qaws's own native part guarded as the engine's is: a buffer written past its end, or a return address, stops it)
+# same hardening for the native code as the engine: stack protector and return address protection
 set -- "$@" --nim:--passC:-fstack-protector-strong --nim:--passC:-D_FORTIFY_SOURCE=2
 [ "$abi" = arm64-v8a ] && set -- "$@" --nim:--passC:-mbranch-protection=standard
 [ -n "$DEBUG" ] && set -- "$@" --debuggable --nim:-d:qawsLog
 "$retroapk" "$@"
-# (and all of it deflated as hard as it goes: some 16 MB less to download)
+# best compression, saves about 16 MB of download
 [ -z "$DEBUG$FULL" ] && python3 tools/pack.py "$out" "${KEY:-$HOME/.retro/android/debug-key.pem}" "${CERT:-$HOME/.retro/android/debug-cert.der}"
 ls -l "$out"

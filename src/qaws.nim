@@ -1,10 +1,9 @@
-## Qaws -- a browser for Android tablets and phones, in the manner of Arc: the tabs down a sidebar, spaces each
-## with its own color and sign-ins, favorites, folders, pages side by side, a peek at a link, a bar
-## that finds everything. Its pages are drawn by Firefox's engine (GeckoView), its window by Retro
-## Nim UI, both on the graphics card.
+## Qaws, an Arc style browser for Android tablets and phones: vertical tabs, spaces with their own color and logins,
+## favorites, folders, split view, peek and a command bar. Pages are rendered by the Firefox engine (GeckoView), the UI
+## by Retro Nim UI, both on the GPU.
 ##
-##   nimble apk        the APK (docs/BUILDING.md)
-##   nimble desktop    the window on a computer, a stand-in for the engine: to work on the interface
+##   nimble apk        builds the APK (docs/BUILDING.md)
+##   nimble desktop    runs the UI on a computer with a mock engine, for UI work
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -16,11 +15,11 @@ import qaws/[keeping, model, omni, engine, state, look, acts, side, bar, prompts
 
 var
   ready = false
-  wasOn: seq[int]                  # the pages on the screen last frame
-  sideT = 1.0                      # how far the sidebar is in
+  wasOn: seq[int]                  # tabs visible in the last frame
+  sideT = 1.0                      # sidebar animation, 0 hidden to 1 visible
   langOf = -1
   darkWas = -1
-  serving = ""                     # what the service holds the app awake for
+  serving = ""                     # reason for the foreground service
   servedFar = -1
   servedAt = 0
   freshStart = true
@@ -28,21 +27,21 @@ var
   sizeWas = (0, 0)
   sizeAt = 0
   lettersReady = false
-  away = false                     # the app is not on the screen, and nothing plays
-  restBottom = 0                   # the system's bar under the window, the keyboard away
-  shapeWas = (0, 0)                # the window's size the screen was last asked about for
-  turned = ""                      # how the screen was turned for a video
-  barsAway = false                 # the system's bars are off the screen, for a film
-  sentTab = 0                      # the tab another device sent last
-  falls = 0                        # how many starts before this one did not last
-  lasted = false                   # this one has
-  heldBack = 0                     # the tab that was not opened for it
-  refusedAt = 0                    # when it was last said that the device is full
-  secretTold = (false, false)      # the screen is a private space's, or the passwords': Android was told to keep no picture of it
-  coverTold = false                # ... and to have nothing of another app's over it
+  away = false                     # app in the background and nothing plays
+  restBottom = 0                   # bottom system inset without the keyboard
+  shapeWas = (0, 0)                # window size at the last screen check
+  turned = ""                      # forced orientation for a video
+  barsAway = false                 # system bars hidden for fullscreen video
+  sentTab = 0                      # last tab received from another device
+  falls = 0                        # failed starts before this one
+  lasted = false                   # this start was successful
+  heldBack = 0                     # tab not opened because of failed starts
+  refusedAt = 0                    # time of the last "storage full" message
+  secretTold = (false, false)      # FLAG_SECURE is set for a private space or the passwords
+  coverTold = false                # overlays of other apps are blocked
 
 proc language() =
-  ## The interface in the person's language: Arabic is mirrored.
+  ## Sets the UI language. Arabic is mirrored.
   let want = if prefs.lang == 1: 1 elif prefs.lang == 2: 2 elif systemLanguage().startsWith("ar"): 2 else: 1
   if want == langOf: return
   langOf = want
@@ -51,8 +50,8 @@ proc language() =
   if engineVersion.len > 0: tellEngine(isDark())
 
 proc screenKind() =
-  ## A phone's screen or a tablet's -- a folding phone has one of each --: sites are told which.
-  fitUnit()                        # (each frame: how fine a screen is comes a moment after how large it is)
+  ## Updates phone or tablet mode, also when a foldable opens or closes. It is sent to the engine for the user agent.
+  fitUnit()                        # every frame, because the density can change after the size
   if shapeWas == (ui.w, ui.h): return
   shapeWas = (ui.w, ui.h)
   let small = when defined(android): ask("small") == "1" else: min(ui.w, ui.h) < dp(600)
@@ -64,9 +63,9 @@ proc screenKind() =
 when defined(qawsFuzz): include ../tests/fuzz_events
 
 proc begin() =
-  ## The first frame: what was kept read, the engine started, the last tab opened.
+  ## First frame: load the saved data, start the engine, open the last tab.
   ready = true
-  viewsSoon()                      # (pages come under the app's picture: its window made for that now)
+  viewsSoon()                      # pages are placed below the app surface, so prepare the window for it early
   loadAll()
   screenKind()
   language()
@@ -116,7 +115,7 @@ proc begin() =
   ask("netwatch")
   if prefs.serve: serveNow()
   onSent = proc (url, title, frm: string; far: float) =
-    # (a tab the person sent from another of their devices)
+    # tab received from another device
     let n = newTab(url, space = (if m.cur.private: spaceUsedLast() else: m.at), front = false)
     sentTab = n
     withRow(m, n, r): (if r.title.len == 0: r.title = title)
@@ -128,10 +127,10 @@ proc begin() =
   onHear = hear
   onBring = onBrought
   if prefs.startsWith == 1 or falls >= 2:
-    # (the tab one was in stays in the list; what is shown is a new one)
+    # keep the last tab in the list and show the start page
     heldBack = m.cur.active
     m.cur.active = 0
-  # (what is there and belongs to nothing is taken away -- where all that is kept was read as it should be)
+  # delete unused files, but only if all data was loaded correctly
   if tabsFrom.how in {kpGood, kpNone}:
     sweepStates()
     sweepPhotos()
@@ -153,7 +152,7 @@ proc begin() =
       tell2("Qaws stopped twice as it opened, so your last page was left closed", proc () = show(was), "Open It")
 
 proc background() =
-  ## What plays, and what is downloaded, goes on with the app away: a service of the system's holds it there.
+  ## Keeps the app running in the background with a foreground service while media plays or downloads are active.
   var plays = false
   if prefs.background:
     for l in lives.values:
@@ -161,7 +160,7 @@ proc background() =
   let (n, share) = downsGoing()
   let want = if plays: "media" elif n > 0: "download" else: ""
   if want.len > 0: servedAt = ui.now
-  # (a sound that stops for a moment -- the next song -- keeps its place)
+  # short pause between two songs: keep the notification
   if want.len == 0 and serving.len > 0 and serving == "media" and ui.now - servedAt < 60_000: return
   let far = if want == "download": int(share * 100) else: -1
   if want == serving and (want.len == 0 or far == servedFar): return
@@ -173,20 +172,20 @@ proc background() =
                      else: ""), $far)
 
 proc fromOutside() =
-  ## Links and words other apps sent, and a page's notification pressed.
+  ## Handles links and text from other apps, and taps on web notifications.
   while true:
     let l = takeLink()
     if l.len == 0: break
-    # (begun again from the list of recent apps: the link is of the last time)
+    # started again from the recent apps list: the intent is old
     if freshStart and ask("again") == "1": continue
-    # (any app may send one: an address of the web's is opened, nothing of the device's or the engine's own)
+    # Any app can send a link, so only http and https are accepted. No file, about or engine URLs.
     let low = l.toLowerAscii
     if not (low.startsWith("http://") or low.startsWith("https://")): continue
     openLink(l, quick = prefs.links == 0 and not freshStart)
   let s = sharedIn()
   if s.text.len > 0:
     let t = s.text.strip
-    # (a shared page comes as its title and its address)
+    # shared page: title and URL in one text
     var u = ""
     for w in t.splitWhitespace:
       if w.startsWith("http://") or w.startsWith("https://"): u = w
@@ -206,9 +205,9 @@ proc fromOutside() =
         if a.action.startsWith("site http://") or a.action.startsWith("site https://"): openSite(a.action[5 .. ^1])
 
 pauseHooks.add proc () {.nimcall.} =
-  # (the app going away: what changed written here and now -- it may never come back)
+  # going to the background: save now, the app may be killed
   if not ready: return
-  # (put away by the person: it stood)
+  # closed normally, so the start counts as good
   tryLasted(tryingFile())
   easelKept()
   for id in panes(): keepState(id)
@@ -217,7 +216,7 @@ pauseHooks.add proc () {.nimcall.} =
   lockNow()
   lockLogins()
   keepNow(wait = true)
-  # (nothing plays: the engine gives back what it can in a moment -- in one that spends memory to be fast, later)
+  # nothing plays: ask the engine to free memory soon, later with the Fastest setting
   var plays = false
   for l in lives.values:
     if l.media.playing: plays = true
@@ -229,12 +228,10 @@ uiLook = lookHarmony
 systemColors = false
 setFontFallback([ffSystem])
 setGpuMode(gmGpu)
-loadPrefs()                        # (before the window: what draws it)
-# (a start that ends before it is over is counted: after two the last page is not opened with it, after three the
-# window is drawn with OpenGL that once)
+loadPrefs()                        # before the window, because it contains the renderer setting
+# Count starts that fail early. After two the last page is not opened, after three this start uses OpenGL.
 falls = tryBegins(tryingFile())
-# (the window's own copy on the graphics card, as large as the screen, let go of a minute after the last thing moved
-# in it; sooner where memory is to be spared)
+# Free the full-window GPU buffer after a minute without changes, sooner on low memory.
 if prefs.power == 0: restDeepMs = 10_000
 if not prefs.apart and driverFell(peekFaults()):
   prefs.apart = true
@@ -242,13 +239,13 @@ if not prefs.apart and driverFell(peekFaults()):
 if prefs.draw == 1 or falls >= 3: setGpuApis([gaGl])
 setBareWindow()
 unitNow = fineUnit()
-systemFiles(true)                  # (files opened and saved through the device's own file manager)
+systemFiles(true)                  # use the system file picker for open and save
 
 app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNow.zoom, scale = unitNow.scale:
   if not ready:
     begin()
     when defined(retroCheck):
-      # (the screens looked through as one who needs large text has them)
+      # test the screens with large text
       if getEnv("QAWS_TEXT").len > 0: textTried = parseInt(getEnv("QAWS_TEXT"))
   if not lasted:
     if ui.now > 20_000:
@@ -270,7 +267,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
   when not defined(android): fakeStep()
   fromOutside()
   if freshStart:
-    # (the tab one was in -- or the link the app was opened with, and then not that tab too)
+    # open the last tab, or only the link the app was started with
     let was = m.cur.active
     if was > 0 and m.has(was) and live(was) == nil: wake(was)
   settle()
@@ -285,7 +282,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
   let full = (l != nil and l.full and pip.id != a and onTop == pnNone) or pipped
   let whole = rect(0, 0, ui.w, ui.h)
 
-  # ---- keys ----
+  # ---- keyboard shortcuts ----
   if ui.focus == 0 and not barOpen and hotkeyPressed("Ctrl+Z"): act(acUndo)
   if not barOpen and asks.len == 0:
     for k in PageKeys:
@@ -295,49 +292,47 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
   if backPressed():
     if goBack(): cancelClose()
     elif serving.len > 0 or playing() != 0 or defined(android):
-      # (nowhere left to go: away, as the Home button puts it, and back at once as it was. Ended, and opened again
-      # before Android had put its window away, it began a second time in the same memory, and fell)
+      # Nothing left to go back to: move the app to the background, like the Home button. Closing it caused a crash if
+      # it was opened again before Android had removed the window.
       cancelClose()
       when defined(android): minimizeApp()
 
   if full: fill(whole, color(0, 0, 0)) else: drawGround(whole)
 
-  # ---- where things stand ----
-  # (a phone's window; a small tablet's or half a screen, with no room for the sidebar beside the page;
-  # a folding phone half open: a half of the window each side of its hinge)
+  # ---- layout ---- Phone window, narrow window without room for the sidebar, or a half open foldable with one part on
+  # each side of the hinge.
   let phone = phoneWindow()
   let narrow = phone or ui.w < dp(820)
   let fold = foldState()
   let (halfA, halfB) = foldHalves()
   let parted = fold.separating and halfB.w > 0 and halfB.h > 0
-  let desk = parted and halfB.y > 0 and halfA.h >= dp(180) and halfB.h >= dp(150)       # (it stands on a table)
-  let book = parted and halfB.x > 0 and min(halfA.w, halfB.w) >= dp(270) and not pipped # (held as a book)
+  let desk = parted and halfB.y > 0 and halfA.h >= dp(180) and halfB.h >= dp(150)       # standing on a table
+  let book = parted and halfB.x > 0 and min(halfA.w, halfB.w) >= dp(270) and not pipped # held like a book
   phoneNow = phone
-  # (a question is a page of its own on a phone, a window in the middle of a wide screen)
+  # prompts: full page on a phone, centered dialog on a wide screen
   dialogPages = if phone: dpPages else: dpWindows
   narrowNow = narrow
   bookNow = book
   deskNow = desk
   let kb = keyboardRect()
-  # (the keyboard up for the page itself: the page ends where it begins, and a phone's bar is not in the way)
+  # keyboard for the page: the page ends above it and the phone's bar is hidden
   let typing = kb.h == 0 and ui.safe.bottom > dp(120)
   if kb.h == 0 and not typing: restBottom = ui.safe.bottom
-  # (the keyboard up for something of the app's own -- a note beside the page, the command bar, a question --:
-  # the page stays as it is under it, not laid out anew for a moment's typing)
+  # keyboard for the app (notes, command bar, prompt): do not resize the page
   let mine = kb.h > 0 and onTop == pnNone and (barOpen or finding or asks.len > 0 or spaceEdit >= 0 or sideFloat or
                                               ui.curDialog != 0 or (noteSide and ui.focus != 0))
   var safe = rect(ui.safe.left, ui.safe.top, ui.w - ui.safe.left - ui.safe.right, ui.h - ui.safe.top - (if mine: restBottom else: ui.safe.bottom))
-  let under = rect(safe.x, halfB.y, safe.w, max(0, safe.y + safe.h - halfB.y))          # (the table's half)
+  let under = rect(safe.x, halfB.y, safe.w, max(0, safe.y + safe.h - halfB.y))          # lower half
   if desk: safe.h = halfA.h - safe.y
   let foot = if kb.h > 0: min(kb.y, safe.y + safe.h) else: safe.y + safe.h
   notesFit((not narrow or book) and not desk)
   let noted = noteSide and onTop == pnNone and not full
-  # (a book: the page in one half, the sidebar -- or the notes -- in the other)
+  # book: page on one half, sidebar or notes on the other
   var hinge = fold.hinge
   if rightToLeft(): hinge.x = ui.w - hinge.x - hinge.w
   let span = if prefs.right: ui.w - hinge.x - hinge.w else: hinge.x
   let beside = not phone and not desk and prefs.side and (not narrow or book) and not (book and noted)
-  let railed = not beside and not phone and not desk and prefs.away == 0 and not book    # (put away: its icons stay)
+  let railed = not beside and not phone and not desk and prefs.away == 0 and not book    # collapsed: show the icon rail
   railNow = railed
   let sw = if book: span - safe.x else: min(dp(prefs.sideW), ui.w * 86 div 100)
   if beside: sideFloat = false
@@ -349,21 +344,21 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
                    of 1: true
                    of 2: false
                    else: not beside)
-  # (the page's place: the sidebar slides over it, and it is laid out once, when that is done)
+  # resize the page once after the sidebar animation, not on every step
   template sided(r: Rect): Rect =
-    # (the sidebar at the window's other end: everything about it the other way round)
+    # sidebar on the right: mirror the layout
     (block:
       let q = r
       if prefs.right: rect(ui.w - q.x - q.w, q.y, q.w, q.h) else: q)
   let sideNow = if beside: sw + (if book: hinge.w else: 0) elif railed: dp(RailW) else: 0
   let left = if beside or railed: 0 else: gap
-  # (the notes beside the page, at the other end: the page gives them room -- and keeps its height while
-  # the keyboard is up for them, so nothing on it moves as one writes)
+  # Notes docked on the other side make the page narrower. The page keeps its height while typing a note, so it does not
+  # jump.
   let noteW = if noted and book: sw - gap elif noted: min(dp(prefs.noteW), (safe.w - sideNow) div 2) else: 0
   let nr = if book: sided(rect(safe.x + gap, safe.y + gap, noteW, foot - safe.y - 2 * gap))
            else: sided(rect(safe.x + safe.w - gap - noteW, safe.y + gap, noteW, foot - safe.y - 2 * gap))
   let low = if mine: safe.y + safe.h else: foot
-  # (a phone: the page from edge to edge, the bar over its foot -- down as one reads on)
+  # phone: full width page with the bar above its bottom edge, hidden while scrolling down
   let footed = (phone or desk) and not full and onTop == pnNone and (kb.h == 0 or mine) and not typing
   let several = panes().len > 1
   let floats0 = footed and not desk and not several and a > 0 and l != nil
@@ -377,13 +372,13 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
              elif desk: rect(safe.x + gap, safe.y + gap, safe.w - 2 * gap, low - safe.y - 2 * gap)
              elif book and noted: sided(rect(span + hinge.w + (if hinge.w == 0: gap else: 0), safe.y + gap, safe.x + safe.w - span - hinge.w - gap - (if hinge.w == 0: gap else: 0), low - safe.y - 2 * gap))
              else: sided(rect(safe.x + sideNow + left, safe.y + gap, safe.w - sideNow - left - gap - (if noted: noteW + gap else: 0), low - safe.y - 2 * gap))
-  # (what is over the page keeps to what is seen of it)
+  # panels stay inside the visible part of the page
   let seen = rect(area.x, area.y, area.w, area.h - pageFoot)
   covered = ui.popup != 0 or barOpen or asks.len > 0 or peeked.open or siteCard or extPopup.id != 0 or sideFloat or
             spaceEdit >= 0 or onTop != pnNone or drag.on or finding or styleFor.len > 0 or sel.on or toastTill > ui.now or sheetAt.w > 0 or
             (t0 > 0 and t0 < 1) or pip.id != 0 or ui.curDialog != 0 or tipOpen() or downsOpen or cardOpen()
 
-  # ---- the page, or what lies in its place ----
+  # ---- page or panel ----
   if full:
     pageRects.setLen(0)
     if pip.id == 0 and l != nil:
@@ -396,7 +391,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
     drawPages(area, bar)
     for (id, r) in pageRects: setFoot(id, (if floats0: fh else: 0), (if floats0: fh - pageFoot else: 0))
     if siteCard or downsOpen or extPopup.id != 0:
-      # (a press beside a card closes it, and does nothing to the page there)
+      # a tap outside a card closes it and does not reach the page
       for (id, r) in pageRects:
         withId(id): discard interact(idOf("beside"), r, focusable = false)
   else:
@@ -422,7 +417,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
   if onTop != pnEasel: easelGone()
   if noted: notesColumn(nr, large = false)
   if noted and not book:
-    # (its edge: drawn wider or narrower)
+    # resize handle
     let er = sided(rect(safe.x + safe.w - gap - noteW - gap, safe.y + gap, gap, safe.h - 2 * gap))
     let h = interact(idOfLabel("qaws", "noteedge"), er, focusable = false, drags = true)
     if (h.hover or h.dragging) and canHover(): ui.cursor = curSizeWE
@@ -435,12 +430,12 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
   if not noted and onTop != pnNote: notesGone()
 
   if not full:
-    # ---- the sidebar ----
+    # ---- sidebar ----
     if t0 > 0:
       let sr = sided(rect(-int(float(sw + safe.x) * (1 - t0)), 0, sw + safe.x, ui.h))
       if t0 < 1: drawGround(sr)
       drawSide(sided(rect(safe.x - int(float(sw + safe.x) * (1 - t0)), safe.y, sw, safe.h)))
-      # its edge: drawn wider or narrower
+      # resize handle
       if t0 >= 1 and not book:
         let er = sided(rect(safe.x + sw - dp(3), safe.y, dp(10), safe.h))
         let h = interact(idOfLabel("qaws", "edge"), er, focusable = false, drags = true)
@@ -455,7 +450,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
       if t0 <= 0 or not prefs.motion: drawRail(sided(rect(safe.x, safe.y, dp(RailW), safe.h)))
     if phone or desk:
       if desk:
-        # (half folded on a table: the page above, all there is to press below)
+        # half open on a table: page on top, controls below
         let up = kb.h > 0 and not barOpen
         if not up:
           drawFoot(rect(0, under.y, ui.w, fh))
@@ -466,7 +461,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
         if footed or hidT > 0: drawFoot(rect(0, footAt, ui.w, ui.h - footAt))
         drawTabsSheet(safe.y)
     elif not beside:
-      # (away: it comes back over the page from the window's edge -- a pointer there, a finger drawn in)
+      # hidden: show it with the pointer at the window edge or a swipe from there
       let ft = if prefs.motion: animated(if sideFloat: 1.0 else: 0.0, 180, "qaws:float") else: (if sideFloat: 1.0 else: 0.0)
       let er = sided(rect(0, 0, dp(14), ui.h))
       let h = if railed: Hit() else: interact(idOfLabel("qaws", "pull"), er, focusable = false, drags = true)
@@ -524,17 +519,17 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
     drawAsks()
     drawToast()
 
-  # (the screen whole for what fills it: the system's bars away, and back)
+  # fullscreen: hide and restore the system bars
   let alone = (l != nil and l.full and pip.id != a and onTop == pnNone and not pipped) or fullWindow
   if alone != barsAway:
     barsAway = alone
     when defined(android): ask("bars", if alone: "0" else: "1") else: fullScreenWindow(alone)
-  # (a phone turned on its side for a video that fills it, and back)
+  # phone: rotate for a fullscreen video, and back
   let turn = if smallScreen and prefs.turns and not desk and l != nil and l.full and pip.id == 0 and l.wide != 0: (if l.wide > 0: "wide" else: "tall") else: ""
   if turn != turned:
     turned = turn
     ask("turn", turn)
-  # (a private space is not to be seen among the recent apps)
+  # private space: no preview in the recent apps
   let words0 = loginsShown() or (asks.len > 0 and asks[0].kind in ["login", "place", "auth"])
   let hidden0 = (m.cur.private or words0, words0 or prefs.lockPrivate)
   if hidden0 != secretTold:
@@ -544,7 +539,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
   if cover0 != coverTold:
     coverTold = cover0
     ask("cover", (if cover0: "1" else: "0"))
-  # ---- the engine kept with what is on the screen ----
+  # ---- sync with the engine ----
   var on: seq[int]
   for (id, r) in pageRects: on.add id
   if extPopup.id != 0: on.add extPopup.id
@@ -563,7 +558,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
   padsOff()
   tellMedia()
   background()
-  # (Home pressed while a video is large or in the small window: it goes on in the system's own)
+  # Home pressed during fullscreen or picture in picture video: continue in Android's picture in picture
   let floats = pip.id != 0 or (l != nil and l.full and l.media.playing)
   if floats != floatsTold:
     floatsTold = floats
@@ -575,8 +570,8 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
   tipsTend(not covered and not full and onTop == pnNone and a > 0 and not typing and toastTill < ui.now)
   keepSome()
   freshStart = false
-  # (another size: the first frames of it still go to the picture as it was -- a phone unfolded had its window in a
-  # corner till it was touched --, so it is drawn for a moment more)
+  # Size changed: draw a few more frames, because the first ones can still use the old surface. An unfolded phone showed
+  # the UI in a corner until the next touch.
   if sizeWas != (ui.w, ui.h):
     if sizeWas != (0, 0): sizeAt = ui.now
     sizeWas = (ui.w, ui.h)
@@ -585,7 +580,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
       ui.redraw = true
       wakeIn(60)
     else: sizeAt = 0
-  # (the device's Arabic letters made ready once the start is over, not in the first frame that needs them)
+  # load the Arabic glyphs after the start, not in the first frame that uses them
   if not lettersReady and ui.now > 2500:
     lettersReady = true
     discard systemGlyph(0x0628)

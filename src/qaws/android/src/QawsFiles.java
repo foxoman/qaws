@@ -32,8 +32,8 @@ import org.mozilla.geckoview.GeckoWebExecutor;
 import org.mozilla.geckoview.WebRequest;
 import org.mozilla.geckoview.WebResponse;
 
-/** Files: downloads straight into the device's Downloads, told as they go; screenshots, a page as a
- *  PDF, printing; what opens a file; the default browser asked for.
+/** Files: downloads to the Downloads folder with progress, screenshots, save as PDF, printing, opening files, and
+ *  the default browser request.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 final class QawsFiles {
@@ -64,8 +64,9 @@ final class QawsFiles {
     }).start();
   }
 
-  /** The link on the clipboard: when it was copied, a tab, and the link itself -- where Android says that it was read
-   *  (12 and newer) only that there is one: it is read when the person asks for it. "" for anything else. */
+  /** Link on the clipboard with its copy time, separated by a tab. Android 12 and newer show a message when the
+   *  clipboard is read, so there it only reports that a link exists and reads it when the user taps it. Empty for
+   *  other content. */
   static String copied(Activity a) {
     try {
       android.content.ClipboardManager m = a.getSystemService(android.content.ClipboardManager.class);
@@ -85,7 +86,7 @@ final class QawsFiles {
 
   private static final java.util.concurrent.ExecutorService looks = java.util.concurrent.Executors.newSingleThreadExecutor();
 
-  /** A page as it looks, for the next time its tab is gone to: whole or not at all. The picture is let go of. */
+  /** Writes the snapshot of a page atomically and recycles the bitmap. */
   static void keepLook(final Bitmap b, final String path, final String key) {
     looks.execute(() -> {
       try {
@@ -106,8 +107,8 @@ final class QawsFiles {
     return null;
   }
 
-  /** A new file in the device's Downloads (Pictures for a screenshot): Android 10 and later through
-   *  its media store, before that the app's own Downloads. */
+  /** Creates a file in Downloads (or Pictures for screenshots). MediaStore on Android 10 and newer, the app's own
+   *  Downloads folder before that. */
   static Uri place(Context c, String name, String mime, boolean picture) throws Exception {
     if (Build.VERSION.SDK_INT >= 29) {
       ContentValues v = new ContentValues();
@@ -153,9 +154,8 @@ final class QawsFiles {
     QawsGet.begin(a, r, safe(neat(android.webkit.URLUtil.guessFileName(r.uri, header(r, "Content-Disposition"), mime.length() == 0 ? null : mime)), mime), mime, priv);
   }
 
-  /** The name a site gives a file, with nothing in it that hides what the file is: no signs that turn the writing
-   *  round ("photo gpj.apk" read as "photo apk.jpg") or are not seen, no way to another folder, not hidden by a dot;
-   *  an app always with its .apk. */
+  /** Makes a safe file name: removes invisible and text direction characters ("photo gpj.apk" can look like "photo
+   *  apk.jpg"), path separators and leading dots. An app always keeps the .apk ending. */
   static String safe(String name, String mime) {
     String n = name.replaceAll("[\\p{Cf}\\p{Cntrl}\u2028\u2029]", "").replaceAll("[/\\\\]", " ").replaceAll("^[.\\s]+", "").replaceAll("[.\\s]+$", "");
     if (n.length() == 0) n = "download";
@@ -167,8 +167,8 @@ final class QawsFiles {
     return APK.equalsIgnoreCase(mime) && !n.toLowerCase(java.util.Locale.ROOT).endsWith(".apk") ? n + ".apk" : n;
   }
 
-  /** A file's name as one would write it: "annual_report%202026.pdf" is "annual report 2026.pdf". One with
-   *  spaces in it already, or that a program goes by (an app's, a source's), stays as it is. */
+  /** Readable file name: "annual_report%202026.pdf" -> "annual report 2026.pdf". Names that already contain spaces,
+   *  and files used by programs (APK, source code), do not change. */
   static String neat(String n) {
     if (!Qaws.cfg("neatnames", true)) return n;
     int dot = n.lastIndexOf('.');
@@ -184,7 +184,7 @@ final class QawsFiles {
     Qaws.post("download", Qaws.j("id", id, "url", url, "name", name, "mime", mime, "size", size, "got", got, "state", state, "uri", uri));
   }
 
-  /** `url` downloaded with the engine's own cookies and settings (a picture saved, an add-on's). */
+  /** Downloads `url` with the engine's cookies and settings, for saved images and add-on downloads. */
   static void fetch(final Activity a, GeckoRuntime rt, final String url, boolean priv) {
     int f = priv ? GeckoWebExecutor.FETCH_FLAGS_PRIVATE : GeckoWebExecutor.FETCH_FLAGS_NONE;
     new GeckoWebExecutor(rt).fetch(new WebRequest(url), f).accept(r -> { if (r != null) download(a, r, priv); },
@@ -259,7 +259,8 @@ final class QawsFiles {
 
   static final String APK = "application/vnd.android.package-archive";
 
-  /** What a file is: what the site said, and where that says nothing (GitHub's "octet-stream"), what its name says. */
+  /** MIME type from the server, or from the file name if the server sends a generic type like GitHub's
+   *  "octet-stream". */
   static String kind(String name, String mime) {
     String m = mime == null ? "" : mime.toLowerCase(java.util.Locale.US);
     int dot = name == null ? -1 : name.lastIndexOf('.');
@@ -271,7 +272,7 @@ final class QawsFiles {
     return g != null ? g : m.length() > 0 ? m : "*/*";
   }
 
-  /** What a file of the device's is shown as in a tab: "" where the engine reads it itself, or cannot show it. */
+  /** Type used to show a local file in a tab. Empty if the engine opens it directly or cannot show it. */
   static String shown(Context c, String uri) {
     String m = null;
     try { m = c.getContentResolver().getType(Uri.parse(uri)); } catch (Throwable x) { }
@@ -281,13 +282,14 @@ final class QawsFiles {
     return m.startsWith("text/") || m.equals("application/json") || m.equals("application/xml") ? "text/plain;charset=utf-8" : "";
   }
 
-  // (the engine takes no address over 2 MB, and bytes written in letters are a third more)
+  // data: URLs are limited to 2 MB, and base64 adds a third
   private static final int HANDED = 1_400_000;
 
-  /** What a tab is given of a file, `kind[0]` what it is then: its bytes; a photo, which is more than that, drawn
-   *  smaller, as large as a screen shows it. Null: it is not to be had so. */
+  /** Content for the tab, with its type in `kind[0]`. Large photos are scaled down to screen size. Null if not
+   *  possible. */
   static byte[] handed(Context c, String uri, String[] kind) {
-    boolean phone = kind[0].startsWith("image/hei");              // (what a phone's camera writes, and the engine cannot read)
+    boolean phone = kind[0].startsWith("image/hei");              // HEIC and similar phone camera formats that the
+                                                                  // engine cannot decode
     byte[] b = phone ? null : bytes(c, uri, HANDED);
     if (b != null || !kind[0].startsWith("image/") || kind[0].startsWith("image/svg")) return b;
     try {
@@ -318,7 +320,7 @@ final class QawsFiles {
     try (java.io.InputStream in = c.getContentResolver().openInputStream(u)) { return android.graphics.BitmapFactory.decodeStream(in, null, o); }
   }
 
-  /** A file's bytes: null when there are more than `most`, or none to be had. */
+  /** Reads a file. Null if it is larger than `most` or cannot be read. */
   static byte[] bytes(Context c, String uri, int most) {
     try (java.io.InputStream in = c.getContentResolver().openInputStream(Uri.parse(uri))) {
       java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(1 << 16);
@@ -332,7 +334,7 @@ final class QawsFiles {
     } catch (Throwable x) { return null; }
   }
 
-  /** The address another app is given for one of ours: a file of the app's own goes by the app's provider. */
+  /** URI for another app, uses the FileProvider for files of this app. */
   static Uri given(Context c, String uri) {
     Uri u = Uri.parse(uri);
     if (!"file".equals(u.getScheme())) return u;
@@ -350,7 +352,7 @@ final class QawsFiles {
     } catch (Throwable x) { return false; }
   }
 
-  /** (a copy from an app store does not ask to install apps: its manifest has no word of it) */
+  /** store builds do not have the install permission in the manifest */
   private static boolean asksToInstall(Activity a) {
     try {
       String[] l = a.getPackageManager().getPackageInfo(a.getPackageName(), android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions;
@@ -358,15 +360,15 @@ final class QawsFiles {
     } catch (Throwable x) { return false; }
   }
 
-  /** Whether it lets Qaws, as things are. */
+  /** True if installing apps is allowed. */
   static boolean installs(Activity a) {
     return asksToInstall(a) && (Build.VERSION.SDK_INT < 26 || a.getPackageManager().canRequestPackageInstalls());
   }
 
-  /** Whether Android lets Qaws hand it apps to install; if not yet, the page where that is allowed is opened. */
+  /** Checks the permission to install apps, and opens its settings page if it is missing. */
   static boolean mayInstall(Activity a) {
     if (!asksToInstall(a)) {
-      // (the device's own file manager may: the folder is opened, the file is there)
+      // fallback: open the folder in the file manager
       Qaws.post("installthere", Qaws.j());
       folder(a);
       return false;
@@ -390,15 +392,15 @@ final class QawsFiles {
     i.setClipData(android.content.ClipData.newRawUri("", u));
     i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
     try { a.startActivity(i); return; } catch (Throwable x) { }
-    // (no app says it opens this kind: all there are, to choose from)
+    // no app for this type: show all apps
     try {
       i.setDataAndType(u, "*/*");
       a.startActivity(Intent.createChooser(i, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION));
     } catch (Throwable x) { Qaws.post("noapp", Qaws.j("mime", kind)); }
   }
 
-  /** The device's Downloads folder in its own file manager: the folder itself where the system's files app shows
-   *  one, then Android's list of downloads, then the maker's file manager. */
+  /** Opens the Downloads folder: system files app first, then Android's downloads list, then the vendor's file
+   *  manager. */
   static void folder(Activity a) {
     ArrayList<Intent> ways = new ArrayList<Intent>();
     String maker = (Build.MANUFACTURER + " " + Build.BRAND).toLowerCase(java.util.Locale.US);
@@ -420,7 +422,7 @@ final class QawsFiles {
     Qaws.post("nofolder", Qaws.j());
   }
 
-  /** A small picture of a file -- a photo, a film's frame, an app's own icon -- for the list: `thumb`, with where. */
+  /** Thumbnail for a photo, video or APK, sent as event `thumb`. */
   static void thumb(final Context c, final String uri, final String mime, final String name) {
     looks.execute(() -> {
       try {
@@ -452,7 +454,7 @@ final class QawsFiles {
     });
   }
 
-  /** A photo as an icon: its middle, square, upright as it was held, 192 a side, in `out` -- then `iconmade`. */
+  /** Photo as an icon: center crop, correct rotation, 192 px, saved to `out`. Then sends `iconmade`. */
   static void icon(final String id, final String src, final String out) {
     looks.execute(() -> {
       boolean ok = false;
@@ -469,7 +471,7 @@ final class QawsFiles {
           try {
             int t = new android.media.ExifInterface(src).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1);
             turn = t == 3 || t == 4 ? 180 : t == 5 || t == 6 ? 90 : t == 7 || t == 8 ? 270 : 0;
-          } catch (Throwable x) { }                        // (no such mark in it: as it is)
+          } catch (Throwable x) { }                        // no EXIF rotation
           side = Math.min(b.getWidth(), b.getHeight());
           Bitmap n = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888);
           android.graphics.Canvas c = new android.graphics.Canvas(n);
@@ -487,7 +489,7 @@ final class QawsFiles {
     });
   }
 
-  /** The icon of the app in a package (read through the open file itself: its place on the disk need not be ours). */
+  /** Icon of an APK, read through the open file descriptor because the path may not be accessible. */
   private static Bitmap appIcon(Context c, Uri u) throws Exception {
     try (ParcelFileDescriptor d = c.getContentResolver().openFileDescriptor(u, "r")) {
       String path = "file".equals(u.getScheme()) ? u.getPath() : "/proc/self/fd/" + d.getFd();
@@ -518,14 +520,13 @@ final class QawsFiles {
     } catch (Throwable x) { Qaws.trouble("share", x); }
   }
 
-  /** A link that is another app's (mail:, tel:, market:, intent:): that app, or the page its link
-   *  names for when it is not here. Never one that names a component of an app by itself. */
+  /** Opens a link for another app (mailto:, tel:, market:, intent:), or its fallback URL if the app is not
+   *  installed. Intents with an explicit component are never accepted. */
   static void openApp(Activity a, String url) {
     try {
       Intent i = url.startsWith("intent:") ? Intent.parseUri(url, Intent.URI_INTENT_SCHEME) : new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-      // (the page wrote it, so of what it says only this is taken: what to do, with which address, in which app. Not
-      // the part of an app to open, nor the flags -- one of them would give that app a file of Qaws's own to read --,
-      // nor an address of the device's, or Qaws itself)
+      // The intent comes from a web page, so take only action, data and package from it. No component and no flags,
+      // because a flag could give another app access to files of Qaws. Also no local URIs and not Qaws itself.
       String to = i.getPackage();
       if (Qaws.inner(i.getDataString()) || a.getPackageName().equals(to)) { Qaws.post("noapp", Qaws.j("url", url)); return; }
       i.addCategory(Intent.CATEGORY_BROWSABLE);
@@ -533,7 +534,7 @@ final class QawsFiles {
       i.setSelector(null);
       i.setClipData(null);
       i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-      // (a page's own address: an app made for it, never a browser -- this one may be the device's)
+      // http link: only open an app made for it, not a browser, because that could be Qaws itself
       if (url.startsWith("http")) {
         if (Build.VERSION.SDK_INT >= 30) i.addFlags(Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER);
         else {
@@ -550,7 +551,7 @@ final class QawsFiles {
     } catch (Throwable x) { Qaws.trouble("app link", x); }
   }
 
-  /** A page in another app -- another browser, or one made for it --: the system's own list of them, without Qaws. */
+  /** Opens a page in another app or browser with the system chooser, without Qaws in the list. */
   static void openElsewhere(Activity a, String url) {
     try {
       Intent c = Intent.createChooser(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE), null);

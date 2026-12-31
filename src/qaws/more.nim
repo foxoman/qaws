@@ -1,5 +1,4 @@
-## More pages of the app's own: what is awake and why, the rules links follow, the person's other devices,
-## and what is there for those who build pages.
+## More pages: What Is Awake, link rules, other devices and developer tools.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -20,7 +19,7 @@ proc whyAwake(id: int; l: ptr Live): string =
     if held: "You keep it awake" else: "Used a moment ago"
 
 proc awakePanel*(r: Rect) =
-  ## Every tab the engine holds, and those it let go of: why, and what can be done about it.
+  ## Lists the open tabs and the sleeping ones with the reason and actions.
   frame0(r)
   pushFrame(title0(r, "What Is Awake"))
   scrollPage("qaws:awake", dp(680), 0, dp(24)):
@@ -69,7 +68,7 @@ proc awakePanel*(r: Rect) =
     if close0 != 0: closeRow(close0)
   discard popFrame()
 
-# ---- the rules links follow -------------------------------------------------------------------------------
+# ---- link rules --------------------------------------------------------------------------------------------
 
 var
   ruleSite = ""
@@ -84,7 +83,7 @@ proc rulesPanel*(r: Rect) =
     space(dp(4))
     var gone = -1
     var up0 = -1
-    # (the places a link can go to: the spaces, and the other ways)
+    # targets: the spaces and the other options
     var places: seq[string]
     var ids: seq[int]
     for s in m.spaces:
@@ -152,7 +151,7 @@ proc rulesPanel*(r: Rect) =
       label(if i < 0: tr("No rule fits it") else: tr("It follows:") & " " & m.routes[i].site, color = pal.soft)
   discard popFrame()
 
-# ---- the person's other devices ----------------------------------------------------------------------------
+# ---- other devices -----------------------------------------------------------------------------------------
 
 var
   setWay = 0
@@ -161,7 +160,7 @@ var
   treeAsked = 0
 
 proc askTree() =
-  ## The system's own folder picker: what is chosen stays Qaws' to read and write.
+  ## Opens the system folder picker and keeps read and write access to the folder.
   when defined(android):
     discard systemCall("treeAsk", "")
     treeAsked = max(1, ui.now)
@@ -231,7 +230,7 @@ proc devicesPanel*(r: Rect) =
     if filePicker(treeOpen, p, fmFolder, [], "Choose a Folder"): begun(p)
 
 proc devicesTend*() =
-  ## (once a frame: the folder the system's picker gave)
+  ## called once per frame: result of the folder picker
   when defined(android):
     if treeAsked == 0: return
     wakeIn(300)
@@ -240,7 +239,7 @@ proc devicesTend*() =
     treeAsked = 0
     if '\t' in g and setWords.strip.len >= 8: begun("tree:" & g)
 
-# ---- for those who build pages ------------------------------------------------------------------------------
+# ---- developer tools ---------------------------------------------------------------------------------------
 
 var
   scriptAt = -1

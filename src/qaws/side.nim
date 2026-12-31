@@ -1,7 +1,6 @@
-## The sidebar, as Arc's and Pi's: the address, favorites, the space's pinned tabs in folders,
-## today's, what plays, and the spaces at its foot. Swiped sideways it goes to the next space, its
-## color with it; a row held -- or dragged with the mouse -- is moved: into a folder, among the
-## favorites, to another space, onto the page to make a split.
+## Sidebar, similar to Arc and Pi: URL, favorites, pinned tabs with folders, today's tabs, media and the space switcher.
+## Swipe sideways to change the space. Long press or drag a row to move it into a folder, to the favorites, to another
+## space, or onto the page for a split.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -11,25 +10,25 @@ import model, omni, engine, state, look, acts, getlist, renew, devices
 
 type
   Spot = object
-    ## A place a dragged row can be let go at.
+    ## Drop target for a dragged row.
     r: Rect
     sec: Section
     at, depth: int
-    folder: RowId            ## (into this folder)
-    line: Rect               ## what shows it
+    folder: RowId            ## drop into this folder
+    line: Rect               ## position of the drop marker
   Drag* = object
     on*: bool
     id*: RowId
-    x*, y*: int              ## the pointer
-    dx, dy: int              ## where in the row it was taken
+    x*, y*: int              ## pointer position
+    dx, dy: int              ## grab offset inside the row
 
 var
   drag*: Drag
   spots, spotsNext: seq[Spot]
   dockSpots: seq[Rect]
   heldId, heldX, heldY = 0
-  pageDrop*: Rect                  ## the page's place, for a row dropped on it
-  dropSide*: int                   ## (1 left, 2 right, 3 up, 4 down; 0 none)
+  pageDrop*: Rect                  ## page area, for dropping a tab into a split
+  dropSide*: int                   ## 1 left, 2 right, 3 top, 4 bottom, 0 none
   dropOn: Spot
   dropSpace = -1
   swipeDx = 0
@@ -46,7 +45,7 @@ var
 proc rowH(): int = dp(if prefs.compact: (if fingers(): 34 else: 29) elif fingers(): 40 else: 36)
 
 proc badge(n: int; right, top: int) =
-  ## A count in a small pill, its end at `right`.
+  ## Badge with a number, right edge at `right`.
   let st = style(bold = true, size = 0.66)
   let words = if n > 99: "99+" else: $n
   let w = max(dp(16), textWidth(words, st) + dp(8))
@@ -55,7 +54,7 @@ proc badge(n: int; right, top: int) =
   text(r.x + (w - textWidth(words, st)) div 2, midY(r, st), words, pal.onAccent, st)
 
 proc markColor(mark: string): Color =
-  ## What became of a request or an issue, as GitHub's own colors say it.
+  ## Status color of an issue or pull request, same as on GitHub.
   case mark
   of "open": color(46, 160, 67)
   of "merged": color(137, 87, 229)
@@ -80,7 +79,7 @@ proc endRename(keep: bool) =
   changed()
 
 proc press(id: RowId; r: Rect; h: Hit; folder: bool): bool =
-  ## What a press on a row is: a tap (true), a hold -- its menu, or a drag --, a swipe to another space.
+  ## Touch handling of a row: tap (returns true), long press for menu or drag, swipe to change the space.
   if h.sideways and not drag.on and m.spaces.len > 1:
     swiping = true
     swipeDx = h.dx
@@ -95,13 +94,13 @@ proc press(id: RowId; r: Rect; h: Hit; folder: bool): bool =
     else:
       menuId = id
       openPopupMenu("qaws:row", ui.mx, ui.my)
-  # (the mouse drags at once; a finger after its hold)
+  # mouse drags at once, touch only after a long press
   if h.dragging and not finger() and not drag.on and (abs(h.x - h.startX) > dp(6) or abs(h.y - h.startY) > dp(6)):
     drag = Drag(on: true, id: id, x: ui.mx, y: ui.my, dx: h.startX - r.x, dy: h.startY - r.y)
   h.clicked and heldId == 0 and not drag.on
 
 proc holdFrame() =
-  ## (a finger held on a row: moved, it is dragged; let go where it was, its menu)
+  ## long press: moving starts a drag, releasing opens the menu
   if heldId == 0: return
   keepPress()
   if ui.mouseDown:
@@ -117,7 +116,7 @@ proc closeMark(id: RowId; r: Rect; ink: Color; glyph, tip: string): bool =
   iconButton("close" & $id, glyph, tip, r, ink = ink, size = 15, radius = 8).clicked
 
 proc drawTab(r: Rect; row: Row; sec: Section; shownRow, narrow: bool) =
-  ## A tab's row -- or its part of a split's.
+  ## Tab row, or its part of a split row.
   let l = live(row.id)
   let awake = l != nil and l.started and not l.asleep
   withId(row.id):
@@ -134,12 +133,12 @@ proc drawTab(r: Rect; row: Row; sec: Section; shownRow, narrow: bool) =
     let ir = mir(rect(r.x + pad, r.y + (r.h - icon) div 2, icon, icon), r)
     if l != nil and l.loading and awake and shownRow: spin(ir.x + icon div 2, ir.y + icon div 2, dp(17), pal.accent)
     else: drawRowIcon(row, ir, dim = sec != scToday and not awake)
-    # (at its end: closing it, what it plays)
+    # right side: close button and media icon
     var room = r.w - pad - icon - dp(10) - dp(8)
     let btn = dp(28)
     let picking = choosing and not narrow
     if picking:
-      # (several being chosen: a ring at its end, full when it is one of them)
+      # multi-select: check mark
       let on = row.id in chosen
       let cx = r.x + r.w - dp(20)
       ring(float(cx), float(r.y + r.h div 2), dpf(9), dpf(1.8), if on: pal.accent else: withAlpha(pal.ink, 90))
@@ -163,7 +162,7 @@ proc drawTab(r: Rect; row: Row; sec: Section; shownRow, narrow: bool) =
       if closeMark(-row.id, cr, pal.accent, "volume-2", "Pause"): tell(row.id, "media", "pause")
       room -= btn
     if row.mark.len > 0 and not narrow:
-      # (a request of a live folder's: how it stands)
+      # live folder item: status
       let (mx, my) = (float(ir.x + icon) + dpf(1), float(ir.y + icon) - dpf(1))
       disc(mx, my, dpf(5.5), if shownRow: pal.active else: pal.ground)
       disc(mx, my, dpf(4), markColor(row.mark))
@@ -178,7 +177,7 @@ proc drawTab(r: Rect; row: Row; sec: Section; shownRow, narrow: bool) =
     else:
       let tx = ir.x + icon + dp(10)
       say(tx, midY(r), row.label, if awake or sec == scToday: ink else: withAlpha(ink, 200), w = room)
-      # (how far it is read, for a page that is long)
+      # reading progress of a long page
       if prefs.progress and l != nil and l.long and l.far > 0.01 and awake:
         let pr = rect(tx, r.y + r.h - dp(5), room, dp(2))
         roundRect(pr, dpf(1), withAlpha(ink, 26))
@@ -222,7 +221,7 @@ proc drawFolder(r: Rect; row: Row; i: int; space: int) =
     else:
       say(ir.x + icon + dp(10), midY(r), row.label, pal.ink, style(bold = true), w = room)
     if row.feed.len > 0 and not row.open:
-      # (shut: how many of its requests are open)
+      # collapsed: number of open items
       var n = 0
       for k in i + 1 ..< blockEnd(m.spaces[space].pinned, i):
         if m.spaces[space].pinned[k].mark in ["open", "draft"]: inc n
@@ -232,7 +231,7 @@ proc drawFolder(r: Rect; row: Row; i: int; space: int) =
       changed()
 
 proc splitRow(ids: seq[RowId]; r: Rect; space: int) =
-  ## A split's tabs in one row.
+  ## Row with the tabs of a split.
   let on = m.spaces[space].active in ids
   if on: roundRect(r, dpf(12), pal.active)
   let n = ids.len
@@ -248,22 +247,22 @@ proc splitRow(ids: seq[RowId]; r: Rect; space: int) =
       let x = cell.x
       fill(rect(x, r.y + dp(11), max(1, dp(1)), r.h - dp(22)), withAlpha(pal.ink, 40))
 
-var soughtFor = 0                  # (the active tab the list last went to)
+var soughtFor = 0                  # last tab the list scrolled to
 
 proc list(area: Rect; space: int) =
-  ## A space's pinned tabs and today's.
+  ## Pinned and today's tabs of a space.
   let sp = m.spaces[space]
   let H = rowH()
   let gap = dp(2)
   let mine = space == m.at
-  let gapWas = ui.m.gap                 # (rows as close as Arc's: the kit's room between controls out)
+  let gapWas = ui.m.gap                 # compact rows like Arc, without the kit's gap
   ui.m.gap = 0
   pushFrame(area)
   let sid = makeId(fnv("qaws:list", static(fnv("scroll-panel"))))
   let seek = mine and sp.active != soughtFor and not drag.on
   if seek: soughtFor = sp.active
   template seen(r: Rect) =
-    # (the tab just chosen, out of the list's view: the list goes to it)
+    # scroll to the selected tab if it is not visible
     if seek:
       let over = if r.y < area.y + dp(4): r.y - area.y - dp(4) elif r.y + r.h > area.y + area.h - dp(6): r.y + r.h - area.y - area.h + dp(6) else: 0
       if over != 0:
@@ -275,7 +274,7 @@ proc list(area: Rect; space: int) =
   block:
     let y0 = layoutY()
     space(dp(2))
-    # its name: folds the pinned tabs, its menu at its end
+    # space name: tap to collapse the pinned tabs, menu on the right
     block:
       let r = place(0, dp(34), fill = true)
       withId(sp.id):
@@ -314,7 +313,7 @@ proc list(area: Rect; space: int) =
         splitRow(m.splits[s].panes, r, space)
       else: drawTab(r, row, scPinned, sp.active == row.id and onTop == pnNone, false)
       if mine:
-        # (its upper part: before it; its lower: after it -- a folder's middle: into it)
+        # upper part = before, lower part = after, middle of a folder = inside
         let q = r0.h div 4
         let ln = rect(r.x + dp(10), 0, r.w - dp(20), dp(2))
         addSpot(rect(r0.x, r0.y, r0.w, (if row.folder: q else: r0.h div 2)), scPinned, i, row.depth, line = rect(ln.x, r0.y - dp(2), ln.w, ln.h))
@@ -330,7 +329,7 @@ proc list(area: Rect; space: int) =
       roundRect(rect(r.x + dp(2), r.y + dp(2), r.w - dp(4), r.h - dp(4)), dpf(12), if on: withAlpha(pal.accent, 50) else: onGround(10))
       say(r.x + dp(12), midY(r, style(size = 0.9)), tr("Drag tabs here to keep them"), withAlpha(pal.soft, 190), style(size = 0.9), w = r.w - dp(24), align = 1)
       addSpot(r, scPinned, 0, 0, line = Rect())
-    # the line between what is kept and today's: clears them
+    # divider between pinned and today, with the clear button
     block:
       let r = place(0, dp(26), fill = true)
       let words = tr("Clear")
@@ -345,7 +344,7 @@ proc list(area: Rect; space: int) =
         say(cr.x, midY(cr, st), words, if h.hover or h.down: pal.ink else: pal.soft, st, w = cr.w, align = 1)
         if h.clicked: clearTabs()
       if mine: addSpot(r, scToday, 0, 0, line = rect(r.x + dp(10), r.y + r.h, r.w - dp(20), dp(2)))
-    # a new tab
+    # new tab
     block:
       let r = place(0, H, fill = true)
       let h = control(idOfLabel("qaws:newtab", $sp.id), r, arButton, "New Tab", focusable = false)
@@ -371,7 +370,7 @@ proc list(area: Rect; space: int) =
         addSpot(rect(r0.x, r0.y, r0.w, r0.h div 2), scToday, i, 0, line = ln)
         addSpot(rect(r0.x, r0.y + r0.h div 2, r0.w, r0.h - r0.h div 2), scToday, i + 1, 0, line = rect(ln.x, r0.y + r0.h, ln.w, ln.h))
       space(gap)
-    # (the empty place under them: a double press there is a new tab, a swipe the next space)
+    # empty area: double tap for a new tab, swipe to change the space
     let left = max(dp(60), area.h - (layoutY() - y0) - dp(6))
     let r = place(0, min(left, area.h), fill = true)
     let h = interact(idOfLabel("qaws:empty", $sp.id), r, focusable = false, sideways = true)
@@ -384,7 +383,7 @@ proc list(area: Rect; space: int) =
   ui.m.gap = gapWas
 
 proc favorites(area: Rect): int =
-  ## The favorites' tiles, up to four across; the height they take.
+  ## Favorite tiles, up to four per row. Returns the height.
   let p = m.cur.profile
   var l: seq[int]
   for i in 0 ..< m.favs.len:
@@ -429,7 +428,7 @@ proc favorites(area: Rect): int =
   rows * h + (rows - 1) * gap
 
 proc addressPill(r: Rect) =
-  ## The page's address: pressed, it is changed; its site's card and its link at its end.
+  ## URL row: tap to edit, with site card and copy link on the right.
   let a = activeId()
   let u = if onTop == pnNone: rowUrl(a) else: ""
   let l = live(a)
@@ -446,7 +445,7 @@ proc addressPill(r: Rect) =
     if iconButton("link", "link", "Copy Link", c1, size = 16, radius = 8).clicked: copyLink(a)
     if iconButton("site", "sliders-horizontal", "This Site", c2, size = 16, radius = 8, on = siteCard).clicked: siteCard = not siteCard
     room -= 2 * b
-    # (side by side with others: which of them this is, and what can be done with the split)
+    # split: shows which pane is active, with the split menu
     let sp = m.splitOf(a)
     if sp >= 0:
       let c0 = mir(rect(r.x + r.w - 3 * b - dp(4), r.y + (r.h - b) div 2, b, b), r)
@@ -471,7 +470,7 @@ proc addressPill(r: Rect) =
   if h.clicked and not over: startBar(u, if u.len > 0: a else: 0)
 
 proc nowPlaying(area: Rect): int =
-  ## What plays out of sight: its name, pause, next. The height it takes.
+  ## Media row for a hidden tab that plays: title, pause, next. Returns the height.
   let id = playing()
   if id == 0 or (id in panes() and onTop == pnNone) or not m.has(id): return 0
   let l = live(id)
@@ -502,14 +501,14 @@ proc nowPlaying(area: Rect): int =
   if h.clicked: show(id)
   r.h + dp(8)
 
-const StripHigh = 50                ## the spaces with their names, above the foot (design pixels)
+const StripHigh = 50                ## height of the space row with names, in design pixels
 
 proc namesNow(high: int): bool = prefs.spaceNames and m.spaces.len > 1 and high >= dp(470)
-  ## Whether the spaces stand with their names in a row of their own: where there is height for it.
+  ## True if there is enough height for the space row with names.
 
 proc spaceStrip(r: Rect) =
-  ## The spaces, each its icon and its name: pressed, it is gone to; held, what can be done with it; a tab
-  ## dragged onto one goes there. More of them than there is room for: those around the one shown.
+  ## Space row with icons and names: tap to switch, long press for the menu, drop a tab to move it there. If they do not
+  ## fit, it shows the ones around the current space.
   dockSpots.setLen(0)
   let n = m.spaces.len
   let cw0 = clamp(r.w div n, dp(54), dp(104))
@@ -517,7 +516,7 @@ proc spaceStrip(r: Rect) =
   let cw = min(r.w div fit, dp(104))
   let first = if n > fit: clamp(m.at - fit div 2, 0, n - fit) else: 0
   let x0 = r.x + (r.w - fit * cw) div 2
-  # (what marks the one shown slides from one to the next)
+  # animated marker of the current space
   let k0 = m.at - first
   let drawn = if swipeDx != 0 and m.spaces.len > 1: float(abs(swipeDx)) / float(max(1, r.w)) else: 0.0
   let toward = m.at + (if swipeDx < 0: 1 else: -1) - first
@@ -548,7 +547,7 @@ proc spaceStrip(r: Rect) =
         openPopupMenu("qaws:space", c.x, c.y)
 
 proc dock(r: Rect; spaces = true) =
-  ## The foot: the library, the spaces -- `spaces`: they have no row of their own --, what can be made.
+  ## Bottom row: library, spaces (`spaces` = no separate row for them) and the New button.
   let b = dp(36)
   let lr = mir(rect(r.x, r.y + (r.h - b) div 2, b, b), r)
   if iconButton("library", "archive", "Library", lr, ink = pal.soft, on = onTop == pnLibrary).clicked:
@@ -560,11 +559,11 @@ proc dock(r: Rect; spaces = true) =
   if renewing in {rsFound, rsReady}: disc(float(gr.x + gr.w) - dpf(8), float(gr.y) + dpf(8), dpf(4), pal.accent)
   let pr = mir(rect(r.x + r.w - b, r.y + (r.h - b) div 2, b, b), r)
   if iconButton("make", "plus", "New", pr, ink = pal.soft).clicked: openPopupMenu("qaws:make", pr.x, pr.y)
-  # (the downloads: always there where there is room, else once there is one)
+  # downloads button: always if there is room, else only after the first download
   let shown3 = not spaces or downs.len > 0
   if shown3: downsButton("downs", mir(rect(r.x + 2 * b, r.y + (r.h - b) div 2, b, b), r))
   if not spaces: return
-  # the spaces, as many as fit; the rest in the menu
+  # as many spaces as fit, the rest are in the menu
   dockSpots.setLen(0)
   let lead = if shown3: 3 * b else: 2 * b
   let room = r.w - lead - b - dp(8)
@@ -592,7 +591,7 @@ proc dock(r: Rect; spaces = true) =
         openPopupMenu("qaws:space", cr.x, cr.y)
 
 proc findDrop() =
-  ## (where the row dragged would go now)
+  ## current drop target
   dropOn = Spot()
   dropSpace = -1
   dropSide = 0
@@ -628,7 +627,7 @@ proc doneChoosing() =
   chosen.clear()
 
 proc moveChosen(sec: Section; space: int; folder = "") =
-  ## All the tabs chosen moved: to today's or the kept ones of a space, or into a new folder there.
+  ## Moves the selected tabs to today or pinned of a space, or to a new folder there.
   let l = chosenRows()
   if l.len == 0: return
   undoPoint("Move")
@@ -651,7 +650,7 @@ proc moveChosen(sec: Section; space: int; folder = "") =
   changed()
 
 proc shareRows*(l: seq[Row]; name = "") =
-  ## Tabs given away as a list: their names and addresses.
+  ## Shares tabs as a list of names and URLs.
   var t = if name.len > 0: name & "\n\n" else: ""
   for r in l:
     let u = if r.url.len > 0: r.url else: r.home
@@ -659,7 +658,7 @@ proc shareRows*(l: seq[Row]; name = "") =
   discard share(text = t.strip)
 
 proc chooseBar(r: Rect) =
-  ## What can be done with the tabs chosen, over the sidebar's foot.
+  ## Actions for the selected tabs, above the bottom row.
   roundRect(r, dpf(14), onGround(18))
   let st = style(bold = true, size = 0.92)
   let n = chosen.len
@@ -703,7 +702,7 @@ proc endDrag() =
   let id = drag.id
   drag = Drag()
   if id in chosen and chosen.len > 1 and (dropSpace in 0 .. m.spaces.high or (dropOn.r.w > 0 and dropSide == 0 and dropOn.sec != scFavorites)):
-    # (one of several chosen: they all go)
+    # part of a selection: move all selected tabs
     if dropSpace >= 0: moveChosen(m.find(id).section, dropSpace) else: moveChosen(dropOn.sec, m.at)
     dropSide = 0
     dropSpace = -1
@@ -731,7 +730,7 @@ proc endDrag() =
   dropOn = Spot()
 
 proc drawDrag*() =
-  ## The row under the finger, over everything.
+  ## Dragged row, above everything.
   if not drag.on: return
   drag.x = ui.mx
   drag.y = ui.my
@@ -766,7 +765,7 @@ proc drawDrag*() =
   wakeIn(16)
 
 proc sideWants*(w: int): int =
-  ## How high the sidebar would be, `w` wide, with everything in it to be seen.
+  ## Height of the sidebar at width `w` without scrolling.
   let sp = m.cur
   var favs, n = 0
   for f in m.favs:
@@ -783,14 +782,14 @@ proc sideWants*(w: int): int =
   if p != 0 and not (p in panes() and onTop == pnNone): result += dp(64)
 
 proc drawSide*(r: Rect; float0 = false; bare = false) =
-  ## The sidebar in `r`. `bare`: without the page's buttons and its address, which stand over it already.
+  ## Draws the sidebar in `r`. `bare` = without page buttons and URL, because they are already visible elsewhere.
   let pad = dp(10)
   let x = r.x + pad
   let w = r.w - 2 * pad
   var y = r.y + dp(6)
   let a = activeId()
   let l = live(a)
-  # its own row: put away, and the page's back, forward, reload
+  # top row: hide the sidebar, back, forward, reload
   let b = dp(36)
   let top = rect(x, y, w, b)
   if not bare:
@@ -809,11 +808,11 @@ proc drawSide*(r: Rect; float0 = false; bare = false) =
     if bk.held and can: openPast(a, x + w - 3 * b, y + b)
     elif bk.clicked: act(acBack)
     y += b + dp(6)
-  # (a phone has it on its bar)
+  # on a phone these are in the bottom bar
   if not phoneNow and not bare:
     addressPill(rect(x, y, w, dp(42)))
     y += dp(42) + dp(10)
-  # the page's buttons the person keeps at hand
+  # page action buttons chosen by the user
   if prefs.tools.len > 0:
     let tr0 = rect(x, y - dp(4), w, dp(36))
     var n = 0
@@ -837,7 +836,7 @@ proc drawSide*(r: Rect; float0 = false; bare = false) =
     chooseBar(rect(x, foot + dp(2), w, dp(46)))
   let ph = nowPlaying(rect(x, y, w, foot - y))
   foot -= ph
-  # the space's list -- and, drawn in by a finger, the next one's
+  # tab list, and the one of the next space while swiping
   let area = rect(r.x + dp(6), y, r.w - dp(12), foot - y)
   if not swiping and swipeFrom == 0: swipeDx = 0
   let dir = 1
@@ -847,7 +846,7 @@ proc drawSide*(r: Rect; float0 = false; bare = false) =
     list(rect(area.x + swipeDx, area.y, area.w, area.h), m.at)
     list(rect(area.x + swipeDx + (if swipeDx < 0: r.w else: -r.w), area.y, area.w, area.h), toward)
   else:
-    # (the new space's list comes in from its side)
+    # the new list slides in from its side
     let t = if prefs.motion: clamp(float(ui.now - wentAt) / 200, 0, 1) else: 1.0
     let off = int(float(r.w) * 0.35 * (1 - t) * (1 - t)) * wentWay
     if t < 1: wakeIn(16)
@@ -870,12 +869,12 @@ proc drawSide*(r: Rect; float0 = false; bare = false) =
   if not ui.mouseDown: swipeDx = 0
   swiping = false
 
-var railFor = 0                     ## (the tab the icons were last scrolled to)
+var railFor = 0                     ## tab the icon rail last scrolled to
 
-const RailW* = 56                   ## the sidebar put away: its icons alone, this wide (design pixels)
+const RailW* = 56                   ## width of the icon rail in design pixels
 
 proc drawRail*(r: Rect) =
-  ## The sidebar put away, not gone: its button where it was, the tabs as their icons, the spaces.
+  ## Collapsed sidebar: show button, tabs and spaces as icons.
   let b = dp(40)
   let x = r.x + (r.w - b) div 2
   var y = r.y + dp(6)
@@ -885,7 +884,7 @@ proc drawRail*(r: Rect) =
   if iconButton("railnew", "plus", "New Tab", cell(), ink = pal.soft).clicked: startBar()
   let dockH = (if downs.len > 0: 5 else: 4) * (b + dp(2)) + dp(4)
   let foot = r.y + r.h - dockH
-  # its tabs: favorites, kept, today's -- a line between
+  # tabs: favorites, pinned, today, separated by lines
   let area = rect(r.x, y + dp(4), r.w, foot - y - dp(8))
   let gapWas = ui.m.gap
   ui.m.gap = 0
@@ -937,7 +936,7 @@ proc drawRail*(r: Rect) =
   endScroll()
   discard popFrame()
   ui.m.gap = gapWas
-  # its foot: the space, the library, the settings
+  # bottom: space, library, settings
   y = foot + dp(4)
   let sr = cell()
   let sh = control(idOfLabel("qaws", "railspace"), sr, arButton, m.cur.name, focusable = false)
@@ -956,16 +955,16 @@ proc drawRail*(r: Rect) =
     onTop = if onTop == pnSettings: pnNone else: pnSettings
 
 proc swipePart*(): (float, int) =
-  ## (how far a finger has drawn the next space in, and which)
+  ## swipe progress and the target space
   if swipeDx == 0: return (0.0, -1)
   let dir = 1
   (clamp(float(abs(swipeDx)) / float(max(1, dp(prefs.sideW))), 0, 1), m.at + (if swipeDx * dir < 0: 1 else: -1))
 
 proc keysFor(k: string): string = (if phoneNow: "" else: k)
-  ## (a phone's menu says no shortcuts: there is no keyboard to press them on)
+  ## no shortcuts in the menus of a phone
 
 proc sideMenus*() =
-  ## The menus of rows, spaces and "New".
+  ## Menus for rows, spaces and the New button.
   popupMenu "qaws:row":
     let id = menuId
     let w = m.find(id)

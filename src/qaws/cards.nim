@@ -1,5 +1,4 @@
-## The small cards that come up for one thing and go: the tabs last used, a page's contents, a site being
-## mended, a picture of a part of a page, all that plays, the device a tab is sent to.
+## Small dialogs: recent tabs, page outline, site repair, area screenshot, media list and send to device.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -9,7 +8,7 @@ from retroui/imaging import copyPicture
 import model, omni, engine, state, look, acts, getlist, devices, start
 
 var
-  cardBy: Table[string, int]          # (a phone's cards, drawn down by a finger)
+  cardBy: Table[string, int]          # swipe down distance of each card on a phone
   cardHeld: Table[string, bool]
   framed = true
   partPic, partFramed: Bitmap
@@ -18,7 +17,7 @@ var
   rateMenu = 0
 
 template card*(key, title: string; wide: int; open: untyped; body: untyped) =
-  ## A card in the middle of the window, a sheet at a phone's foot; `open` is off as it is left.
+  ## Centered card, or a bottom sheet on a phone. Sets `open` to false when it is dismissed.
   let id0 = idOfLabel("qaws:card", key)
   let was0 = ui.curDialog
   ui.curDialog = id0
@@ -60,11 +59,11 @@ template card*(key, title: string; wide: int; open: untyped; body: untyped) =
     cardBy.del key
     open = false
 
-# ---- the tabs last used -------------------------------------------------------------------------------
+# ---- tab switcher --------------------------------------------------------------------------------------
 
 proc drawSwitch() =
-  ## Ctrl+Tab: the tabs last used, each as it looked. Ctrl let go of goes to the one chosen; opened from a menu,
-  ## they wait to be pressed.
+  ## Ctrl+Tab switcher with tab previews. Releasing Ctrl opens the selected tab. If opened from a menu it waits for a
+  ## tap.
   if not switchOn: return
   let l = recentNow(8)
   if l.len < 2 or barOpen:
@@ -132,12 +131,12 @@ proc drawSwitch() =
   elif prev: (recentAt = (recentAt + l.len - 1) mod l.len; switchPressed = 0)
   elif enter: switchGo()
   elif switchPressed > 0:
-    # (Ctrl let go of: seen here, or told by the page that has the keyboard -- which may lose it before that)
+    # Ctrl up can come from the app or from the page with the keyboard focus, which may lose it before that.
     if switchHeld: (if CtrlPressed notin ui.mods: switchGo())
     elif ui.now - switchPressed > 3000: switchGo()
     else: wakeIn(3020 - (ui.now - switchPressed))
 
-# ---- a page's contents --------------------------------------------------------------------------------
+# ---- page outline --------------------------------------------------------------------------------------
 
 proc drawOutline() =
   if not outlineOn or headings.len == 0: return
@@ -163,10 +162,10 @@ proc drawOutline() =
     tell(outlineFor, "tell", $(%*{"t": "goto", "i": headings[go].at}))
     outlineOn = false
 
-# ---- a site mended ------------------------------------------------------------------------------------
+# ---- site repair ---------------------------------------------------------------------------------------
 
 proc drawRepair() =
-  ## What can be tried on a page that does not work, the mildest first; each says what it does.
+  ## Fixes to try when a page does not work, simplest first, each with a description.
   if not repairOn: return
   let a = activeId()
   let host = hostOf(rowUrl(a))
@@ -217,10 +216,10 @@ proc drawRepair() =
       ask("clearsite", siteOf(host))
       tell(a, "reload", "1")
 
-# ---- the browser a site is told ----------------------------------------------------------------------------
+# ---- user agent ----------------------------------------------------------------------------------------
 
 proc drawSeen() =
-  ## What this site is told: Qaws itself, or another browser.
+  ## Choose the user agent for this site.
   if not seenOn: return
   let a = activeId()
   let host = hostOf(rowUrl(a))
@@ -247,16 +246,16 @@ proc drawSeen() =
       ask("elsewhere", rowUrl(a))
       seenOn = false
 
-# ---- a picture of a part, a card of words ----------------------------------------------------------------
+# ---- area screenshot and quote image -------------------------------------------------------------------
 
 proc quoteCard*(text: string) =
-  ## Words chosen on a page made a picture to share.
+  ## Makes an image of the selected text to share.
   let a = activeId()
   let p = spacePalette(m.at)
   proc hex(c: Color): string = toHex(int(c.r), 2) & toHex(int(c.g), 2) & toHex(int(c.b), 2)
   var words = text.strip
   if words.runeLen > 900:
-    # (as much as is still read on a picture: to the end of a word)
+    # limit the length and cut at a word
     words = words.runeSubStr(0, 900)
     let k = words.rfind({' ', '\n'})
     words = (if k > 600: words[0 ..< k] else: words) & "…"
@@ -275,7 +274,7 @@ proc readPart(file, of0: string; inFrame: bool) =
       j = nil)
 
 proc copyFileAsPicture(file: string): bool =
-  ## A PNG file on the clipboard, as it is: not read and written again for that.
+  ## Copies the PNG file directly, without decoding and encoding it again.
   when defined(android):
     let to = dataDir("clip") / "copied.png"
     try:
@@ -300,7 +299,7 @@ proc drawPart() =
   let file = if framed: f2 else: partFile
   card("part", (if partWords: "Picture of These Words" else: "Picture of a Part"), 560, partOn):
     if b == nil:
-      # (read off the frame: a moment, and the room it will have)
+      # loaded on a worker thread, with space reserved for it
       let q = place(0, max(dp(120), partHigh), fill = true)
       spin(q.x + q.w div 2, q.y + q.h div 2, dp(24), pal.soft)
     elif b.w > 0:
@@ -331,7 +330,7 @@ proc drawPart() =
         partOn = false
         startEasel(picture = file)
 
-# ---- all that plays -----------------------------------------------------------------------------------
+# ---- media list ----------------------------------------------------------------------------------------
 
 proc clock(s: float): string =
   let n = max(0, int(s))
@@ -343,7 +342,7 @@ const Rates = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
 proc rateWords(v: float): string = formatFloat(v, ffDecimal, 2).strip(leading = false, chars = {'0'}).strip(leading = false, chars = {'.'}) & "x"
 
 proc drawPlaying() =
-  ## Every tab that plays, or did a moment ago: paused, gone to, made faster, its words shown.
+  ## Tabs that play or played recently, with pause, speed and subtitles.
   if not playingOn: return
   var l: seq[int]
   for id, x in lives:
@@ -355,7 +354,7 @@ proc drawPlaying() =
       let x = live(id)
       if x.media.playing: any = true
       let f = filmNow(id)
-      # (where it is: as the page said, and what went by since)
+      # position: last reported time plus the time since then
       let gone = if x.media.playing: float(ui.now - (if f.long > 0: f.since else: x.media.since)) / 1000 * (if f.long > 0: f.rate else: 1.0) else: 0.0
       let at0 = min(x.media.duration, (if f.long > 0: f.at else: x.media.at) + gone)
       let detail = hostOf(rowUrl(id)).replace("www.", "") & (if f.live: "  -  " & tr("Live") elif x.media.duration > 0: "  -  " & clock(at0) & " / " & clock(x.media.duration) else: "")
@@ -391,7 +390,7 @@ proc drawPlaying() =
     for v in Rates:
       if menuItem(rateWords(v), checked = films.getOrDefault(rateMenu).rate == v): film(rateMenu, "rate", $v)
 
-# ---- a tab sent to another device ------------------------------------------------------------------------
+# ---- send tab to device --------------------------------------------------------------------------------
 
 proc drawSend() =
   if not sendAsk: return
@@ -414,7 +413,7 @@ proc drawSend() =
 proc cardOpen*(): bool = switchOn or (outlineOn and headings.len > 0) or repairOn or seenOn or partOn or playingOn or sendAsk or scanOn or qrOn or filmOn or bringOn
 
 proc drawCards*() =
-  ## (once a frame, over the page and the sidebar)
+  ## called once per frame, above the page and the sidebar
   drawOutline()
   drawRepair()
   drawSeen()
@@ -422,7 +421,7 @@ proc drawCards*() =
   drawPlaying()
   drawSend()
   drawSwitch()
-  # (a picture with nothing to show it for any more is let go of)
+  # free images that are no longer shown
   if not partOn and partPic != nil:
     partPic = nil
     partFramed = nil

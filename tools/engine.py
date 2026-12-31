@@ -1,26 +1,24 @@
 #!/usr/bin/env python3
-"""Makes the engine Qaws is built with out of the one Mozilla gives: python3 tools/engine.py ABI
+"""Builds the patched engine for Qaws from Mozilla's release: python3 tools/engine.py ABI
 
-GeckoView as it comes from Mozilla's Maven (its version in src/qaws/android/GECKOVIEW, its fingerprints in
-GECKOVIEW.sha256 beside it), with four things done to it, none of which needs the engine itself to be built:
+Downloads GeckoView from Mozilla's Maven repository (version in src/qaws/android/GECKOVIEW, checksums in
+GECKOVIEW.sha256) and applies four patches. The engine itself does not have to be compiled:
 
-- `JAVA`: a page in an isolated process reaches the device's decoders and its key for protected films, through the
-  app's process (src/qaws/android/engine/MediaBroker.java). So pages can be in such processes, which Android lets do
-  next to nothing, and films play in them all the same.
-- `SCRIPTS`: a page that is closed is let go of whole.
-- `UNUSED`: what Qaws never opens is left out: the texts of 97 languages it is not in, the far end of Firefox's
-  developer tools, the parts by which a test drives a browser, machine learning, the crash reporter. What is kept is
-  looked through for a name of what is not (`LEFT`).
-- `bare`: the tables by which a debugger walks back through the engine's functions are left out of its library.
+- `JAVA`: pages in isolated processes can use the video decoders and Widevine through the app process
+  (src/qaws/android/engine/MediaBroker.java). So all pages run sandboxed and video still works.
+- `SCRIPTS`: fixes a memory leak for closed pages.
+- `UNUSED`: removes unused files: 97 languages, the devtools server, remote control for tests, machine learning and the
+  crash reporter. The remaining files are checked for references to them (`LEFT`).
+- `bare`: removes the unwind tables from the library.
 
-Each change says what it looks for, and stops the build where the engine is another one now: look at it then, and at
-whether it is still needed. The result is a folder laid out as a Maven repository, build/engine, and its version is the
-engine's with a number more; it is made again only when the engine or this file changed. The changed files are under the
-Mozilla Public License 2.0, as those they were.
+Each patch checks the original code and stops the build if it changed in a new engine version. Then I have to check if
+the patch is still needed. The result is a local Maven repository in build/engine, with an extra number at the end of
+the engine version. It is rebuilt only if the engine or this file changes. The changed files stay under the Mozilla
+Public License 2.0.
 
-  python3 tools/engine.py arm64-v8a      ... and says the version (UNWIND=1: with those tables, to follow a crash)
-  python3 tools/engine.py --newest       the newest engine Mozilla has given, and whether it is this one
-  python3 tools/engine.py --take V       takes version V: writes it down, with its fingerprints
+python3 tools/engine.py arm64-v8a      builds it and prints the version (UNWIND=1 keeps the unwind tables)
+python3 tools/engine.py --newest       newest version from Mozilla, and whether it is the current one
+python3 tools/engine.py --take V       switches to version V and writes its checksums
 
 Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net"""
 import glob, hashlib, io, os, re, shutil, struct, subprocess, sys, tempfile, urllib.request, zipfile, zlib
@@ -40,16 +38,16 @@ CENTRAL = "https://repo1.maven.org/maven2/"
 ABIS = ("arm64-v8a", "x86_64")
 UNWIND = os.environ.get("UNWIND", "")
 
-# ---- its Java ------------------------------------------------------------------------------------------------
+# ---- Java patches --------------------------------------------------------------------------------------------
 
 ISOLATED = "android.os.Process.isIsolated()"
-# The engine asks GeckoAppShell.isIsolatedProcess() to know whether a page's process reaches the decoders: through the
-# app's process it does now, and the answer is no (`answered`; that class is Mozilla's own for the rest). What asked the
-# same for its own ends asks Android.
+# The engine calls GeckoAppShell.isIsolatedProcess() to check if a page process can use the decoders. This works through
+# the app process now, so it must return false (`answered`). Other callers that need the real value ask Android
+# directly.
 JAVA = {
     "org/mozilla/gecko/mozglue/GeckoLoader.java": [(
 "    if (!GeckoAppShell.isIsolatedProcess()) {", "    if (!" + ISOLATED + ") {")],
-    # The app's end of the line, and the page's.
+    # The app side and the page side of the connection.
     "org/mozilla/gecko/process/GeckoProcessManager.java": [(
 """    @Override // IProcessManager
     public void getEditableParent(final IGeckoEditableChild child, final long tabId) {
@@ -125,8 +123,8 @@ JAVA = {
     }
     final Context appCtxt = GeckoAppShell.getApplicationContext();
 """)],
-    # Live streams (HLS) are taken apart in the page's process, which may not ask Android what it can decode, nor be
-    # told of the network's changes. What every device decodes is taken as such.
+    # HLS streams are parsed in the page process, which cannot query the decoders or listen for network changes. Use the
+    # formats that every device supports.
     "org/mozilla/gecko/media/GeckoHlsPlayer.java": [(
 "new DefaultBandwidthMeter.Builder(ctx)", "new DefaultBandwidthMeter.Builder(" + ISOLATED + " ? null : ctx)"), (
 """    mTrackSelector = new DefaultTrackSelector(ctx, new AdaptiveTrackSelection.Factory());
@@ -171,12 +169,12 @@ JAVA = {
 """)],
 }
 
-# ---- its scripts ---------------------------------------------------------------------------------------------
+# ---- script patches ------------------------------------------------------------------------------------------
 
 SCRIPTS = {
-    # Each page has a window of the engine's own round it. As the page is closed, that window's script takes its parts
-    # down but leaves them, and itself, written down as listeners: engine and script then hold each other for good, some
-    # 400 KB for every tab closed or put to sleep. These lines take the listeners back.
+    # Memory leak in the engine: when a page is closed, its GeckoView window script removes its modules but not its
+    # event listeners. The script and the native side keep each other alive, about 400 KB for every closed or sleeping
+    # tab. The patch removes the listeners.
     "chrome/geckoview/content/geckoview.js": [(
 """        module.onDestroy();
       });
@@ -195,32 +193,33 @@ SCRIPTS = {
 """)],
 }
 
-# ---- what Qaws never opens -----------------------------------------------------------------------------------
+# ---- unused files --------------------------------------------------------------------------------------------
 
-LANGUAGES = ("en-US", "ar")          # (those Qaws asks the engine for: state.nim, "locales")
+LANGUAGES = ("en-US", "ar")          # same languages as in state.nim, "locales"
 DEVTOOLS, DRIVEN, LEARNS = "chrome/devtools/", "chrome/remote/", "chrome/toolkit/content/global/ml/"
-UNUSED = {                           # folder: its address in the engine
-    DEVTOOLS + "modules/devtools/": "resource://devtools/",         # Firefox on a computer looking into a page here
+UNUSED = {                           # folder: its URL in the engine
+    DEVTOOLS + "modules/devtools/": "resource://devtools/",         # remote debugging from desktop Firefox
     DEVTOOLS: "chrome://devtools/",
-    DRIVEN + "content/": "chrome://remote/content/",                # a test driving the browser
+    DRIVEN + "content/": "chrome://remote/content/",                # Marionette and WebDriver
     LEARNS: "chrome://global/content/ml/",                          # machine learning
 }
 NEEDED = (
-    DEVTOOLS + "modules/devtools/shared/security/DevToolsSocketStatus.sys.mjs",     # (whether somebody looks in: nobody)
-    DRIVEN + "content/shared/AppInfo.sys.mjs",                      # (the error page reads the system's name with it)
+    DEVTOOLS + "modules/devtools/shared/security/DevToolsSocketStatus.sys.mjs",     # checks if a debugger is attached,
+                                                                                    # needed by other modules
+    DRIVEN + "content/shared/AppInfo.sys.mjs",                      # used by the error page to get the OS name
     DRIVEN + "content/components/Marionette.sys.mjs", DRIVEN + "content/components/RemoteAgent.sys.mjs",    # (`NOBODY`)
-    LEARNS + "AIFeature.sys.mjs", LEARNS + "EngineProcess.sys.mjs", # (the translator is made of these)
+    LEARNS + "AIFeature.sys.mjs", LEARNS + "EngineProcess.sys.mjs", # needed for translation
 )
-LEFT = (                             # files that name what is left out, and never ask for it in Qaws
+LEFT = (                             # files with references to removed ones that are never used in Qaws
     "chrome/chrome.manifest", "modules/ExtensionParent.sys.mjs", "modules/GeckoViewRemoteDebugger.sys.mjs",
     "modules/URLKeywordAnalyzer.sys.mjs", "modules/URLKeywordStopWords.sys.mjs", "modules/shared/FormAutofillML.sys.mjs",
     "chrome/toolkit/content/extensions/parent/ext-trial-ml.js", "chrome/toolkit/content/global/aboutLogging/aboutLogging.mjs",
     "chrome/toolkit/content/global/contentAreaUtils.js", "moz-src/toolkit/components/ml/",
 )
-LIBRARIES = ("libcrashhelper.so", "libcrashtools.so")           # (they write down for Mozilla how it fell over)
+LIBRARIES = ("libcrashhelper.so", "libcrashtools.so")           # crash reporter libraries
 
-# A page may ask whether a program drives the browser (navigator.webdriver), and the engine asks these two. Each opened
-# a door for one, where a setting or a variable said so. Now there is no door, and the answer is always no.
+# navigator.webdriver: the engine asks these two modules if the browser is remote controlled. Remote control is removed,
+# so they always return false.
 NOBODY = """/* This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this file,
  * You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -257,9 +256,9 @@ def unused(name):
     return m is not None and m[1] not in LANGUAGES
 
 def text_of(name, b):
-    """A file of omni.ja as it goes into Qaws."""
+    """Processes one file of omni.ja."""
     if name == "res/multilocale.txt": return ",".join(sorted(LANGUAGES)).encode()
-    if name.endswith(".manifest"):                                  # (the lines of what is not there)
+    if name.endswith(".manifest"):                                  # remove manifest lines of deleted files
         out = []
         for l in b.decode().splitlines(True):
             p = l.split()
@@ -272,25 +271,25 @@ def text_of(name, b):
     return b
 
 def missed(gone, kept):
-    """What is kept and names a file that is not: each is one of `LEFT`, or somebody must look."""
+    """Checks for references to deleted files. Every one must be listed in `LEFT`, otherwise the build stops."""
     gone = {n.replace(d, at, 1) for n in gone for d, at in UNUSED.items() if n.startswith(d)}
     says = re.compile(b"(?:" + b"|".join(re.escape(a.encode()) for a in UNUSED.values()) + rb")[\w./-]+")
     bad = []
     for n, b, _ in kept:
         if n.startswith(LEFT) or not n.endswith((".mjs", ".js", ".html", ".xhtml", ".json", ".css")): continue
         bad += [f"{n} names {u}" for u in sorted({m.decode() for m in says.findall(b)}) if u in gone]
-    if bad: sys.exit("left out of the engine, and named in what is kept: look at UNUSED and LEFT in tools/engine.py\n" + "\n".join(bad))
+    if bad: sys.exit("removed files are still referenced, check UNUSED and LEFT in tools/engine.py\n" + "\n".join(bad))
 
 def changed(name, text, pairs):
     for was, now in pairs:
         n = text.count(was)
         if n != 1:
-            sys.exit(f"the engine's {name} is another one now ({n} times what is looked for): look at it in tools/engine.py\n{was}")
+            sys.exit(f"patch does not apply to {name} (expected text found {n} times), check tools/engine.py\n{was}")
         text = text.replace(was, now)
     return text
 
 def scripts(omni):
-    """omni.ja again: laid out as Mozilla's is, its list of files first, and what is read as it starts before the rest."""
+    """Writes omni.ja in Mozilla's layout: directory first, then the files that are read at start."""
     first, p = struct.unpack_from("<I", omni)[0], 4
     files = []
     while omni[p:p + 4] == b"PK\1\2":
@@ -323,35 +322,37 @@ def scripts(omni):
         out += b"PK\1\2" + struct.pack("<H", 20) + head + struct.pack("<HHHHHII", len(n), 0, 0, 0, 0, 0, start + at) + n
     end = b"PK\5\6" + struct.pack("<HHHHIIH", 0, 0, len(listing), len(listing), length, 4, 0)
     out += end + body + end
-    print(f"  scripts: {len(files) - len(keep)} of {len(files)} files left out, {len(omni) / 1e6:.1f} MB now {len(out) / 1e6:.1f}")
+    print(f"  scripts: {len(files) - len(keep)} of {len(files)} files removed, {len(omni) / 1e6:.1f} -> {len(out) / 1e6:.1f} MB")
     return bytes(out)
 
-# ---- its library ---------------------------------------------------------------------------------------------
+# ---- native library ------------------------------------------------------------------------------------------
 
 def bare(b):
-    """libxul.so without .eh_frame: 15 MB that say, for each of its 300,000 functions, how to walk back out of it. The
-    engine is built without exceptions and ends at once where Rust panics, so nothing in it ever walks: only a debugger
-    does, and Android's crash log. Every address stays what it was. What lay between the constants and the code goes from
-    the file, and the segment that held all three is two, the second in the place the list of those tables had: the
-    constants, 28 MB of them, are no longer code as well, where somebody breaking in could look for some of use."""
+    """Removes .eh_frame from libxul.so: 15 MB of unwind data for 300,000 functions. The engine is built without
+    exceptions and with panic=abort, so only debuggers and Android's crash dumps use it. All addresses stay the same.
+    The gap between the constants and the code is removed from the file, and the first segment is split in two, using
+    the program header slot of .eh_frame_hdr. As a bonus the 28 MB of constants are no longer executable, which
+    removes possible ROP gadgets."""
     page = 0x4000
     phoff, shoff = struct.unpack_from("<QQ", b, 32)
     phnum, _, shnum, names = struct.unpack_from("<HHHH", b, 56)
-    heads = [list(struct.unpack_from("<IIQQQQQQ", b, phoff + 56 * i)) for i in range(phnum)]            # type flags offset address . size inMemory align
-    parts = [list(struct.unpack_from("<IIQQQQIIQQ", b, shoff + 64 * i)) for i in range(shnum)]          # name type flags address offset size ...
+    heads = [list(struct.unpack_from("<IIQQQQQQ", b, phoff + 56 * i)) for i in range(phnum)]            # type flags offset address . filesize
+                                                                                                        # memsize align
+    parts = [list(struct.unpack_from("<IIQQQQIIQQ", b, shoff + 64 * i)) for i in range(shnum)]          # name type flags address offset size
+                                                                                                        # ...
     def name(s): p = parts[names][4] + s[0]; return b[p:b.index(b"\0", p)].decode()
     by = {name(s): s for s in parts}
     index, tables, catches = by[".eh_frame_hdr"], by[".eh_frame"], by[".gcc_except_table"]
     first, end = index[4], tables[4] + tables[5]
     one = next(h for h in heads if h[0] == 1)
-    listed = next(h for h in heads if h[0] == 0x6474e550)           # (PT_GNU_EH_FRAME)
+    listed = next(h for h in heads if h[0] == 0x6474e550)           # PT_GNU_EH_FRAME
     if (one[2], one[3]) != (0, 0) or not first < tables[4] < end < one[5] or index[3] != first or catches[5] > 16384 or any(
             first < s[4] < end and s is not tables or s[4] < first < s[4] + s[5] for s in parts if s[1] != 8):
-        sys.exit("the engine's libxul.so is laid out another way now, or catches exceptions: look at `bare` in tools/engine.py")
+        sys.exit("unexpected layout of libxul.so, or it uses exceptions, check `bare` in tools/engine.py")
     up, down = -(-first // page) * page, end // page * page
     cut = down - up
     two = [1, one[1], down - cut, down, down, one[5] - down, one[6] - down, one[7]]
-    one[1], one[5], one[6] = 4, first, first                        # (read, and no more)
+    one[1], one[5], one[6] = 4, first, first                        # read only
     for h in heads:
         if h[2] >= end: h[2] -= cut
     heads.remove(listed)
@@ -363,15 +364,15 @@ def bare(b):
     struct.pack_into("<Q", out, 40, shoff - cut)
     for i, h in enumerate(heads): struct.pack_into("<IIQQQQQQ", out, phoff + 56 * i, *h)
     for i, s in enumerate(parts): struct.pack_into("<IIQQQQIIQQ", out, shoff - cut + 64 * i, *s)
-    print(f"  libxul.so: {len(b) / 1e6:.1f} MB now {len(out) / 1e6:.1f}")
+    print(f"  libxul.so: {len(b) / 1e6:.1f} -> {len(out) / 1e6:.1f} MB")
     return bytes(out)
 
-# ---- from Mozilla's Maven ------------------------------------------------------------------------------------
+# ---- downloads -----------------------------------------------------------------------------------------------
 
 CACHE = os.environ.get("QAWS_ENGINE_CACHE") or os.path.expanduser("~/.cache/qaws/engine")
 
 def get(rel, base=MOZILLA):
-    """A file of a Maven repository: from MAVEN_MIRROR, from what was fetched before, else fetched."""
+    """Gets a Maven file: from MAVEN_MIRROR, from the cache, or downloaded."""
     for d in (os.environ.get("MAVEN_MIRROR"), CACHE):
         if d and os.path.isfile(os.path.join(d, rel)): return os.path.join(d, rel)
     f = os.path.join(CACHE, rel)
@@ -392,10 +393,10 @@ def sum_of(f, kind="sha256"):
     with open(f, "rb") as o: return hashlib.file_digest(o, kind).hexdigest()
 
 def right(f):
-    """... and it is the one that was written down: what comes over the network is not taken on trust."""
+    """Verifies the checksum of a downloaded file."""
     sums = dict(reversed(l.split(None, 1)) for l in said("GECKOVIEW.sha256").splitlines())
     if sums.get(os.path.basename(f)) != sum_of(f):
-        sys.exit(f"{f} is not the file whose fingerprint is in GECKOVIEW.sha256: thrown away? fetch it again, or see --take")
+        sys.exit(f"checksum of {f} does not match GECKOVIEW.sha256, delete it to download it again, or see --take")
     return f
 
 def newest():
@@ -405,18 +406,19 @@ def newest():
 def take(v):
     if not re.fullmatch(r"[\d.]+", v): sys.exit("not a version: " + v)
     files = [get(path(a, v, e)) for a in ABIS for e in (".aar", "-sources.jar", ".pom")]
-    for f in files:                                                 # (as Mozilla's Maven itself says them)
+    for f in files:                                                 # checksums published by Mozilla's Maven
         rel = path(*re.fullmatch(r"geckoview-(.*)-([\d.]+)(\.aar|-sources\.jar|\.pom)", os.path.basename(f)).groups())
         with urllib.request.urlopen(MOZILLA + rel + ".sha1", timeout=60) as r: theirs = r.read().decode().split()[0]
-        if theirs != sum_of(f, "sha1"): sys.exit(f + " did not come whole")
+        if theirs != sum_of(f, "sha1"): sys.exit(f + " is incomplete")
     with open(os.path.join(OF, "GECKOVIEW.sha256"), "w") as o: o.writelines(f"{sum_of(f)}  {os.path.basename(f)}\n" for f in files)
     with open(os.path.join(OF, "GECKOVIEW"), "w") as o: o.write(v + "\n")
     print("GeckoView " + v)
 
-# ---- all of it -----------------------------------------------------------------------------------------------
+# ---- main ----------------------------------------------------------------------------------------------------
 
 def answered(b):
-    """GeckoAppShell with isIsolatedProcess() saying no: the call of Android's in it, and nothing else, made a constant."""
+    """Patches GeckoAppShell.isIsolatedProcess() to return false. Only the call to Android's Process.isIsolated() is
+    replaced with a constant."""
     pool, p, i = {}, 10, 1
     while i < struct.unpack_from(">H", b, 8)[0]:
         t = b[p]
@@ -430,13 +432,13 @@ def answered(b):
         p += size
     calls = [k for k, v in pool.items() if isinstance(v, tuple) and len(v) == 2 and len(pool.get(v[0], ())) == 1 and
              pool.get(pool[v[0]][0]) == "android/os/Process" and pool[pool[v[1]][0]] == "isIsolated"]
-    was = b"\0\0\0\4" + b"\xb8" + struct.pack(">H", calls[0]) + b"\xac" if len(calls) == 1 else b""      # (four bytes: call, return)
+    was = b"\0\0\0\4" + b"\xb8" + struct.pack(">H", calls[0]) + b"\xac" if len(calls) == 1 else b""      # four bytes: call, return
     if not was or b.count(was[4:7]) != 1 or b.count(was) != 1:
-        sys.exit("the engine's GeckoAppShell.isIsolatedProcess is another one now: look at it in tools/engine.py")
-    return b.replace(was, b"\0\0\0\4\0\0\3\xac")                                                       # (nothing, nothing, 0, return)
+        sys.exit("GeckoAppShell.isIsolatedProcess changed, check tools/engine.py")
+    return b.replace(was, b"\0\0\0\4\0\0\3\xac")                                                       # nop, nop, iconst_0, return
 
 def java(aar, sources, pom, t):
-    """The engine's classes.jar with the changed classes in it, made against itself."""
+    """Compiles the patched classes against the engine and puts them into its classes.jar."""
     sdk = os.environ.get("ANDROID_HOME") or os.path.expanduser("~/Android/Sdk")
     jars = sorted(glob.glob(sdk + "/platforms/*/android.jar"), key=lambda p: [int(n) for n in re.findall(r"\d+", p.split("platforms/")[1])])
     if not jars: sys.exit("no Android SDK: set ANDROID_HOME")
@@ -451,7 +453,7 @@ def java(aar, sources, pom, t):
         d = os.path.join(src, re.search(r"^package ([\w.]+);", open(f).read(), re.M)[1].replace(".", "/"))
         os.makedirs(d, exist_ok=True)
         shutil.copy(f, d)
-    # (what those classes name of others': the versions the engine was made with)
+    # libraries used by those classes, in the versions the engine was built with
     deps = {m[1]: (m[0], m[2]) for m in re.findall(r"<groupId>([\w.]+)</groupId>\s*<artifactId>([\w-]+)</artifactId>\s*<version>([\w.-]+)</version>\s*<scope>", pom)}
     media = deps["media3-exoplayer"][1]
     for more in ("media3-extractor", "media3-container", "media3-database"): deps[more] = ("androidx.media3", media)
@@ -479,7 +481,7 @@ def java(aar, sources, pom, t):
             if n == "org/mozilla/gecko/GeckoAppShell.class": b = answered(b)
             o.writestr(zipfile.ZipInfo(n, (1980, 2, 1, 0, 0, 0)), b, zipfile.ZIP_DEFLATED)
         for n in sorted(fresh): o.writestr(zipfile.ZipInfo(n, (1980, 2, 1, 0, 0, 0)), open(fresh[n], "rb").read(), zipfile.ZIP_DEFLATED)
-    print(f"  Java: {len(fresh)} classes made again")
+    print(f"  Java: {len(fresh)} classes rebuilt")
     return mended.getvalue()
 
 def make(abi):
@@ -490,7 +492,7 @@ def make(abi):
     repo = os.path.join(HERE, "build", "engine")
     out = os.path.join(repo, path(abi, now, ".aar"))
     if not os.path.isfile(out):
-        print(f"The engine, GeckoView {v} for {abi}:")
+        print(f"Building GeckoView {v} for {abi}:")
         aar, sources, pom = right(get(path(abi, v, ".aar"))), right(get(path(abi, v, "-sources.jar"))), open(right(get(path(abi, v, ".pom")))).read()
         shutil.rmtree(os.path.dirname(os.path.dirname(out)), ignore_errors=True)
         os.makedirs(os.path.dirname(out))

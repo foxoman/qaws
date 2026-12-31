@@ -1,4 +1,4 @@
-## The files other browsers and the password apps write, read: nim r tests/test_passfile.nim
+## Password exports of other browsers and password managers. nim r tests/test_passfile.nim
 import std/unittest
 import ../src/qaws/passfile
 

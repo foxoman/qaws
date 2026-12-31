@@ -1,6 +1,6 @@
-## Everything of Qaws in one file: spaces, tabs, notes with their pictures, drawings, the reading list, styles,
-## history and settings. Made off the frame; taken back whole, or added to what is here. Passwords, cookies and
-## sign-ins are the engine's and stay with it: they are not in the file.
+## Backup in one file: spaces, tabs, notes with images, drawings, reading list, styles, history and settings. Created on
+## a worker thread. Restore replaces everything or merges. Passwords and cookies stay in the engine and are not
+## included.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -9,7 +9,7 @@ import retroui, retroui/[jobs, system, device, allow, systemfiles, zip]
 import model, omni, engine, state, look, acts, keeping
 
 type Found0 = object
-  ## What a file holds, read and not yet taken.
+  ## Content of a backup file before it is restored.
   path, version, device, why: string
   at: int64
   spaces, tabs, notes, sites: int
@@ -18,7 +18,7 @@ type Found0 = object
 var
   saveOpen, readOpen, askOpen = false
   savePath, readPath = ""
-  made = ""                         # (the file, ready to be written where it is wanted)
+  made = ""                         # the finished file, waiting to be saved
   making = false
   found: Found0
 
@@ -42,7 +42,7 @@ proc aboutNow(): string =
   $(%*{"app": AppId, "version": Version, "at": nowSec(), "device": deviceName(), "addons": ids})
 
 proc make(then: proc (data: string)) =
-  ## The file made of what is here now.
+  ## Creates the backup file.
   if making: return
   making = true
   if beforeKeep != nil: beforeKeep()
@@ -57,7 +57,7 @@ proc make(then: proc (data: string)) =
       j = nil)
 
 proc backUp*() =
-  ## Asked for: the file is made, then where it goes.
+  ## Creates the backup, then asks where to save it.
   tell2("Making the backup")
   make(proc (data: string) =
     made = data
@@ -65,10 +65,10 @@ proc backUp*() =
     saveOpen = true)
 
 proc takeBack*() = readOpen = true
-  ## A backup's file asked for.
+  ## Asks for a backup file.
 
 proc look0(path: string): Found0 {.gcsafe.} =
-  ## What the file at `path` holds.
+  ## Reads the summary of the backup at `path`.
   result.path = path
   try:
     var texts: Table[string, string]
@@ -89,7 +89,7 @@ proc look0(path: string): Found0 {.gcsafe.} =
   except CatchableError as e: result.why = e.msg
 
 proc into(path, dir: string; rename: proc (folder, name: string): string {.gcsafe.}): Table[string, string] {.gcsafe.} =
-  ## The file's texts; its pictures and drawings put into `dir`, each under the name `rename` gives it.
+  ## Reads the JSON parts and extracts images and drawings to `dir`, named by `rename`.
   for e in zipEntries(path):
     let parts = e.name.split('/')
     if parts.len == 1: result[e.name] = readEntry(path, e)
@@ -100,7 +100,7 @@ proc into(path, dir: string; rename: proc (folder, name: string): string {.gcsaf
         writeWhole(dir / parts[0] / name, readEntry(path, e), sync = false)
 
 proc settle0() =
-  ## (what is here now is other: the engine told, the tab one is in opened)
+  ## data replaced: update the engine and open the active tab
   barOpen = false
   noteSide = false
   onTop = pnNone
@@ -122,12 +122,12 @@ proc closeAll() =
   extPopup = (0, "", 0)
 
 proc replaceWith(path: string): bool =
-  ## What is here gives way to what the file at `path` holds.
+  ## Replaces all data with the backup at `path`.
   let dir = dataDir()
   try:
     let t = into(path, dir, proc (folder, name: string): string {.gcsafe.} = name)
     var n = fromText(t["qaws.json"])
-    # (a note's pictures are where this device keeps them)
+    # fix the paths of note images for this device
     for x in n.notes.mitems:
       for p in x.pics.mitems: p = dir / "notes" / p.extractFilename
     closeAll()
@@ -137,7 +137,7 @@ proc replaceWith(path: string): bool =
     prefs = Prefs()
     try: prefs.fromJson(parseJson(t.getOrDefault("prefs.json", "{}")), Joptions(allowMissingKeys: true, allowExtraKeys: true))
     except CatchableError: prefs = was
-    # (what is this device's own, not the person's)
+    # keep the settings that belong to this device
     (prefs.apart, prefs.locked, prefs.addonsIn, prefs.draw, prefs.listAt, prefs.listSites, prefs.met) = (was.apart, was.locked, was.addonsIn, was.draw, was.listAt, was.listSites, true)
     history = historyOf(t.getOrDefault("history.txt"))
     discard m.house(history, m.firstOpen)
@@ -150,14 +150,14 @@ proc replaceWith(path: string): bool =
     false
 
 proc addFrom(path: string): bool =
-  ## What the file holds beside what is here: its spaces after these, its notes, its reading list.
+  ## Merges the backup: adds its spaces, notes and reading list to the current ones.
   let dir = dataDir()
   try:
     var texts: Table[string, string]
     for e in zipEntries(path):
       if e.name in ["qaws.json", "history.txt"]: texts[e.name] = readEntry(path, e)
     var o = fromText(texts["qaws.json"])
-    # (whose each page seen is, as that file has it, before its spaces have new numbers here)
+    # space ids of the history entries, before they get new ids
     var seen = historyOf(texts.getOrDefault("history.txt"))
     discard o.house(seen, o.firstOpen)
     var ids: Table[int, int]
@@ -166,7 +166,7 @@ proc addFrom(path: string): bool =
       if id notin ids: ids[id] = m.newId
       ids[id]
     proc photo(icon: var string) =
-      # (a photo is named by whose it is: the new number for the old)
+      # photos are named by their owner id, so rename them
       if not isPhoto(icon): return
       let name = icon[PhotoMark.len .. ^1]
       var k = 0
@@ -181,7 +181,7 @@ proc addFrom(path: string): bool =
       for r in s.pinned.mitems: move0(r)
       for r in s.today.mitems: move0(r)
       s.active = other(s.active)
-      # (its sign-ins are not in the file: a name of its own that is no other's here)
+      # logins are not in the backup, so use a new unique profile name
       if s.profile.len > 0: s.profile.add "-" & $s.id
     for s in o.splits.mitems:
       s.id = other(s.id)
@@ -200,7 +200,7 @@ proc addFrom(path: string): bool =
       for p in n.pics.mitems: p = dir / "notes" / ($n.id & "-" & p.extractFilename)
     for e in o.easels.mitems: e.id = other(e.id)
     for l in o.later.mitems: (l.id = other(l.id); l.space = other(l.space))
-    var owner: Table[string, string]           # (a note's picture: its new name)
+    var owner: Table[string, string]           # new name of each note image
     for n in o.notes:
       for p in n.pics:
         let q = p.extractFilename
@@ -208,7 +208,7 @@ proc addFrom(path: string): bool =
     let known = ids
     discard into(path, dir, proc (folder, name: string): string {.gcsafe.} =
       if folder == "notes": return owner.getOrDefault(name)
-      # (drawings and articles are named by their number)
+      # drawings and articles are named by id
       var k = 0
       while k < name.len and name[k] in Digits: inc k
       if k == 0: return ""
@@ -217,7 +217,7 @@ proc addFrom(path: string): bool =
     m.notes.add o.notes
     m.easels.add o.easels
     m.later.add o.later
-    # (its spaces are new ones here, each with its own past: the newest first, as all of it is)
+    # The spaces get new ids, so update the history entries, then sort by time.
     for v in seen.mitems: v.space = other(v.space)
     history.add seen
     history.sort(proc (a, b: Visit): int = cmp(b.at, a.at))
@@ -230,14 +230,14 @@ proc addFrom(path: string): bool =
     false
 
 proc bringAddons() =
-  ## The add-ons it had, asked for one after another: each says what it wants before it is put in.
+  ## Reinstalls the add-ons one by one. Each still asks for its permissions.
   var here: HashSet[string]
   for a in addons: here.incl a.id
   for id in found.addons:
     if id notin here: ask("ext.install", "https://addons.mozilla.org/firefox/downloads/latest/" & id & "/latest.xpi")
 
 proc dayWords*(at: int64): string =
-  ## When a copy is of, in words.
+  ## Date of a copy as text.
   fromUnix(at).local.format(if arabic: "d/M/yyyy, HH:mm" else: "ddd d MMM, HH:mm")
 
 var
@@ -245,7 +245,7 @@ var
   days: seq[tuple[at: int64, file: string; spaces, tabs, notes: int]]
 
 proc earlierDays*() =
-  ## The copies of the last days: Qaws keeps one itself, the first time something changes on a day.
+  ## Daily copies. One is saved on the first change of each day.
   days.setLen(0)
   daysOpen = true
   let path = modelFile()
@@ -267,7 +267,7 @@ proc earlierDays*() =
       j = nil)
 
 proc goBackTo*(text: string): bool =
-  ## Spaces, tabs, notes and the reading list as `text` has them; settings and history stay.
+  ## Restores spaces, tabs, notes and reading list from `text`. Settings and history do not change.
   var o: Model
   if not modelOf(text, o): return
   closeAll()

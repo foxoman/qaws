@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Draws the app's icon: assets/icon.png (whole), icon-fg.png (its front layer, Android 8 and later).
+"""Draws the app icon: assets/icon.png and icon-fg.png (foreground layer of the adaptive icon).
 
-  pip install cairocffi && python3 tools/appicon.py"""
+pip install cairocffi && python3 tools/appicon.py"""
 import math, os
 import cairocffi as cairo
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets")

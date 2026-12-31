@@ -1,5 +1,4 @@
-## What a site is told of the browser it is seen in: Qaws itself, or another one, for the sites that take no other.
-## (No window here: `tests/test_names.nim`.)
+## User agents: Qaws itself, or another browser for sites that reject it. No UI, see tests/test_names.nim.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -18,18 +17,18 @@ const
   SeenWords* = 7
 
 type SeenBy* = object
-  ## One site, and what it is told.
+  ## A site and its user agent.
   site*: string
   who*: int
 
 proc chromeNow*(now: int64): int =
-  ## Chrome's version these days: 153 came on 8 September 2026, and there is a new one every two weeks since. (Told
-  ## an old one, sites ask for an update; a week is left for it to reach people, and it stops after four years.)
+  ## Current Chrome version by date: 153 was released on 8 September 2026, then a new one every two weeks. Old versions
+  ## make sites ask for an update. One week is added for the rollout, and it stops after four years.
   const (first, since, day) = (153, 1_788_825_600'i64, 86_400'i64)
   first + int(clamp((now - since - 7 * day) div (14 * day), 0, 104))
 
 proc seenText*(who: int; now: int64; engine, words: string; phone: bool): string =
-  ## The browser's line as `who` writes it; "" for Qaws's own. `engine`: Firefox's version in it.
+  ## User agent string for `who` (empty = Qaws). `engine` = Firefox version.
   let c = $chromeNow(now) & ".0.0.0"
   let v = (if engine.len > 0: engine.split('.')[0] else: "162") & ".0"
   case who
@@ -43,7 +42,7 @@ proc seenText*(who: int; now: int64; engine, words: string; phone: bool): string
   else: ""
 
 proc seenAs*(l: openArray[SeenBy]; host: string; all: int): int =
-  ## What `host` is told: its own line of the list, the closest one, else what every site is told.
+  ## User agent for `host`: the best matching entry in the list, else the global one.
   result = all
   var most = 0
   for x in l:
@@ -52,16 +51,16 @@ proc seenAs*(l: openArray[SeenBy]; host: string; all: int): int =
       result = x.who
 
 proc setSeen*(l: var seq[SeenBy]; site: string; who, all: int) =
-  ## ... from now on. (What every site is told anyway is not written down for one.)
+  ## Saves the choice. An entry equal to the global setting is not stored.
   for i in countdown(l.high, 0):
     if l[i].site == site: l.delete(i)
   if site.len > 0 and who != l.seenAs(site, all): l.add SeenBy(site: site, who: who)
 
 proc computer*(who: int): bool = who in [SeenChrome, SeenEdge, SeenSafari, SeenFirefox]
-  ## (a browser on a computer)
+  ## desktop browser
 
 proc hints*(ua: string): JsonNode =
-  ## What Chrome and its like say of themselves beside that line, in headers of their own; null for the others.
+  ## Client hint headers for Chromium browsers, null for others.
   let at = ua.find("Chrome/")
   if at < 0: return newJNull()
   var v = ""

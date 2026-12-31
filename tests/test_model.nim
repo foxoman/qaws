@@ -1,4 +1,4 @@
-## Qaws' model alone: tabs, folders, splits, the archive, what is kept and what is brought in.
+## Data model: tabs, folders, splits, archive, save and import.
 import std/[sets, strutils, sequtils, os]
 import ../src/qaws/model
 
@@ -27,11 +27,11 @@ block pinning:
   doAssert m.cur.pinned.ids == @[f, a] and m.cur.pinned[1].depth == 1 and m.cur.pinned[1].home == "https://a.test/x"
   withRow(m, a, r): r.url = "https://a.test/deep"
   m.cur.active = a
-  doAssert not m.close(a)                                    # (pinned: let go of, not gone)
+  doAssert not m.close(a)                                    # pinned: unloaded, but the row stays
   doAssert m.has(a) and m.cur.active == 0 and m.cur.pinned[1].url == "https://a.test/x"
   m.cur.pinned[0].open = false
   doAssert hidden(m.cur.pinned, 1) and a notin m.order(0)
-  m.move(f, scPinned, 0, 1)                                  # (a folder is not put in itself)
+  m.move(f, scPinned, 0, 1)                                  # a folder cannot go into itself
   doAssert m.cur.pinned.ids == @[f, a]
   let g = m.addFolder(0, "Other", at = 2)
   m.move(f, scPinned, 0, 3)
@@ -49,7 +49,7 @@ block splits:
   for i in 0 .. 4: t.add m.addTab("https://" & $i & ".test/")
   doAssert m.join(t[0], t[1]) and m.join(t[0], t[2], before = true) and m.join(t[1], t[3])
   doAssert m.splits[0].panes == @[t[2], t[0], t[1], t[3]]
-  doAssert not m.join(t[0], t[4])                            # (four are the most)
+  doAssert not m.join(t[0], t[4])                            # four panes at most
   m.cur.active = t[0]
   m.close(t[0])
   doAssert m.splits[0].panes == @[t[2], t[1], t[3]] and abs(m.splits[0].parts.foldl(a + b) - 1) < 1e-6
@@ -78,7 +78,7 @@ block spaces:
   m.moveSpace(1, 0)
   doAssert m.at == 0 and m.cur.name == "Work"
   doAssert m.dropSpace(0) == @[a] and m.spaces.len == 1 and m.routes.len == 0
-  doAssert m.dropSpace(0).len == 0                           # (the last one stays)
+  doAssert m.dropSpace(0).len == 0                           # the last space stays
 
 block keeping:
   var m = start()
@@ -92,7 +92,7 @@ block keeping:
   m.at = p
   m.styles.add Style(site: "a.test", on: true, hue: -1, hidden: @["#ad"])
   let text = m.toText
-  doAssert "secret" notin text                               # (nothing of a private space is kept)
+  doAssert "secret" notin text                               # private spaces are not saved
   let n = fromText(text)
   doAssert n.spaces.len == 1 and n.splits.len == 1 and n.at == 0 and n.styles == m.styles
   doAssert n.cur.today[0].title.startsWith("\"A\" & <b>") and n.cur.today.ids == m.spaces[0].today.ids
@@ -168,7 +168,7 @@ block colors:
 
 echo "test_model: ok"
 
-# ---- where links go ----
+# ---- link rules ----
 block:
   var m = start()
   let a = m.newSpace("Work", "briefcase", 20)
@@ -185,7 +185,7 @@ block:
   doAssert b.routes == m.routes and b.spaces[a].keeps == 0 and b.spaces[0].keeps == -1
   doAssert b.ruleFor("https://docs.google.com/x") == -1
 
-# ---- a space with a time of its own; a tab kept awake ----
+# ---- archive time per space, tabs kept awake ----
 block:
   var m = start()
   let a = m.newSpace("Slow", "leaf", 20)
@@ -199,7 +199,7 @@ block:
   doAssert m.sweep(3600, initHashSet[RowId]()) == @[x] and not m.has(x) and m.has(y) and m.has(z)
   doAssert fromText(m.toText).spaces[0].today[0].awake
 
-# ---- projects at GitHub and GitLab; unread counts ----
+# ---- GitHub and GitLab projects, unread counts ----
 block:
   doAssert forgeAt("https://github.com/foxoman/retroui") == forgeAt("https://github.com/foxoman/retroui/pulls") and forgeAt("https://github.com/foxoman") == ""
   doAssert "/issues?" in forgeAt("https://github.com/nim-lang/Nim/issues?q=x") and forgeAt("https://gitlab.com/a/b/c/-/issues") == "https://gitlab.com/api/v4/projects/a%2Fb%2Fc/issues?state=opened&order_by=updated_at&per_page=20"

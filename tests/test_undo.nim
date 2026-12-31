@@ -1,4 +1,4 @@
-## What was done to the sidebar, taken back.
+## Undo for sidebar changes.
 import std/os
 import ../src/qaws/[model, state, engine, acts]
 putEnv("QAWS_DATA", getTempDir() / "qaws-undo-test"); createDir(getEnv("QAWS_DATA")); createDir(getEnv("QAWS_DATA") / "state")

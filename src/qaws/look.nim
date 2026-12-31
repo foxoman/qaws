@@ -1,6 +1,5 @@
-## The app's look: Harmony, flat -- one plain color for the window, made from the space's own, white
-## or near-black cards on it, a hue to choose with. System fonts; the only light and shadow are under
-## what floats.
+## Look of the app: the flat Harmony theme. One window color from the space, white or near-black cards and one accent.
+## System fonts, and shadows only under floating panels.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -33,7 +32,7 @@ proc contrast*(a, b: Color): float =
   (max(x, y) + 0.05) / (min(x, y) + 0.05)
 
 proc hslOf*(c: Color): (float, float, float) =
-  ## A color's hue (0 to 360), how much of it, how light it is (0 to 1 each).
+  ## Hue (0 to 360), saturation and lightness (0 to 1) of a color.
   let (r, g, b) = (float(c.r) / 255, float(c.g) / 255, float(c.b) / 255)
   let (hi, lo) = (max(r, max(g, b)), min(r, min(g, b)))
   let l = (hi + lo) / 2
@@ -46,14 +45,14 @@ proc hslOf*(c: Color): (float, float, float) =
   (h, clamp(s, 0, 1), l)
 
 type Palette* = object
-  ## A space's colors.
+  ## Colors of a space.
   dark*: bool
   ground*, card*, ink*, soft*, accent*, onAccent*, active*, activeInk*: Color
-  next*, last*: Color              ## (more than one color: the ground runs from `ground` to these; no alpha: it does not)
+  next*, last*: Color              ## gradient colors after `ground` (alpha 0 = no gradient)
 
 proc paletteOf*(hue, much: int; dark, private: bool): Palette =
-  ## The colors of a space of this hue, `much` (0 to 100) of it. Its accent reads on its ground and
-  ## under white words; its ink reads on it.
+  ## Palette for a hue with strength `much` (0 to 100). The accent stays readable on the ground and under white text,
+  ## and the ink stays readable on the ground.
   let k = float(much) / 100
   let gray = hue < 0 or private
   let h = if private: 262.0 elif gray: 220.0 else: float(hue)
@@ -71,7 +70,7 @@ proc paletteOf*(hue, much: int; dark, private: bool): Palette =
     result.active = color(255, 255, 255)
   result.activeInk = result.ink
   result.soft = mixColor(result.ground, result.ink, if result.dark: 0.62 else: 0.66)
-  # (the accent: made darker, or lighter, until it reads)
+  # make the accent darker or lighter until the contrast is enough
   var l = if result.dark: 0.62 else: 0.46
   let sa = if gray: (if private: 0.35 else: 0.10) else: 0.78
   result.accent = hsl(h, sa, l)
@@ -81,13 +80,13 @@ proc paletteOf*(hue, much: int; dark, private: bool): Palette =
   result.onAccent = if contrast(result.accent, color(255, 255, 255)) >= 4.0: color(255, 255, 255) else: color(16, 17, 22)
 
 proc paletteOn*(ground: Color; accent: Color; much: int): Palette =
-  ## The colors round a ground taken from elsewhere -- a page, the wallpaper --: `much` (0 to 100) of it,
-  ## the rest a quiet gray as light as it is. Its words read on it, its accent too.
+  ## Palette from an external color (page or wallpaper), with strength `much` (0 to 100) mixed into a gray of the same
+  ## lightness. Text and accent stay readable.
   let (h, s, l) = hslOf(ground)
   let k = float(much) / 100
   let dark = luma(ground) < 0.30
   result.dark = dark
-  # (between bright and dark no ink reads well, and a loud color all round a page tires: it is quieted)
+  # mid tones give bad contrast and a strong color around the whole page is tiring, so tone it down
   let sat = min(s, if dark: 0.55 else: 0.70) * k
   let light = if dark: clamp(l, 0.055, 0.24) else: clamp(l, 0.80, 0.965)
   result.ground = hsl(h, sat, light)
@@ -107,19 +106,17 @@ proc paletteOn*(ground: Color; accent: Color; much: int): Palette =
   result.onAccent = if contrast(result.accent, color(255, 255, 255)) >= 4.0: color(255, 255, 255) else: color(16, 17, 22)
 
 proc larger*(text, short: int): tuple[all: float, text: int] =
-  ## The person's text at `text` percent of the usual, in a window whose shorter side is `short` points: how much larger
-  ## everything is made for it, rows, icons and buttons, and what is left for the letters alone. A little more is taken by
-  ## the letters: there is room for it. A phone has none to give: it keeps 330 points across, and letters half as large
-  ## again at most, or its lists would be the first letters of names.
+  ## Splits the system text size `text` (percent) into UI scale and text scale, for a window whose shorter side is
+  ## `short` points. Rows, icons and buttons grow with the text. Phones keep at least 330 points of width and text up to
+  ## 150%, otherwise lists only show the first letters of names.
   result.all = clamp(min(float(text) / 115, float(short) / 330), 1.0, 2.0)
   result.text = clamp(int(float(text) / result.all + 0.5), 50, 150)
 
-var textTried* = 0              ## (a text size to try the screens at, in percent, in place of the system's)
+var textTried* = 0              ## test override for the system text size, in percent
 
 proc fineUnit*(): tuple[zoom, scale, text: int] =
-  ## What everything is laid out and scrolled in: whole units of two of the screen's points at most, the sizes made up
-  ## for in percent. By itself the kit takes four on a phone's fine screen, and a page drawn along slowly shivered.
-  ## (0, 0: as the kit has it, which is as fine.)
+  ## Layout unit: at most two physical pixels, the rest of the scale is a percentage. The kit uses four on high density
+  ## phones, and slow scrolling was jittery. (0, 0) = keep the kit's value.
   let l = getWindowLayout()
   let s = l.uiScale
   let g = larger((if textTried > 0: textTried else: systemText), if s > 0: min(l.width, l.height) * 100 div s else: 1000)
@@ -130,7 +127,7 @@ proc fineUnit*(): tuple[zoom, scale, text: int] =
 var unitNow*: tuple[zoom, scale, text: int]
 
 proc fitUnit*() =
-  ## ... on the screen the window is on now: a folding phone has two, and one may be set larger.
+  ## Same for the current screen. A foldable has two screens with different settings.
   let u = fineUnit()
   if u.text != textScale(): setTextScale(u.text)
   if u == unitNow: return
@@ -145,23 +142,23 @@ proc isDark*(): bool =
   systemDarkMode()
 
 var
-  pal*: Palette                    ## the colors now
-  palTo: Palette                   ## ... on the way to these
+  pal*: Palette                    ## current colors
+  palTo: Palette                   ## target colors of the transition
   palFrom: Palette
   palAt = -10_000
   palKey = Hash(0)
 
 var
-  wallColors*: seq[Color]          ## the wallpaper's colors, the main one first (none: the tablet does not tell)
+  wallColors*: seq[Color]          ## wallpaper colors, main one first (empty = not available)
   wallAsked* = false
-  pageTone*: Color                 ## the color at the top of the page on the screen (no alpha: none is)
+  pageTone*: Color                 ## color at the top of the current page (alpha 0 = none)
 
 proc hexColor*(s: string): Color =
   if s.len != 6: return Color()
   try: color(parseHexInt(s[0 .. 1]), parseHexInt(s[2 .. 3]), parseHexInt(s[4 .. 5])) except ValueError: Color()
 
 proc askWallpaper*() =
-  ## The wallpaper's colors asked for (again when it changes).
+  ## Reads the wallpaper colors, also after it changes.
   wallAsked = true
   wallColors.setLen(0)
   when defined(android):
@@ -173,7 +170,7 @@ proc askWallpaper*() =
   else: wallColors = @[color(196, 122, 78), color(38, 84, 110), color(232, 206, 170)]
 
 proc sourceOf*(s: Space): int =
-  ## Where a space's color comes from now: 1 itself, 2 the page, 3 the wallpaper, 4 nowhere.
+  ## Current color source of a space: 1 own, 2 page, 3 wallpaper, 4 none.
   if s.private: 1 elif s.source > 0: s.source else: clamp(prefs.colorFrom, 0, 3) + 1
 
 proc darkOf(s: Space): bool =
@@ -191,7 +188,7 @@ proc spacePalette*(i: int): Palette =
   of 3:
     if not wallAsked: askWallpaper()
     if wallColors.len > 0:
-      # (the wallpaper's hue, as light or dark as the app is: a photograph's own lightness is anything)
+      # use only the hue of the wallpaper, its lightness can be anything
       let (h, sat, _) = hslOf(wallColors[0])
       var a = wallColors[0]
       for c in wallColors:
@@ -215,14 +212,14 @@ proc blend(a, b: Palette; t: float): Palette =
   result.onAccent = mixColor(a.onAccent, b.onAccent, t)
   result.active = mixColor(a.active, b.active, t)
   result.activeInk = mixColor(a.activeInk, b.activeInk, t)
-  # (one color on its way to several: they come out of it)
+  # from one color to a gradient: start with that color for all stops
   template several(x: untyped) =
     if a.x.a > 0 or b.x.a > 0: result.x = mixColor(if a.x.a > 0: a.x else: a.ground, if b.x.a > 0: b.x else: b.ground, t)
   several(next)
   several(last)
 
 proc themeOf*(p: Palette): Theme =
-  ## The kit's own controls in these colors.
+  ## Applies the palette to the kit's controls.
   result = if p.dark: HarmonyDark else: HarmonyLight
   result.window = p.card
   result.text = p.ink
@@ -244,8 +241,8 @@ proc themeOf*(p: Palette): Theme =
   result.tipText = p.ink
 
 proc paint*(drag = 0.0; toward = -1) =
-  ## The colors of this frame: the space's, eased from the last one's; while a finger draws the next
-  ## space in, `drag` (0 to 1) of the way to its.
+  ## Colors for this frame, animated on a space change. While swiping between spaces, `drag` (0 to 1) blends toward the
+  ## next one.
   let want = spacePalette(m.at)
   let k = hash(want.ground) !& hash(want.accent) !& hash(want.dark) !& hash(want.card) !& hash(want.next) !& hash(want.last) !& hash(want.active)
   if k != palKey:
@@ -261,7 +258,7 @@ proc paint*(drag = 0.0; toward = -1) =
   ui.theme = themeOf(pal)
 
 proc groundAt*(y: int): Color =
-  ## The window's color at the height `y`: one, or on the way from one to the next.
+  ## Window color at height `y`, for the gradient.
   if pal.next.a == 0: return pal.ground
   let t = clamp(float(y) / float(max(1, ui.h)), 0, 1)
   if pal.last.a == 0: mixColor(pal.ground, pal.next, t)
@@ -269,7 +266,7 @@ proc groundAt*(y: int): Color =
   else: mixColor(pal.next, pal.last, t * 2 - 1)
 
 proc drawGround*(r: Rect) =
-  ## The window's ground in `r`, wherever it lies: its colors run down the whole window.
+  ## Fills `r` with the window background, aligned to the whole window.
   if pal.next.a == 0:
     fill(r, pal.ground)
     return
@@ -282,13 +279,12 @@ proc drawGround*(r: Rect) =
     part(mid, r.y + r.h)
 
 proc onGround*(a: int): Color {.inline.} = withAlpha(pal.ink, a)
-  ## A veil of the ink over the window: a row under the pointer, a tile.
+  ## Transparent overlay for hover and tiles.
 
-# ---- words ----------------------------------------------------------------------------------------
+# ---- text ------------------------------------------------------------------------------------------------
 
 proc say*(x, y: int; s: string; c: Color; st = TextStyle(); w = 0; align = 0) =
-  ## `s` from `x` -- cut to `w` when it is longer; `align` 1: its middle in `w`, 2: at `w`'s end. In
-  ## a right to left interface `x` and `w` are the same place, read from its right.
+  ## Draws `s` at `x`, cut to width `w`. `align`: 1 center, 2 end. In RTL the same area is used from the right.
   if s.len == 0: return
   template go(t: string) =
     let tw = textWidth(t, st)
@@ -298,13 +294,13 @@ proc say*(x, y: int; s: string; c: Color; st = TextStyle(); w = 0; align = 0) =
   if w > 0: go(elided(s, w, st)) else: go(s)
 
 proc linesOf*(s: string; w: int; st = TextStyle(); most = 3): seq[string] =
-  ## `s` in lines no wider than `w`, broken between words; what is over `most` of them stays in the last.
+  ## Wraps `s` to width `w` at word breaks. Text after `most` lines stays in the last one.
   for word in s.split(' '):
     if result.len > 0 and (result.len == most or textWidth(result[^1] & " " & word, st) <= w): result[^1].add " " & word
     else: result.add word
 
 proc twoLines*(s: string; w: int; st: TextStyle): (string, string) =
-  ## `s` on one line, or broken between two of its words where that is too narrow.
+  ## Keeps `s` on one line, or splits it in two if it is too wide.
   if textWidth(s, st) <= w: return (s, "")
   var at = -1
   for i, c in s:
@@ -314,10 +310,9 @@ proc twoLines*(s: string; w: int; st: TextStyle): (string, string) =
   if at <= 0: (s, "") else: (s[0 ..< at], s[at + 1 .. ^1])
 
 proc endOf*(s: string; w: int; st: TextStyle): string =
-  ## A site's name, or as much of its end as there is room for: whose it is stands there, and one made to be cut
-  ## (accounts.bank.com.other.net) is not taken for another. Words -- what was looked for -- are as they are.
-  # (no site's name is longer than 253 letters; what stands in its place, a picture written out as an address, may be
-  # millions, and each was measured)
+  ## Shortens a host from the left, because the end shows who owns it (accounts.bank.com.other.net). Search words are
+  ## not changed.
+  # Hosts have at most 253 characters. A data: URL can have millions, and measuring all of them froze the app.
   if ' ' in s: return s
   if s.len > 400: return endOf(s[ends(s, 300) .. ^1], w, st)
   if textWidth(s, st) <= w: return s
@@ -326,7 +321,7 @@ proc endOf*(s: string; w: int; st: TextStyle): string =
   "…" & s[i .. ^1]
 
 proc buttonsRow*(names: varargs[string]): seq[int] =
-  ## The widths of a row of these buttons: beside each other, or where that is too narrow two in a line, or one.
+  ## Button widths for one row, or two per row, or one per row if the space is too narrow.
   var (all, most) = (0, 0)
   for n in names:
     let w = textWidth(tr(n), style(bold = true)) + dp(24)
@@ -340,45 +335,45 @@ proc buttonsRow*(names: varargs[string]): seq[int] =
   else: result = @[-1]
 
 proc choices*(names: openArray[string]; v: var int; w: int): bool =
-  ## A few choices beside each other, or in a list where they are too long for that.
+  ## Segmented choice, or a dropdown if the labels do not fit.
   var all = 0
   for n in names: all += textWidth(n, style(bold = true)) + dp(20)
   if all <= w: segmented(names, v, w = w) else: combo(names, v, w = w)
 
 proc twoHigh*(): int = max(dp(58), dp(10) + FontH + dp(2) + lineHeight(style(size = 0.88)) + dp(9))
-  ## A row with a name and a smaller line under it: 58 points, or as many as the person's letters need.
+  ## Height of a row with title and subtitle: 58 points, more with large text.
 
 proc midY*(r: Rect; st = TextStyle()): int {.inline.} = r.y + (r.h - lineHeight(st)) div 2
 
 template rtl*(r, whole: Rect): Rect = r
-  ## `r` at `whole`'s start. (Arabic: the kit mirrors all that is drawn, and the pointer with it.)
+  ## Mirrors `r` inside `whole`. In Arabic the kit mirrors all drawing and the pointer.
 
 proc phoneWindow*(): bool = ui.w < dp(600) or ui.h < dp(480)
 
 proc over*(r: Rect): bool {.inline.} = r.contains(point(ui.mx, ui.my))
-  ## The pointer is at `r`, whatever else lies there.
+  ## True if the pointer is inside `r`, even if something covers it.
 
 proc shadow*(r: Rect; radius: float; much = 1.0) =
-  ## The one shadow: under what floats.
+  ## Shadow for floating panels.
   let k = if pal.dark: 0.5 else: 0.2
   softRoundRect(rect(r.x, r.y + dp(6), r.w, r.h), radius, dpf(26), color(0, 0, 0, int(255 * k * much)))
   softRoundRect(rect(r.x, r.y + dp(1), r.w, r.h), radius, dpf(4), color(0, 0, 0, int(255 * k * 0.6 * much)))
 
 proc floating*(r: Rect; radius = 16.0; face = Color()) =
-  ## A card over the page.
+  ## Floating card.
   let rad = dpf(radius)
   shadow(r, rad)
   roundRect(r, rad, if face.a > 0: face else: pal.card)
 
 proc sheet*(r: Rect; radius = 22.0; face = Color()) =
-  ## A card that stands on the window's foot, a phone's: its lower corners are under the edge.
+  ## Bottom sheet on a phone. The lower corners are off screen.
   let rad = dpf(radius)
   shadow(r, rad)
   roundRect(rect(r.x, r.y, r.w, r.h + int(rad) + dp(4)), rad, if face.a > 0: face else: pal.card)
 
 proc grip*(key: string; r: Rect; by: var int; held: var bool; high = 0): bool =
-  ## The line at a sheet's top (`r`: the sheet; `high`: how far down it can be taken by): drawn down, the
-  ## sheet comes with the finger (`by`); let go far enough, it goes -- true --, else it is back in its place.
+  ## Drag handle of a bottom sheet `r`. `high` = height of the area that can be dragged, `by` = current offset. Returns
+  ## true when it was dragged far enough to close, else it snaps back.
   let h = interact(idOfLabel("qaws:grip", key), rect(r.x, r.y, r.w, max(high, dp(24))), focusable = false, drags = true)
   roundRect(rect(r.x + (r.w - dp(38)) div 2, r.y + dp(8), dp(38), dp(4)), dpf(2), withAlpha(pal.ink, if h.down: 130 else: 64))
   if h.dragging:
@@ -394,7 +389,7 @@ proc grip*(key: string; r: Rect; by: var int; held: var bool; high = 0): bool =
 type Press* = tuple[clicked, hot, down, held: bool]
 
 proc drawMark*(cx, cy, size: float; c: Color) =
-  ## Qaws's own mark: a drawn bow, its arrow up (tools/appicon.py draws the app's icon the same).
+  ## Qaws logo: a drawn bow with the arrow pointing up. tools/appicon.py draws the same for the app icon.
   let u = size / 100
   let y = cy + 20 * u
   arc(cx, y, 40 * u, PI * 1.07, PI * 1.93, 11 * u, c)
@@ -402,19 +397,18 @@ proc drawMark*(cx, cy, size: float; c: Color) =
     thickLine(x1, y1, x2, y2, w, c)
     disc(x1, y1, w / 2, c)
     disc(x2, y2, w / 2, c)
-  # (the string, drawn back to the arrow's end)
+  # the string, pulled back to the arrow
   let ex = 34 * u
   let ey = y - 7.6 * u
   stroke(cx - ex, ey, cx, y + 20 * u, 3.4 * u)
   stroke(cx + ex, ey, cx, y + 20 * u, 3.4 * u)
-  # (the arrow)
+  # arrow
   stroke(cx, y + 20 * u, cx, y - 54 * u, 6 * u)
   stroke(cx, y - 54 * u, cx - 11 * u, y - 43 * u, 6 * u)
   stroke(cx, y - 54 * u, cx + 11 * u, y - 43 * u, 6 * u)
 
 proc spin*(cx, cy, size: int; c: Color) =
-  ## Something is on its way: a turning arc, a step every tenth of a second -- a page loading has the
-  ## graphics card and the processor to itself, not a wheel at 120 frames a second.
+  ## Loading spinner, ten steps per second. A 120 fps animation would take CPU and GPU time from the loading page.
   let r = float(size) / 2
   let w = max(1.6, r * 0.2)
   let a = if prefs.motion: float(ui.now div 100 mod 12) * PI / 6 else: 0.0
@@ -422,20 +416,20 @@ proc spin*(cx, cy, size: int; c: Color) =
   arc(float(cx), float(cy), r, a, a + PI * 0.6, w, c)
   if prefs.motion: wakeIn(100 - ui.now mod 100)
 
-const PressWait = 90               ## (ms; Android's own lists wait as long)
+const PressWait = 90               ## same delay in ms as Android lists
 
 proc pressYoung*(): bool =
-  ## A finger that came down a moment ago, and may be about to scroll.
+  ## True shortly after a touch, while it can still become a scroll.
   let since = heldFor()
   result = finger() and ui.mouseDown and since < PressWait
   if result: wakeIn(PressWait - since)
 
 proc pressSeen*(h: Hit): bool = h.down and not pressYoung()
-  ## What lies in a list shows that it is pressed once the finger rests on it. Shown at once, each scroll began with
-  ## a row that lit up and went out again.
+  ## Shows the pressed state of a list row after a short delay. Without it every scroll starts with a flash on the
+  ## touched row.
 
 proc iconButton*(key, glyph, tip: string; r: Rect; ink = Color(); on = false; enabled = true; size = 18; radius = 10.0): Press {.discardable.} =
-  ## A button that is an icon: its veil under the pointer, its name for a screen reader and as a tip.
+  ## Icon button with hover background, tooltip and accessibility label.
   let id = idOfLabel("icon:", key)
   let h = control(id, r, arButton, tip, enabled = enabled, focusable = false)
   if h.hover and canHover() and tip.len > 0: ui.tip = tr(tip)
@@ -445,20 +439,20 @@ proc iconButton*(key, glyph, tip: string; r: Rect; ink = Color(); on = false; en
   icon(glyph, r.x + r.w div 2, r.y + r.h div 2, dp(size), if enabled: c else: withAlpha(c, 82))
   (h.clicked, h.hover, h.down, h.held)
 
-# ---- a site's icon --------------------------------------------------------------------------------
+# ---- favicons ---------------------------------------------------------------------------------------------
 
 type SiteIcon = object
   pic: Bitmap
   asked: bool
 
 var
-  siteIcons: Table[string, SiteIcon]        # (by the icon's address)
+  siteIcons: Table[string, SiteIcon]        # by icon URL
   iconJobs = 0
 
 proc iconPath(url: string): string = dataDir() / "icons" / toHex(hash(url).uint64 and 0xFFFFFFFFFFFF'u64) & ".bin"
 
 var
-  hostIcons: Table[string, string]          # (a site's icon by its host, for lists that know only its address)
+  hostIcons: Table[string, string]          # host to icon URL, for lists without their own icon
   hostsRead = false
 
 proc hostsPath(): string = dataDir() / "icons" / "hosts.txt"
@@ -472,15 +466,15 @@ proc readHosts() =
       if at > 0: hostIcons[l[0 ..< at]] = l[at + 1 .. ^1]
       inc n
     if n > 2 * hostIcons.len + 200:
-      # (written a line at a time: put together once it has grown)
+      # append only, compacted when it gets large
       var all = ""
       for h, u in hostIcons: all.add h & "\t" & u & "\n"
       writeWhole(hostsPath(), all, sync = false)
   except CatchableError: discard
 
 proc keepIcon*(url, page, data: string; toDisk = true) =
-  ## The icon at `url` as the engine drew it (`data`: a PNG, in base 64), for the site of `page`: shown from now
-  ## on, and kept on the device (not a private space's).
+  ## Stores a favicon from the engine (`data` = base64 PNG) for the site of `page`. Saved on the device, except in
+  ## private spaces.
   let at = data.find(',')
   if at < 0: return
   let host = hostOf(page)
@@ -509,14 +503,13 @@ proc keepIcon*(url, page, data: string; toDisk = true) =
       j = nil)
 
 proc siteIcon*(url: string): Bitmap =
-  ## The picture at `url` (nil: not here yet, or none): from the device when it was seen before, else
-  ## fetched once, off the frame.
+  ## Favicon for `url` (nil = not available yet). Loaded from the cache or downloaded once, on a worker thread.
   if url.len == 0 or not url.startsWith("http"): return nil
   if siteIcons.hasKey(url): return siteIcons[url].pic
   if iconJobs >= 6:
     wakeIn(200)
     return nil
-  if siteIcons.len > 500: siteIcons.clear()          # (they are on the device: read again as they are seen)
+  if siteIcons.len > 500: siteIcons.clear()          # they are cached on disk and load again when needed
   siteIcons[url] = SiteIcon(asked: true)
   inc iconJobs
   let path = iconPath(url)
@@ -544,14 +537,13 @@ proc letterColor(host: string): Color =
   if pal.dark: hsl(h, 0.42, 0.44) else: hsl(h, 0.52, 0.48)
 
 proc placeOf*(url: string): string =
-  ## Where a page is, in words: its site, or this device.
-  ## On a search engine's page of answers, what was looked for.
+  ## Short label for a URL: the site, the search words for a results page, or "this device" for files.
   if url.startsWith("content:"): return tr("On this device")
   result = searched(url)
   if result.len == 0: result = hostOf(url)
 
 proc drawSite*(url, icon: string; r: Rect; dim = false) =
-  ## A site's icon in `r`: its own, or its first letter on a color of its own.
+  ## Draws the favicon in `r`, or the first letter on a color if there is none.
   if not hostsRead: readHosts()
   var b = siteIcon(icon)
   if b == nil and hostIcons.len > 0:
@@ -573,14 +565,14 @@ proc drawSite*(url, icon: string; r: Rect; dim = false) =
   let st = style(bold = true, size = float(r.h) * 0.62 / float(FontH) * 1.25)
   text(r.x + (r.w - textWidth(l, st)) div 2, r.y + (r.h - lineHeight(st)) div 2, l, color(255, 255, 255), st)
 
-const PhotoMark* = "photo:"          ## (an icon that is a photo of the person's: this, then its file's name)
+const PhotoMark* = "photo:"          ## prefix of a photo icon, followed by the file name
 
 proc photoDir*(): string = dataDir() / "spaces"
 
 proc isPhoto*(icon: string): bool = icon.startsWith(PhotoMark)
 
 proc drawPhoto*(icon: string; cx, cy, size: int; c: Color; radius = 0.5) =
-  ## The photo of `icon`, `size` wide, round (`radius`: of its width); as faint as `c` is.
+  ## Draws a photo icon with rounded corners (`radius` = part of the width) and the alpha of `c`.
   let r = rect(cx - size div 2, cy - size div 2, size, size)
   let b = pictureBitmap(photoDir() / icon[PhotoMark.len .. ^1], size, size)
   let rad = float(size) * radius
@@ -589,7 +581,7 @@ proc drawPhoto*(icon: string; cx, cy, size: int; c: Color; radius = 0.5) =
   if c.a < 255: roundRect(r, rad, withAlpha(pal.ground, (255 - int(c.a)) * 2 div 3))
 
 proc drawGlyph*(glyph: string; cx, cy, size: int; c: Color) =
-  ## One of the app's icons by its name, or an emoji.
+  ## Draws an app icon by name, or an emoji.
   if isPhoto(glyph): drawPhoto(glyph, cx, cy, size + dp(2), c, 0.28)
   elif iconIndex(glyph) >= 0: icon(glyph, cx, cy, size, c)
   else:
@@ -597,7 +589,7 @@ proc drawGlyph*(glyph: string; cx, cy, size: int; c: Color) =
     text(cx - textWidth(glyph, st) div 2, cy - lineHeight(st) div 2, glyph, c, st)
 
 proc drawRowIcon*(row: Row; r: Rect; dim = false) =
-  ## A tab's icon: the person's own for it, else its site's.
+  ## Tab icon: custom icon or favicon.
   if row.glyph.len > 0: drawGlyph(row.glyph, r.x + r.w div 2, r.y + r.h div 2, r.w, withAlpha(pal.ink, if dim: 130 else: 255))
   else: drawSite(if row.url.len > 0: row.url else: row.home, row.icon, r, dim)
 
@@ -606,7 +598,7 @@ const SpaceIcons* = ["house", "briefcase", "heart", "star", "code", "book-open",
   "palette", "rocket", "cat", "calendar", "mail", "globe", "layers", "circle"]
 
 proc drawSpaceIcon*(s: Space; cx, cy, size: int; c: Color) =
-  ## A space's icon: one of the app's, a photo or an emoji of the person's.
+  ## Space icon: app icon, photo or emoji.
   let n = if s.private: "venetian-mask" elif s.icon == "home" or s.icon.len == 0: "house" else: s.icon
   if isPhoto(n): drawPhoto(n, cx, cy, size + dp(6), c)
   elif iconIndex(n) >= 0: icon(n, cx, cy, size, c)
@@ -615,7 +607,7 @@ proc drawSpaceIcon*(s: Space; cx, cy, size: int; c: Color) =
     text(cx - textWidth(n, st) div 2, cy - lineHeight(st) div 2, n, c, st)
 
 proc ago*(at: int64): string =
-  ## How long ago, in a word.
+  ## Relative time, like "2 h".
   let s = nowSec() - at
   if s < 60: tr("now")
   elif s < 3600: $(s div 60) & " " & tr("min")
@@ -624,15 +616,15 @@ proc ago*(at: int64): string =
   else: fromUnix(at).local.format("yyyy-MM-dd")
 
 template dialogRoom*(body: untyped) =
-  ## A phone's dialogs are pages: with room at their edges, which a bare window has none of.
+  ## Phone dialogs are full pages and need padding, a bare window has none.
   let padWas = ui.m.pad
   if phoneWindow(): ui.m.pad = dp(16)
   body
   ui.m.pad = padWas
 
 template aboveKeys*(body: untyped) =
-  ## A menu that opens in here opens over the on-screen keyboard: the kit takes the window's whole height for
-  ## its room, and half of a text box's menu -- Paste with it -- was behind the keys.
+  ## Popup menus open above the on-screen keyboard. The kit uses the full window height, so half of a text menu,
+  ## including Paste, was behind the keyboard.
   block:
     let was = ui.h
     if ui.popup != 0:

@@ -1,4 +1,4 @@
-## Which release is newer, and what is taken from what it says of itself.  nim r tests/test_versions.nim
+## Version comparison and update info. nim r tests/test_versions.nim
 import std/[json, strutils]
 import ../src/qaws/versions
 
@@ -17,8 +17,8 @@ proc told(url: string; s = sum; page = Home & "/releases/tag/v9.0.0"): string =
 let good = Home & "/releases/download/v9.0.0/qaws-9.0.0-arm64-v8a.apk"
 doAssert readNewer(told(good), "arm64-v8a", Home) == Newer(version: "9.0.0", notes: "Better.", url: good, sum: sum,
                                                           page: Home & "/releases/tag/v9.0.0", size: 5)
-doAssert readNewer(told(good), "x86_64", Home).url == ""                        # (none for this device)
-doAssert readNewer(told(good, "12"), "arm64-v8a", Home).url == ""               # (no measure, no package)
+doAssert readNewer(told(good), "x86_64", Home).url == ""                        # no APK for this device type
+doAssert readNewer(told(good, "12"), "arm64-v8a", Home).url == ""               # no valid checksum, no download
 doAssert readNewer(told(good, "zz".repeat(32)), "arm64-v8a", Home).url == ""
 doAssert readNewer(told("https://example.com/qaws.apk"), "arm64-v8a", Home).url == ""
 doAssert readNewer(told(Home & ".example.com/releases/download/x.apk"), "arm64-v8a", Home).url == ""

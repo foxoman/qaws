@@ -1,5 +1,4 @@
-## The command bar: one field for an address, a search, an open tab, a page seen before, or anything
-## the browser does -- found together, the likeliest first.
+## Command bar: one field for URLs, search, open tabs, history and all browser commands, sorted by relevance.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -15,11 +14,11 @@ var
   hints: seq[string]
   hintsFor = ""
   hintJob: Job[HttpResponse]
-  typed = false               ## (something was typed since it opened)
+  typed = false               ## the user typed something
   typedAt = 0
-  siteNow: Site2             ## (the site searched: Tab was pressed on it, or its chip)
-  siteNear: Site2            ## (the one what is typed begins)
-  rates: Table[string, float]      # (the day's: what a dollar is in each money)
+  siteNow: Site2             ## active site search, after Tab or a tap on its chip
+  siteNear: Site2            ## site suggested for the typed text
+  rates: Table[string, float]      # today's exchange rates per USD
   ratesDay, ratesTried = 0'i64
   ratesJob: Job[HttpResponse]
   hearing = false
@@ -34,14 +33,14 @@ const MakeSigns = block:
   l
 
 proc ownSites*(): seq[Site2] =
-  ## The person's own words, as sites.
+  ## Custom shortcuts as sites.
   for l in prefs.quick: result.add site2Of(l)
 
 proc metSites*(): seq[Site2] =
   for l in prefs.sites: result.add site2Of(l)
 
 proc often(host: string): int =
-  ## How often a site was gone to, of the pages seen last.
+  ## Visits per site in recent history.
   var i = 0
   for v in history:
     if not inSpace(v.space): continue
@@ -52,9 +51,9 @@ proc often(host: string): int =
 proc nearSite(q: string): Site2 = siteFor(q, ownSites(), metSites(), often)
 
 proc coinNow*(): string =
-  ## The person's own money: as they said, else by the device's region.
+  ## Home currency: from the settings, else from the device region.
   if prefs.coin.len > 0: return prefs.coin
-  # (where the device's clock is set to, before the language it speaks)
+  # time zone first, then language
   const at = {"Muscat": "omr", "Dubai": "aed", "Riyadh": "sar", "Qatar": "qar", "Kuwait": "kwd", "Bahrain": "bhd", "Kolkata": "inr", "Calcutta": "inr", "Karachi": "pkr", "Dhaka": "bdt",
               "Manila": "php", "Cairo": "egp", "Amman": "jod", "Baghdad": "iqd", "London": "gbp", "Istanbul": "try", "Colombo": "lkr", "Kathmandu": "npr", "Tokyo": "jpy", "Shanghai": "cny"}
   if zone.len == 0: zone = ask("zone")
@@ -73,7 +72,7 @@ proc coinNow*(): string =
 proc ratesFile(): string = dataDir() / "rates.json"
 
 proc askRates(again = 0) =
-  ## The day's rates, asked for when money is first typed that day; kept, for when there is no network.
+  ## Loads the daily rates the first time a currency is typed that day. Cached for offline use.
   let today = getTime().toUnix div 43_200
   if rates.len == 0:
     try: rates = ratesOf(readFile(ratesFile()))
@@ -97,7 +96,7 @@ proc askRates(again = 0) =
 proc canHear*(): bool = ask("hears") == "1"
 
 proc hear*() =
-  ## What is said, typed: the device's own recognizer listens.
+  ## Voice input with the device's speech recognizer.
   if hearing:
     hearing = false
     ask("hear", "0")
@@ -109,7 +108,7 @@ proc hear*() =
   else: askSystem(spMicrophone)
 
 proc heard*(j: JsonNode) =
-  ## Some of it came, or all.
+  ## Partial or final speech result.
   if not barOpen: return
   let t = j{"text"}.getStr
   if t.len > 0:
@@ -122,11 +121,10 @@ proc heard*(j: JsonNode) =
   ui.redraw = true
 
 proc askHints(q: string) =
-  ## The search engine's suggestions, asked a moment after the typing stops; nothing of a private
-  ## space's is sent.
+  ## Requests search suggestions after a short pause in typing. Never in private spaces.
   if m.cur.private or q.len < 2 or siteNow.url.len > 0 or secretish(q) or q[0] in {':', '!'}: return
   if prefs.ahead:
-    # (the connection made while the rest is typed: the page begins sooner)
+    # preconnect while the user is still typing
     let to = if looksLikeUrl(q): toUrl(q) else: go(q, prefs.engine, prefs.ownSearch)
     let h = hostOf(to)
     if h.len > 3 and '.' in h: ask("warm", "https://" & h & "/")
@@ -145,22 +143,22 @@ proc askHints(q: string) =
   hintJob = j
 
 var
-  copied: tuple[at: int64, url: string]        # (the link on the clipboard as the bar was opened)
-  copiedDone: int64                            # (the one gone to already)
+  copied: tuple[at: int64, url: string]        # link found on the clipboard when the bar opened
+  copiedDone: int64                            # already used
 
 proc lookCopied() =
   let t = ask("copied").split('\t', 1)
   copied = (0'i64, "")
   if t.len < 2: return
   let at = try: parseBiggestInt(t[0]).int64 except ValueError: 0
-  # (one of the last hour: an older one is not what is on the person's mind)
+  # only offer links copied within the last hour
   if at == copiedDone or epochTime().int64 - at div 1000 > 3600: return
   let a = activeId()
   if t[1].len > 0 and a > 0 and rowUrl(a) == t[1]: return
   copied = (max(at, 1), t[1])
 
 proc gather(q: string) =
-  ## What answers `q`.
+  ## Builds the results for `q`.
   found.setLen(0)
   let t = epochTime().int64
   let words = q.strip
@@ -169,7 +167,7 @@ proc gather(q: string) =
   var had: HashSet[string]
   siteNear = Site2()
   if siteNow.url.len > 0:
-    # (inside a site: its own search, and the pages seen there)
+    # site search: its own search and matching history
     if not empty: found.add Found(kind: fkGo, title: words, detail: searchIn(siteNow, words), score: 300)
     else: found.add Found(kind: fkGo, title: siteNow.name, detail: homeOf(siteNow), score: 300)
     let h = hostOf(siteNow.url)
@@ -213,11 +211,11 @@ proc gather(q: string) =
     let (qu, qw) = quickTo(words, prefs.quick)
     if qu.len > 0: found.add Found(kind: fkGo, title: qw, detail: qu, score: 160)
     if not url and words.len >= 12 and ' ' in words and (words.endsWith("?") or words.endsWith("؟")):
-      # (a question: a helper may answer it better than a list of pages)
+      # a question: offer the assistant
       found.add Found(kind: fkGo, title: tr("Ask") & " " & Helpers[clamp(prefs.helper, 0, Helpers.high)][0], detail: askUrl(words), score: 30)
     if url: found.add Found(kind: fkGo, title: shown(toUrl(words)), detail: toUrl(words), score: 120)
     found.add Found(kind: fkSearch, title: w, detail: Engines[e].name, id: e, score: if url: 7.0 elif w != words: 100.0 else: 40.0)
-  # the tabs open, every space's
+  # open tabs of all spaces
   template tab(r: Row; s: int; k: FoundKind; bonus: float) =
     if not r.folder and not (s == m.at and r.id == activeId() and empty):
       let f = max(fits(sq, r.label), fitsUrl(sq, r.url) * 0.9)
@@ -232,7 +230,7 @@ proc gather(q: string) =
     for r in m.spaces[s].today: tab(r, s, fkTab, 3.2)
     for r in m.spaces[s].pinned: tab(r, s, fkPinned, 2.4)
   if not empty:
-    # the pages seen
+    # history
     var n = 0
     for v in history:
       if n > 240: break
@@ -242,14 +240,14 @@ proc gather(q: string) =
         inc n
         found.add Found(kind: fkHistory, title: (if v.title.len > 0: v.title else: shown(v.url)), detail: v.url,
           score: f * 3.2 + recent(v.at, t, v.count) * 2.2 + picks.known(words, v.url) - (if v.url.len > 90: 2.0 else: 0.0))
-    # what the browser does
+    # commands
     for i, a in Acts:
       let f = max(fits(sq, tr(a.name)), max(fits(sq, a.name), fits(sq, a.also) * 0.8))
       if f > 0: found.add Found(kind: fkAction, title: a.name, detail: a.keys, icon: a.icon, id: i, score: f * 4.6 + picks.known(words, "act:" & a.name) +
-        # (its name begun: that is what is meant, before a search for the word)
+        # the name starts with the typed text: show it before the web search
         (if words.len >= 4 and (a.name.toLowerAscii.startsWith(words.toLowerAscii) or tr(a.name).startsWith(words)): 110.0 else: 0.0))
     for i, x in AllSettings:
-      # (one that is a command by the same name is there already)
+      # already listed as a command
       if x.title == "Bring Passwords...": continue
       let f = settingFits(sq, x)
       if f > 0: found.add Found(kind: fkSetting, title: x.title, detail: SetTabs[x.tab], icon: "settings", id: i, score: f * 3.4 + picks.known(words, "set:" & x.title) +
@@ -277,12 +275,12 @@ proc gather(q: string) =
     for i in [acSettings, acAddons, acNewSpace]:
       for k, a in Acts:
         if a.kind == i: found.add Found(kind: fkAction, title: a.name, detail: a.keys, icon: a.icon, id: k, score: 0.2)
-  # the tabs open on the person's other devices
+  # tabs from the user's other devices
   for d in others:
     for x in d.tabs:
       let f = if empty: 0.0 else: max(fits(sq, x.title), fitsUrl(sq, x.url) * 0.9)
       if f > 0 and x.url notin had: found.add Found(kind: fkFar, title: (if x.title.len > 0: x.title else: shown(x.url)), detail: x.url, icon: d.name, score: f * 4.6 + recent(x.at, t, 1))
-  # (one page that is a favorite, a pinned tab and an open one too is said once: the likeliest of them)
+  # remove duplicates of the same page, keep the best one
   var best: Table[string, int]
   for i, f in found:
     if f.kind notin {fkFav, fkTab, fkPinned}: continue
@@ -296,9 +294,8 @@ proc gather(q: string) =
   found.rank(if fingers(): 7 else: 8)
 
 proc sure(q: string): string =
-  ## The page Enter would go to, when there is little doubt of it: a site one is often at, its name begun, or its
-  ## address written whole. Nothing with words of its own in it (a search, a form), nothing that would change
-  ## something by being opened.
+  ## The page to preload before Enter: a site visited often, or a complete URL. Never a URL with a query or one that
+  ## could change something.
   if found.len == 0 or q.len < 2: return
   let f = found[0]
   if f.kind notin {fkHistory, fkGo}: return
@@ -316,7 +313,7 @@ proc sure(q: string): string =
 var fieldId: Id
 
 proc wordsNow(): string =
-  ## What is in the field, with the word a phone's keyboard still holds: found letter for letter as it is typed.
+  ## Text of the field, including what the phone keyboard is still composing.
   if barOpen: withWord(fieldId, barText) else: barText
 
 proc take(f: Found; behind: bool) =
@@ -331,7 +328,7 @@ proc take(f: Found; behind: bool) =
       if l != nil and l.started and not l.asleep: go(a, u)
       changed()
     else: newTab(u, front = not behind)
-  # (in a private space nothing is learnt of what is typed)
+  # private space: do not learn from the input
   proc learn(what: string) =
     if m.cur.private: return
     picks.learn(q, what)
@@ -339,7 +336,7 @@ proc take(f: Found; behind: bool) =
   siteNow = Site2()
   case f.kind
   of fkSite:
-    # (not gone to: searched, once there are words for it)
+    # not opened: search instead, if there are words
     barOpen = true
     siteNow = site2Of(f.detail)
     barText = ""
@@ -381,7 +378,7 @@ proc take(f: Found; behind: bool) =
     tell2("Copied")
 
 proc drawBar*() =
-  ## The command bar over everything, while it is open.
+  ## Draws the command bar.
   if not barOpen:
     dropAhead()
     if hearing: hear()
@@ -401,13 +398,13 @@ proc drawBar*() =
   pushLayer(LayerDialog)
   let t = animated(1.0, 140, "qaws:bar:" & $barFor, start = 0)
   fill(rect(0, 0, ui.w, ui.h), color(0, 0, 0, int(float(if pal.dark: 110 else: 56) * t)))
-  # (on a phone it stands on the keyboard, the likeliest nearest to it: the thumb is there already)
+  # phone: the bar sits above the keyboard with the best result closest to the thumb
   let low = phoneNow
   let fh = dp(if low: 60 else: 58)
   let rh = dp(if low: 48 elif fingers(): 50 else: 44)
   if ui.composing.len > 0 and ui.focus == fieldId: typed = true
   let q = wordsNow()
-  let ask = if typed or barFor == 0: q else: ""       # (an address to change: what is open, till it is changed)
+  let ask = if typed or barFor == 0: q else: ""       # editing a URL: show the default list until the user types
   if ask != foundFor or foundOf != m.spaces.len:
     let keep = if ask == foundFor: pick else: 0
     foundFor = ask
@@ -416,7 +413,7 @@ proc drawBar*() =
     pick = keep
     if typed: typedAt = ui.now
   if typedAt > 0 and barFor == 0:
-    # (the typing stopped for a moment on a page there is little doubt of: it is begun now)
+    # typing paused and the target is clear: preload it
     if ui.now - typedAt < 180: wakeIn(181 - (ui.now - typedAt))
     else:
       typedAt = 0
@@ -437,7 +434,7 @@ proc drawBar*() =
   if low: sheet(r, 20) else: floating(r, 20)
   let fy = if low: r.y + r.h - foot - fh else: r.y
   if accessOn: accessBegin(arDialog, "Command bar", r, id, {asModal})
-  # the field
+  # input field
   var leaveSite, enterSite = false
   let icoR = rtl(rect(r.x + dp(20), fy, dp(20), fh), r)
   if siteNow.url.len > 0: drawSite(homeOf(siteNow), "", rect(icoR.x, fy + (fh - dp(20)) div 2, dp(20), dp(20)))
@@ -449,14 +446,14 @@ proc drawBar*() =
               else: rowUrl(f.id)
     drawSite(its, (if f.kind == fkFar: "" else: f.icon), rect(icoR.x, fy + (fh - dp(20)) div 2, dp(20), dp(20)))
   else: icon(if barFor > 0: "globe" else: "search", icoR.x + dp(10), fy + fh div 2, dp(20), pal.soft)
-  # (the site searched, before the words; the one what is typed begins, after them: a press or Tab goes in)
+  # chips: the active site search before the text, the suggested one after it (tap or Tab)
   let small0 = style(bold = true, size = 0.9)
   let inW = if siteNow.url.len > 0: min(textWidth(siteNow.name, small0) + dp(24), r.w div 3) else: 0
   let chip = if siteNow.url.len == 0 and siteNear.url.len > 0 and typed: tr("Search") & " " & siteNear.name else: ""
   let chipW = if chip.len > 0: min(textWidth(chip, small0) + dp(if phoneNow or not canHover(): 24 else: 62), r.w div 2) else: 0
   if hearsAsked != 2: (if hearsAsked == 0: hearsNow = canHear()); hearsAsked = 2
   let micW = if hearsNow and (q.len == 0 or hearing): dp(44) else: 0
-  # (a code read with the camera, for one who holds the device in the hand)
+  # QR scanner button, for handheld devices
   let scanW = if q.len == 0 and not hearing and siteNow.url.len == 0 and not canHover(): dp(44) else: 0
   let fx = r.x + dp(48) + (if inW > 0: inW + dp(8) else: 0)
   let fieldW = r.w - dp(60) - (if inW > 0: inW + dp(8) else: 0) - (if chipW > 0: chipW + dp(6) else: 0) - micW - scanW
@@ -488,7 +485,7 @@ proc drawBar*() =
   let bare = ControlStyle(face: paint(pal.card, pal.card), selected: paint(pal.card, pal.card), ink: pal.ink, radius: 10)
   styled(fieldStyle, bare):
     var did = false
-    # (an address's keyboard, as other browsers ask for: none that puts a space after a dot, or a word right)
+    # URL keyboard: no auto space after a dot and no autocorrect
     textKeyboard((if siteNow.url.len > 0: kbText else: kbUrl), (if siteNow.url.len > 0: keSearch else: keGo), kcNone)
     accessName(tr("Search or enter an address"))
     aboveKeys: did = edit(barText, w = fieldW, h = fh - dp(16), hint = (if q.len > 0: "" elif hearing: tr("Listening...") elif siteNow.url.len > 0: tr("What to look for") else: tr("Search, or enter an address")), style = style(size = if low: 1.08 else: 1.2))
@@ -501,7 +498,7 @@ proc drawBar*() =
   if barFresh:
     barFresh = false
     ui.focus = fid
-    var st = state(fid)                         # (an address all chosen: what is typed takes its place)
+    var st = state(fid)                         # select the whole URL so typing replaces it
     st.anchor = 0
     st.caret = barText.len
     state(fid) = st
@@ -528,7 +525,7 @@ proc drawBar*() =
       elif barText.strip.len > 0: take(Found(kind: fkGo, detail: go(barText, prefs.engine, prefs.ownSearch)), false)
       else: barOpen = false
     elif ui.pressed and not mouseIn(r) and takeAnyPress(): barOpen = false
-  # what is found
+  # results
   if n > 0: fill(rect(r.x + dp(14), (if low: fy else: r.y + fh), r.w - dp(28), max(1, dp(1))), withAlpha(pal.ink, 22))
   var y = if low: fy - dp(7) - rh else: r.y + fh + dp(7)
   for k in 0 ..< n:
@@ -561,7 +558,7 @@ proc drawBar*() =
     else: drawSite(rowUrl(f.id), f.icon, ir)
     let small = style(size = 0.9)
     let kind = case f.kind
-               of fkTab, fkPinned, fkFav: (if phoneNow and textScale() > 120: "" else: tr("Switch to Tab"))     # (its name first)
+               of fkTab, fkPinned, fkFav: (if phoneNow and textScale() > 120: "" else: tr("Switch to Tab"))     # name first
                of fkSearch: tr("Search") & " " & f.detail
                of fkAction: (if phoneNow: "" else: f.detail)
                of fkSpace: tr("Space")

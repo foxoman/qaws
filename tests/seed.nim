@@ -1,4 +1,4 @@
-## A person's Qaws, made up: for the desktop stand-in's pictures (QAWS_DATA=DIR; nim r tests/seed DIR).
+## Creates demo data for screenshots with the desktop mock (QAWS_DATA=DIR; nim r tests/seed DIR).
 import std/[os, json]
 import ../src/qaws/model
 let dir = paramStr(1)

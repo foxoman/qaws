@@ -1,4 +1,4 @@
-## Each space shows what was opened, kept and closed in it, and no other's.
+## Every space has its own history, downloads and closed tabs.
 ##   nim r tests/test_spaces.nim
 import std/[os, sequtils, strutils, times]
 import ../src/qaws/[model, omni, state, engine, acts]
@@ -8,7 +8,7 @@ removeDir(home)
 createDir(home / "state")
 putEnv("QAWS_DATA", home)
 
-# ---- what an older Qaws kept, that did not say whose ----
+# ---- migration of data without a space ----
 let now = getTime().toUnix
 block:
   var o = start()
@@ -25,7 +25,7 @@ block:
 let (one, two) = (0, 1)
 m.at = one
 
-# ---- what is closed in a space is brought back in it, and not from another ----
+# ---- reopening a closed tab stays in its space ----
 let a = m.addTab("https://a.test/", "A", space = one)
 let b = m.addTab("https://b.test/", "B", space = two)
 let b2 = m.addTab("https://b2.test/", "B2", space = two)
@@ -41,18 +41,18 @@ m.at = two
 reopen()
 doAssert m.archive.len == 0 and m.at == two and m.cur.today.anyIt(it.url == "https://b.test/")
 
-# ---- an undo brings its own tab, whatever was closed after it ----
+# ---- undo restores the right tab, even if others were closed after it ----
 closeRow(b2)
 closeRow(a)
 comeBack(b2)
 doAssert m.cur.today.anyIt(it.url == "https://b2.test/") and m.archive.len == 1 and m.archive[0].row.id == a
 
-# ---- the tabs last used ----
+# ---- recent tabs ----
 let shown = m.addTab("https://c.test/", "C", space = one)
 show(shown)
 doAssert m.at == one
 for id in recentNow(20): doAssert m.find(id).space == one, "another space's tab among the last used"
-# (a favorite is every space's, but was used where it was used)
+# favorites are shared, but their use counts for the space they were opened in
 let fav = m.addTab("https://fav.test/", "F", space = one)
 m.move(fav, scFavorites, 0, 0)
 show(fav)
@@ -67,7 +67,7 @@ prefs.ownPast = false
 doAssert recentNow(20).anyIt(m.find(it).space == two) and inSpace(m.spaces[two].id)
 prefs.ownPast = true
 
-# ---- many brought back while one is in another space ----
+# ---- reopen several tabs while in another space ----
 m.at = two
 let had = m.spaces[one].today.mapIt(it.url)
 var gone: seq[int]
@@ -77,13 +77,13 @@ doAssert m.spaces[one].today.len == 0 and m.at == two
 comeBack(gone)
 doAssert m.at == two and m.spaces[one].today.mapIt(it.url) == had
 
-# ---- a page that never was one is not among the closed ----
+# ---- a tab without a page is not in the closed list ----
 let e = m.addTab("https://empty.test/", "", space = one)
 let was = m.archive.len
 closeRow(e, quiet = true, kept = false)
 doAssert m.archive.len == was and not m.has(e)
 
-# ---- a private space's favorite is kept no more than its tabs ----
+# ---- favorites of a private space are not saved ----
 block:
   newPrivate()
   let at = m.at
@@ -97,7 +97,7 @@ block:
   doAssert not m.has(p) and m.favs.len == n - 1 and m.has(fav) and "secret.test" notin m.toText
   m.at = one
 
-# ---- full: the busy space's oldest goes ----
+# ---- full: remove the oldest entry of the busiest space ----
 m.archive.setLen(0)
 let q = m.addTab("https://quiet.test/", "Q", space = two, front = false)
 m.close(q)

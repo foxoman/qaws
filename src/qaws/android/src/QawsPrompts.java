@@ -14,9 +14,8 @@ import org.mozilla.geckoview.GeckoSession;
 import org.mozilla.geckoview.GeckoSession.PromptDelegate;
 import org.mozilla.geckoview.GeckoSession.PromptDelegate.PromptResponse;
 
-/** What a page asks the person -- an alert, a choice of a list, a name and a password, a date, a
- *  color, files, may it use the camera -- told to the app ("ask": its kind and what it needs), which
- *  shows it in its own look and answers.
+/** Page prompts: alert, select, login, date, color, file and permission. Sent to the app as "ask" with type and
+ *  data. The app draws them and sends the answer.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 final class QawsPrompts {
@@ -26,7 +25,8 @@ final class QawsPrompts {
 
   static String s(String x) { return x == null ? "" : x; }
 
-  /** `p` asked of the app: what it answers through `r` ("ok" false, or anything wrong: dismissed). */
+  /** Sends prompt `p` to the app and completes it with the answer `r`. If "ok" is false or something fails, it is
+   *  dismissed. */
   static GeckoResult<PromptResponse> ask(Qaws.Tab t, final PromptDelegate.BasePrompt p, JSONObject o, final Reply r) {
     final GeckoResult<PromptResponse> res = new GeckoResult<PromptResponse>();
     final int id = Qaws.ask(a -> {
@@ -150,7 +150,7 @@ final class QawsPrompts {
         return ask(t, p, Qaws.j("kind", "pickplace", "users", l), a -> p.confirm(p.options[a.optInt("at")]));
       }
       @Override public GeckoResult<PromptResponse> onCreditCardSave(GeckoSession g, AutocompleteRequest<Autocomplete.CreditCardSaveOption> p) {
-        return GeckoResult.fromValue(p.dismiss());            // (Qaws keeps no cards)
+        return GeckoResult.fromValue(p.dismiss());            // credit cards are not saved
       }
       @Override public GeckoResult<PromptResponse> onSelectIdentityCredentialProvider(GeckoSession g, IdentityCredential.ProviderSelectorPrompt p) {
         JSONArray l = new JSONArray();
@@ -168,9 +168,9 @@ final class QawsPrompts {
     };
   }
 
-  // ---- may the page use... --------------------------------------------------------------------------
+  // ---- site permissions ---------------------------------------------------------------------------
 
-  /** What a site may ask for, in the app's word for it; "" for what is not asked of the person. */
+  /** App name of a permission, empty for the ones the user is not asked about. */
   private static String word(int p) {
     switch (p) {
       case GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION: return "place";
@@ -183,7 +183,7 @@ final class QawsPrompts {
     }
   }
 
-  /** What the site on `t` was allowed or refused before, told to the app: "perms". */
+  /** Sends the saved permissions of the site in `t` to the app, event "perms". */
   static void perms(final Qaws.Tab t) {
     Qaws.runtime.getStorageController().getPermissions(t.url, t.profile.length() == 0 ? null : t.profile, t.priv).accept(l -> {
       JSONArray a = new JSONArray();
@@ -198,7 +198,7 @@ final class QawsPrompts {
     }, x -> Qaws.trouble("site permissions", x));
   }
 
-  /** One of them turned round. */
+  /** Changes one saved permission. */
   static void perm(Qaws.Tab t, int i, boolean on) {
     if (i < 0 || i >= t.perms.size()) return;
     int v = on ? GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW : GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY;
@@ -245,7 +245,7 @@ final class QawsPrompts {
           if (a.checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) need.add(p);
         if (need.isEmpty()) { cb.grant(); return; }
         a.requestPermissions(need.toArray(new String[0]), 4711);
-        // (the activity is the kit's: its answer is read here, once the system's question has gone)
+        // The activity belongs to the kit, so check the result after the system dialog is closed.
         final int[] turns = {0};
         final boolean[] left = {false};
         Qaws.ui.postDelayed(new Runnable() { public void run() {

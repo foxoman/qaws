@@ -1,6 +1,5 @@
-## The pages of the app's own, in the page's place: the library (what was closed, seen, downloaded,
-## written, the passwords), settings, add-ons, the reader, a note, the first run's welcome -- and the
-## cards where a space and a site get their own look.
+## Full page panels: library (closed tabs, history, downloads, notes, passwords), settings, add-ons, reader, notes and
+## welcome, plus the editors for space and site styles.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -32,13 +31,13 @@ var
   emojiEdit = ""
   quickWord, quickTo = ""
   liveUrl = ""
-  hueAt = 0                        # (which of a space's colors the strip changes)
+  hueAt = 0                        # which color of the space the slider changes
 
 proc frame0*(r: Rect) =
   roundRect(r, dpf(12), pal.card)
 
 proc title0*(r: Rect; s: string; glyph = ""): Rect =
-  ## A panel's title and its way out; what is left under them.
+  ## Panel header with title and close button. Returns the area below it.
   let edge = dp(if phoneNow: 14 else: 22)
   let bar = rect(r.x + edge, r.y + dp(if phoneNow: 4 else: 10), r.w - 2 * edge, dp(48))
   let st = style(bold = true, size = 1.5)
@@ -48,9 +47,9 @@ proc title0*(r: Rect; s: string; glyph = ""): Rect =
   rect(r.x + edge, r.y + top, r.w - 2 * edge, r.h - top)
 
 proc strip(names, glyphs: openArray[string]; at: var int; key: string): bool =
-  ## A page's parts where there is no room for them side by side: an icon each, its name under it.
+  ## Tabs of a panel in a narrow window: icon with its label below.
   let r = place(0, max(dp(58), dp(40) + lineHeight(style(size = 0.72))), fill = true)
-  # (each as wide as its name, and a like share of what is left: a long one is not cut beside a short one)
+  # label width plus an equal share of the free space, so long labels are not cut
   let size = if names.len > 6: 0.64 else: 0.72
   var left = r.w
   for n in names: left -= textWidth(tr(n), style(bold = true, size = size)) + dp(2)
@@ -75,14 +74,14 @@ proc strip(names, glyphs: openArray[string]; at: var int; key: string): bool =
       at = i
       result = true
 
-# ---- the library ------------------------------------------------------------------------------------
+# ---- library ----------------------------------------------------------------------------------------------
 
 proc readLogins() =
   loginsNow = try: parseJson(ask("logins")) except CatchableError: newJArray()
   placesNow = try: parseJson(ask("places")) except CatchableError: newJArray()
 
 proc lockLogins*() =
-  ## What is kept for forms is behind its lock again, and not in memory.
+  ## Locks the saved form data and removes it from memory.
   if not loginsOpen: return
   loginsOpen = false
   loginShown = ""
@@ -91,23 +90,23 @@ proc lockLogins*() =
   placesNow = newJArray()
 
 proc loginsShown*(): bool =
-  ## Passwords or addresses are on the screen. Left for something else, they are locked.
+  ## Passwords or addresses are visible. They are locked when the user leaves this view.
   result = loginsOpen and onTop == pnLibrary and libTab == ltPasswords
   if loginsOpen and not result: lockLogins()
 
 proc manyPasts(): bool = prefs.ownPast and m.spaces.len > 1
-  ## Whether each space has a past of its own, and there is more than one.
+  ## True if data is separated per space and there is more than one space.
 
 proc listed(space: RowId): bool = libAll or not manyPasts() or space == m.cur.id
-  ## Whether what is of that space is in the list on the screen.
+  ## True if items of that space are visible in the current list.
 
 const NothingKept = "Nothing from this space is kept after you close it"
 
 proc ghost(): bool = m.cur.private and manyPasts() and not libAll
-  ## Whether the list is a private space's own.
+  ## True if the list belongs to a private space.
 
 proc spaceWords(id: RowId): string =
-  ## Whose it is, under a line of every space's: first, for a long address is cut at its end.
+  ## Space name for the lists with all spaces. It comes first, because a long URL is cut at the end.
   if not libAll or not manyPasts(): return
   for s in m.spaces:
     if s.id == id: return s.name & " · "
@@ -135,7 +134,7 @@ proc library*(r: Rect) =
         let was = m.archive
         m.archive.keepItIf(not listed(it.space))
         changed()
-        forgetDays(modelFile())            # (what is cleared is in no copy of the days before either)
+        forgetDays(modelFile())            # remove it from the daily copies too
         tell2("Archive cleared", proc () = (m.archive = was; changed()))
     of ltHistory:
       if button("Clear", enabled = history.anyIt(listed(it.space))):
@@ -218,7 +217,7 @@ proc library*(r: Rect) =
     if downs.len == 0: emptyState("", tr("Nothing here"), h = dp(160), detail = tr("What you download goes to the device's Downloads."))
     else:
       beginScroll(h, "qaws:lib", framed = false)
-      # (by the day they came)
+      # grouped by date
       let today = int64(epochTime()) div 86400
       var part = -1
       for i in 0 ..< downs.len:
@@ -261,7 +260,7 @@ proc library*(r: Rect) =
       if gone >= 0:
         let i0 = gone
         asks.add Asked(kind: "confirm", j: %*{"title": tr("Delete this easel?"), "text": tr("What is drawn on it goes too.")}, at: ui.now, text: $m.easels[i0].id, text2: "drop-easel")
-  of ltNotes: discard          # (their own page: qaws/notes)
+  of ltNotes: discard          # has its own panel: qaws/notes
   of ltPasswords:
     let part = addr keptCopy(keptPart, keptPart)
     if segmented(["Passwords", "Addresses"], part[], w = min(area.w, dp(360))): keptPart = part[]
@@ -353,7 +352,7 @@ proc library*(r: Rect) =
         loginsNow = l
   discard popFrame()
 
-# ---- the add-ons --------------------------------------------------------------------------------------
+# ---- add-ons ----------------------------------------------------------------------------------------------
 
 type PickedAddon = tuple[name, slug, about: string]
 
@@ -381,7 +380,7 @@ proc pickedHere(p: PickedAddon): bool =
     if a.name.toLowerAscii.startsWith(p.name.toLowerAscii): return true
 
 proc putIn(l: openArray[PickedAddon]) =
-  ## Each of these that is not here asked for: Mozilla's file, its permissions shown first.
+  ## Installs the missing ones from Mozilla. The permissions are shown first.
   for p in l:
     if not pickedHere(p): ask("ext.install", "https://addons.mozilla.org/firefox/downloads/latest/" & p.slug & "/latest.xpi")
 
@@ -465,14 +464,14 @@ proc addonsPanel*(r: Rect) =
         addonUrl = ""
   discard popFrame()
 
-# ---- the settings --------------------------------------------------------------------------------------
+# ---- settings ---------------------------------------------------------------------------------------------
 
-var spotAt = -1                   # (when the setting looked for was drawn first)
+var spotAt = -1                   # `ui.now` when the searched setting was first drawn
 
 proc spot*(title: string) =
-  ## (the setting that was looked for is the next one: brought into sight, and marked for a moment)
+  ## Call before a setting: scrolls to it and highlights it if it was opened from the search.
   if setTo != title: return
-  # (counted from its first frame: a slow device makes that later than the time it is brought into sight in)
+  # start the time at the first frame, otherwise it runs out before the scroll on slow devices
   if spotAt != setToAt: (setToAt = ui.now; spotAt = setToAt)
   let age = ui.now - setToAt
   if age > 2600:
@@ -485,13 +484,13 @@ proc spot*(title: string) =
   wakeIn(30)
 
 proc pick*(title: string; v: var int; names: openArray[string]; glyph = ""): bool =
-  ## A setting of a few, its choices beside its name.
+  ## Setting with a few choices next to its label.
   spot(title)
   var w = dp(12)
   for n in names: w += textWidth(tr(n)) + dp(30)
   let into = dp(14) + (if glyph.len > 0: dp(34) else: 0)
   let menu = w > cellRoom() * 58 div 100 or textWidth(tr(title)) > cellRoom() - w - into - dp(20)
-  # (a long name: a little smaller, then on two lines, before it is cut)
+  # long label: smaller text first, then two lines, then cut
   let st = style(size = 0.94)
   let nw = if menu: min(textWidth(tr(names[clamp(v, 0, names.high)]), st), cellRoom() div 2) else: 0
   let room1 = cellRoom() - nw - into - dp(48)
@@ -501,7 +500,7 @@ proc pick*(title: string; v: var int; names: openArray[string]; glyph = ""): boo
   let x = r.x + into
   if glyph.len > 0: icon(glyph, rtl(rect(r.x + dp(14), r.y, dp(20), r.h), r).x + dp(10), r.y + r.h div 2, dp(18), pal.soft)
   if menu:
-    # (no room for them all: the one chosen, the others in a menu)
+    # not enough room: use a dropdown
     let h = control(idOfLabel("qaws:pick", title), r, arButton, title, names[clamp(v, 0, names.high)], focusable = false)
     if pressSeen(h) or (h.hover and canHover()): fill(r, onGround(if pressSeen(h): 20 else: 9))
     let now = tr(names[clamp(v, 0, names.high)])
@@ -524,7 +523,7 @@ proc pick*(title: string; v: var int; names: openArray[string]; glyph = ""): boo
   let room = r.w - w - into - dp(20)
   say(x, midY(r), tr(title), pal.ink, w = room)
   pushFrame(rect(r.x + r.w - w - dp(10), r.y + dp(8), w, 0))
-  # (bound to a place of its own: `v` may be one the frame made)
+  # bind it to a persistent copy, `v` may be a temporary of this frame
   var kept {.global.}: Table[string, ref int]
   let k = kept.mgetOrPut(title, nil).addr
   if k[] == nil: k[] = new int
@@ -534,12 +533,12 @@ proc pick*(title: string; v: var int; names: openArray[string]; glyph = ""): boo
   discard popFrame()
 
 proc sw*(title: string; v: var bool; glyph = ""; about = ""): bool =
-  ## The kit's row with a switch: a long name, and what it is about, go on in more lines before the switch.
+  ## Kit switch row with wrapping for a long label and description.
   spot(title)
   tableSwitch(title, v, subtitle = (if about.len > 0: tr(about) else: ""))
 
 template inGroup*(h: int; body: untyped) =
-  ## (a field or a slider in a group's box, with the room its rows have)
+  ## padding for a text field or slider inside a group card
   block:
     let r = place(0, h, fill = true)
     pushFrame(rect(r.x + dp(14), r.y + dp(5), r.w - dp(28), 0))
@@ -547,7 +546,7 @@ template inGroup*(h: int; body: untyped) =
     discard popFrame()
 
 proc go0*(title: string; detail = ""; subtitle = ""; key = ""): bool =
-  ## A row that is pressed.
+  ## Clickable row.
   spot(title)
   tableRow(tr(title), detail = detail, subtitle = subtitle, lines = 3, accessory = taChevron, key = (if key.len > 0: key else: title)).clicked
 
@@ -556,10 +555,10 @@ proc told*(changed0: bool) =
     prefsChanged()
     tellEngine(isDark())
 
-var fellBefore = -1               # how often the app fell in the last week (-1: not asked yet)
+var fellBefore = -1               # crashes in the last week (-1 = not loaded)
 
 proc diagnostics*(): string =
-  ## What to send when something is wrong: no address, no title, nothing typed.
+  ## Text for a bug report. No URLs, no titles and nothing the user typed.
   result = "Qaws " & Version & "\nEngine: GeckoView " & (if engineVersion.len > 0: engineVersion else: "not started") &
     "\nDevice: " & deviceName() & "\nDrawn by: " & gpuDescription() & "\nWindow: " & $ui.w & " x " & $ui.h & ", density " & $pxScale & " x " & formatFloat(ui.k, ffDecimal, 2) &
     "\nMemory: " & $(deviceMemory() div 1048576) & " MB in the device, pressure " & $memoryPressure() &
@@ -594,13 +593,13 @@ const MoreLists* = [
   ("OISD Small", "https://small.oisd.nl/"),
   ("Dangerous Sites (URLhaus)", "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-hosts.txt"),
   ("Social Media Buttons", "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/social-only/hosts")]
-  ## Lists one may add: each a hosts file, or an ad blocker's of whole sites.
+  ## Extra block lists, in hosts or ad blocker format.
 
 proc updateList() =
   let us = @[MoreLists[0][1]] & prefs.lists
   tell2(if us.len > 1: "Getting the newest lists" else: "Getting the newest list")
   listJob = job(proc (): HttpResponse {.gcsafe.} =
-      # (one after the other, all in one file; the app's own must come, the others may fail)
+      # Download them one by one into one file. The default list is required, the others can fail.
       for i, u in us:
         let a = try: httpRequest("GET", u, timeoutSec = 60) except CatchableError: HttpResponse()
         if i == 0:
@@ -626,7 +625,7 @@ var
   listsNew = false
 
 proc forgetSince(sec: int) =
-  ## The pages seen in the last while taken out of the history.
+  ## Deletes the history of the given period.
   let t = nowSec() - sec
   let was = history
   var left: seq[Visit]
@@ -641,7 +640,7 @@ var defaultAsked = -100_000
 var defaultIs = false
 
 proc isDefaultNow(): bool =
-  ## Whether links open in Qaws (the system asked every two seconds at most).
+  ## True if Qaws is the default browser. Checked every two seconds at most.
   if ui.now - defaultAsked > 2000:
     defaultAsked = ui.now
     defaultIs = ask("isdefault") == "1"
@@ -654,7 +653,7 @@ proc settingsPanel*(r: Rect) =
   const glyphs = ["settings", "gauge", "shield", "layers", "layout-grid", "info"]
   let wide = area.w > dp(680)
   var body0 = area
-  # (what one looks for, by its name or by any word for it)
+  # search by name or related words
   pushFrame(rect(area.x, area.y, area.w, 0))
   searchBox(setFind, placeholder = tr("Find a setting"))
   let seek = withWord(setFind)
@@ -683,7 +682,7 @@ proc settingsPanel*(r: Rect) =
     return
   area = body0
   if wide:
-    # (its parts at the side, one press each: nothing to wait for)
+    # sections on the side
     let w = dp(186)
     template part(i: int; t: string; q: Rect) =
       let h = control(idOfLabel("qaws:settab", t), q, arTab, t, focusable = false, chosen = setTab == i)
@@ -692,7 +691,7 @@ proc settingsPanel*(r: Rect) =
       let c = if setTab == i: pal.accent else: pal.ink
       icon(glyphs[i], rtl(rect(q.x + dp(12), q.y, dp(20), q.h), q).x + dp(10), q.y + q.h div 2, dp(18), c)
       say(q.x + dp(44), midY(q), tr(t), c, w = q.w - dp(54))
-      # (a newer version waits there)
+      # update available
       if i == tabs0.high and renewing in {rsFound, rsReady}:
         let e = rtl(rect(q.x + q.w - dp(22), q.y, dp(8), q.h), q)
         disc(float(e.x) + dpf(4), float(q.y) + float(q.h) / 2, dpf(4), pal.accent)
@@ -700,7 +699,7 @@ proc settingsPanel*(r: Rect) =
     if area.h >= dp(6) + tabs0.len * dp(48):
       for i, t in tabs0: part(i, t, rtl(rect(area.x, area.y + dp(6) + i * dp(48), w, dp(44)), area))
     else:
-      # (a phone on its side is lower than all of them: they scroll, the last ones ran off the window's foot)
+      # phone in landscape: the sections do not fit, so they scroll
       pushFrame(rtl(rect(area.x, area.y, w, area.h), area))
       scrollPage("qaws:setrail", 186, 0, 12):
         for i, t in tabs0:
@@ -1026,7 +1025,7 @@ proc settingsPanel*(r: Rect) =
         if go0("Every Setting of the Engine"): newTab("about:config")
         if go0("For Developers"): act(acDev)
       tableGroup("If Something Is Wrong", "Says how the app runs and what went wrong. No address, title or word of yours is in it."):
-        # (what Android wrote down of the last week, asked once: a person who is told of it can send what happened)
+        # crash count from Android for the last week, shown so the user knows there is something to report
         if fellBefore < 0: fellBefore = (try: max(0, parseInt(ask("falls"))) except ValueError: 0)
         if go0("Copy the Diagnostics", subtitle = (if fellBefore > 0: trn(fellBefore, "Qaws stopped by itself {n} time in the last week. What happened is in them.", "Qaws stopped by itself {n} times in the last week. What happened is in them.") else: "")):
           putClipboardText(diagnostics())
@@ -1048,16 +1047,16 @@ proc tipsPanel*(r: Rect) =
   scrollPage("qaws:tips", dp(620), 0, dp(24)): tipsPage()
   discard popFrame()
 
-# ---- the reader ----------------------------------------------------------------------------------------
+# ---- reader -----------------------------------------------------------------------------------------------
 
 var
-  parts: seq[string]              # the article read aloud, a paragraph at a time
-  partAt = -1                     # the one being said (-1: nothing)
+  parts: seq[string]              # paragraphs for read aloud
+  partAt = -1                     # current paragraph (-1 = stopped)
   partsOf = ""
   spokeAt = 0
 
 proc wordsOf(html: string): seq[string] =
-  ## An article's paragraphs as plain words, none too long for a voice to take at once.
+  ## Splits an article into plain text parts that are short enough for the speech engine.
   var cur = ""
   template cut() =
     let t = cur.multiReplace(("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&amp;", "&")).strip
@@ -1082,7 +1081,7 @@ proc quiet() =
   partAt = -1
 
 proc listen() =
-  ## The next paragraph said when the last one is done.
+  ## Continues with the next paragraph when one is finished.
   if partAt < 0: return
   wakeIn(400)
   if ui.now - spokeAt < 400: return
@@ -1098,7 +1097,7 @@ proc listen() =
   else: inc partAt
 
 proc readerGone*() = quiet()
-  ## (the reader left: nothing read aloud any more)
+  ## reader closed: stop reading aloud
 
 proc readerPanel*(r: Rect) =
   const tones = [(255, 255, 255, 28, 30, 36), (247, 240, 226, 62, 50, 36), (30, 31, 36, 222, 224, 230)]
@@ -1143,7 +1142,7 @@ proc readerPanel*(r: Rect) =
     esc(reader.title) & "</h1><p class=m>" & esc(reader.site) & (if reader.by.len > 0: " - " & esc(reader.by) else: "") & " - " & $max(1, reader.words div 220) & " " & tr("min") &
     "</p>" & reader.html & "</body></html>")
   let vr = rect(r.x + (r.w - w) div 2, r.y + dp(50), w, r.h - dp(54))
-  # (the view without the kit's line round it: in the paper's own color)
+  # no border, same background as the reader theme
   let themeWas = ui.theme
   ui.theme.line = back
   ui.theme.edge = back
@@ -1153,7 +1152,7 @@ proc readerPanel*(r: Rect) =
   discard popFrame()
   if e.link.startsWith("http"): newTab(e.link)
 
-# ---- a space's name, icon and color ---------------------------------------------------------------------
+# ---- space editor -----------------------------------------------------------------------------------------
 
 proc cardAt(w, h: int; key: string): Rect =
   let r = clearOfFold(rect((ui.w - w) div 2, max(ui.safe.top + dp(10), (ui.h - h) div 2), w, h))
@@ -1188,7 +1187,7 @@ proc spaceCard*() =
   heading(tr("Space"), level = 3)
   if edit(s.name, h = dp(44), hint = tr("Name")): changed()
   space(dp(4))
-  # its icon: one of the app's, or an emoji typed
+  # icon: an app icon or an emoji
   let cols = 10
   let iw = w - dp(48)
   let c = iw div cols
@@ -1205,7 +1204,7 @@ proc spaceCard*() =
       s.icon = n
       changed()
     inc k
-  # (or a photo of one's own: the picker is the system's)
+  # or a photo from the system picker
   row([52, -1, 90]):
     let q = place(dp(46), dp(46))
     if isPhoto(s.icon):
@@ -1220,14 +1219,14 @@ proc spaceCard*() =
       if emojiEdit.strip.len > 0: s.icon = emojiEdit.strip
       changed()
   space(dp(6))
-  # where its color comes from
+  # color source
   if not s.private:
     accessName(tr("Color"))
     if combo([tr("Color: as in the Settings"), tr("Color: its own"), tr("Color: the page's"), tr("Color: the wallpaper's"), tr("Color: none")], s.source, w = w - dp(48)):
       if s.source == 3: askWallpaper()
       changed()
   if sourceOf(s) == 1:
-    # ready ones, one press each
+    # presets
     let pr = place(0, dp(40), fill = true)
     let pc = pr.w div Ready.len
     for i, x in Ready:
@@ -1246,7 +1245,7 @@ proc spaceCard*() =
         s.depthOfColor = x.much
         hueAt = 0
         changed()
-    # its own colors: one, two or three, the strip under them changes the one chosen
+    # custom colors: one to three, the slider below changes the selected one
     hueAt = clamp(hueAt, 0, s.more.len)
     let cr = place(0, dp(40), fill = true)
     for i in 0 .. s.more.len:
@@ -1294,7 +1293,7 @@ proc spaceCard*() =
     accessName(tr("Light or dark as the app"))
     if choices([tr("Light or dark as the app"), tr("Light"), tr("Dark")], s.tone, w - dp(48)): changed()
   space(dp(4))
-  # (whose sign-ins: those most spaces share, its own, or another space's)
+  # profile: shared, own, or the one of another space
   var jars = @[""]
   var jarNames = @[tr(if phoneNow: "Sign-ins: shared with others" else: "Sign-ins: shared with the other spaces"), tr("Sign-ins: its own")]
   jars.add "space" & $s.id
@@ -1309,7 +1308,7 @@ proc spaceCard*() =
   let jar = addr keptCopy(s.profile, max(0, jars.find(s.profile)))
   accessName(tr("Sign-ins"))
   if not s.private and combo(jarNames, jar[], w = w - dp(48)) and jars[jar[]] != s.profile:
-    # (its tabs start afresh in the other jar)
+    # other cookie profile: the tabs have to load again
     s.profile = jars[jar[]]
     for x in s.pinned & s.today:
       closeTab(x.id)
@@ -1336,7 +1335,7 @@ proc spaceCard*() =
     if keyHit(KeyEsc) or (ui.pressed and not over(r) and ui.popup == 0): spaceEdit = -1
   if spaceEdit < 0 and m.spaces.len > i and m.spaces[i].name.strip.len == 0: m.spaces[i].name = tr("Space")
 
-# ---- a site's own style ---------------------------------------------------------------------------------
+# ---- site style -------------------------------------------------------------------------------------------
 
 const Fonts = [("Its Own", ""), ("Plain", "system-ui,sans-serif"), ("Book", "serif"), ("Code", "monospace"), ("Round", "ui-rounded,system-ui")]
 
@@ -1427,7 +1426,7 @@ proc styleCard*(area: Rect) =
   endFloating()
 
 proc ownDialogs*() =
-  ## The dialogs that are the kit's own: a site's CSS and script, files in and out.
+  ## Dialogs from the kit: CSS and script editors, file import and export.
   dialog(sitesOpen, "Sites Learned", 500):
     label("Pressed, a site is taken out.", color = pal.soft)
     var gone = -1
@@ -1548,12 +1547,12 @@ proc ownDialogs*() =
       tell2("Exported")
     except CatchableError as e: tell2(tr("Not written:") & " " & e.msg)
 
-# ---- every space at once ---------------------------------------------------------------------------------
+# ---- space overview ---------------------------------------------------------------------------------------
 
 var spacesFind = ""
 
 proc spacesPanel*(r: Rect) =
-  ## All the spaces side by side, their tabs in them: found, gone to, closed, moved.
+  ## All spaces side by side with their tabs: search, open, close and move.
   frame0(r)
   let area = title0(r, "Every Space")
   pushFrame(area)
@@ -1564,7 +1563,7 @@ proc spacesPanel*(r: Rect) =
   let gap = dp(10)
   let cw = max(dp(220), min(dp(300), (area.w - gap * (n - 1)) div max(1, n)))
   let h = area.y + area.h - top - dp(12)
-  # (more of them than there is room for: drawn sideways)
+  # scrolls horizontally if they do not fit
   let all = n * cw + (n - 1) * gap
   let sid = idOfLabel("qaws", "spacesx")
   let st = addr state(sid)
@@ -1626,7 +1625,7 @@ proc spacesPanel*(r: Rect) =
     goSpace(to)
     onTop = pnNone
 
-# ---- the first run ---------------------------------------------------------------------------------------
+# ---- welcome ----------------------------------------------------------------------------------------------
 
 proc welcome*(r: Rect) =
   roundRect(r, dpf(12), pal.card)

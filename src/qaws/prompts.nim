@@ -1,5 +1,5 @@
-## What waits for the person: a page's alert, its list's choices, a name and a password, a date, may
-## it use the camera, an add-on's wishes -- each in the app's own look, answered to the engine.
+## Prompts from pages and add-ons in the app's own design: alerts, select lists, logins, dates, colors, permissions and
+## add-on installs.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -8,7 +8,7 @@ import retroui, retroui/[system, device, allow, systemfiles]
 import model, omni, engine, state, look, acts, easel
 
 proc permWords(p: string): string =
-  ## An add-on's permission in words ("" for one that says nothing to a person).
+  ## Readable text for an add-on permission (empty = not worth showing).
   case p
   of "tabs": "See your tabs and their addresses"
   of "history": "See your browsing history"
@@ -33,7 +33,7 @@ proc permWords(p: string): string =
   else: ""
 
 proc addonPerms*(perms, sites: JsonNode): seq[string] =
-  ## What an add-on asks for, in words, each once: the most telling first.
+  ## Permissions of an add-on as text, without duplicates, most important first.
   var hosts: seq[string]
   for s in sites.getElems:
     let h = s.getStr
@@ -51,7 +51,7 @@ proc addonPerms*(perms, sites: JsonNode): seq[string] =
 
 proc done(i: int; j: JsonNode) =
   if asks[i].id == 0 and j{"yes"}.getBool:
-    # (the app's own questions)
+    # prompts from the app itself
     case asks[i].text2
     of "remove-addon": ask("ext.remove", asks[i].text)
     of "clear-cookies": ask("clear", "49")
@@ -71,7 +71,7 @@ proc done(i: int; j: JsonNode) =
   ui.redraw = true
 
 proc told0(text: string) =
-  ## What a page says: all of it, scrolled where it is long, so that the buttons under it are always on the screen.
+  ## Message text of a page. It scrolls if it is long, so the buttons stay visible.
   let high = min(ui.h div 2, dp(280))
   if text.len > 400 or text.count('\n') > 8:
     beginScroll(high, "qaws:asktext", framed = false)
@@ -80,7 +80,7 @@ proc told0(text: string) =
   else: paragraph(text)
 
 proc mayWords(what: string): (string, string, string) =
-  ## (its icon, what it wants, the system's permission for it)
+  ## icon, text, and the Android permission it needs
   case what
   of "camera": ("camera", "use your camera", "camera")
   of "mic": ("mic", "use your microphone", "mic")
@@ -109,11 +109,11 @@ proc head(glyph, title: string; site = "") =
     y += lineHeight(st)
   if site.len > 0: say(x, y, endOf(site, room, style(size = 0.9)), pal.soft, style(size = 0.9), w = room)
 
-# ---- an address -------------------------------------------------------------------------------------------
+# ---- address form -----------------------------------------------------------------------------------------
 
 const PlaceParts = ["name", "org", "street", "city", "region", "post", "country", "tel", "mail"]
 var
-  placeOf = 0                          # (whose question it is, by its moment)
+  placeOf = 0                          # prompt it belongs to
   placeNow: array[9, string]
   lands: seq[tuple[code, name: string]]
   landsIn = ""
@@ -135,7 +135,7 @@ proc placeJson(guid: string): JsonNode =
   for i, k in PlaceParts: result[k] = %placeNow[i].strip
 
 proc placeEdit() =
-  ## Its parts, to be written.
+  ## Input fields of an address.
   let h = dp(44)
   row([-1]): discard edit(placeNow[0], h = h, hint = tr("Full name"))
   row([-1]): discard edit(placeNow[2], h = h, hint = tr("Street and number"))
@@ -155,12 +155,12 @@ proc placeEdit() =
     discard edit(placeNow[8], h = h, hint = tr("E-mail"))
 
 var
-  askShown = 0                      # (the question on the screen: when it was asked, and since when it is there)
+  askShown = 0                      # id of the visible prompt and since when it is shown
   askSince = 0
 
 proc two(yes, no: string; ok = true): int =
-  ## The two answers: 1 yes, 2 no, 0 not yet. For half a second there is no yes: a page can put its question under a
-  ## finger that is about to press something else.
+  ## Allow and Deny buttons: 1 yes, 2 no, 0 no answer yet. Allow is disabled for half a second, so a page cannot place
+  ## its prompt under a tap that was meant for something else.
   space(dp(6))
   let ok = ok and ui.now - askSince > 500
   if ui.now - askSince <= 500: wakeIn(520 - (ui.now - askSince))
@@ -169,7 +169,7 @@ proc two(yes, no: string; ok = true): int =
     if button(yes, isDefault = true, accent = true, enabled = ok, h = dp(44)): result = 1
 
 proc drawAsks*() =
-  ## The first of what waits, in a card over the page.
+  ## Draws the first pending prompt.
   if asks.len == 0 or barOpen: return
   let q = addr asks[0]
   let j = q.j
@@ -182,7 +182,7 @@ proc drawAsks*() =
   var hushNow = 0
   let id = idOfLabel("qaws", "ask")
   let was = ui.curDialog
-  # (a page's list, date or color goes as its page loses the keys: they stay there)
+  # page lists and pickers are closed by the page when it loses the focus, so keep it there
   if q.kind notin ["choice", "date", "month", "week", "time", "datetime", "color", "file"]: takeKeys()
   ui.curDialog = id
   ui.dialogTopNow = id
@@ -194,7 +194,7 @@ proc drawAsks*() =
   let kb = keyboardRect()
   let bottom = if kb.h > 0: kb.y else: ui.h
   let h = max(dp(120), st.aux)
-  # (on a phone near the thumb, or the keyboard)
+  # phone: close to the thumb or above the keyboard
   let y = if phoneNow: bottom - h - dp(12) - (if kb.h > 0: 0 else: ui.safe.bottom) else: (bottom - h) div 2
   let r = clearOfFold(rect((ui.w - w) div 2, max(ui.safe.top + dp(8), y) + int((1 - t) * dpf(14)), w, h))
   notePlaced(r)
@@ -204,8 +204,8 @@ proc drawAsks*() =
   let y0 = layoutY()
   let title = j{"title"}.getStr
   template wayOut() =
-    # (one message on the heels of the other: the page may go on for ever. Over the buttons, which stay where the last
-    # message had them: a finger that pressed OK does not find this under it)
+    # The page keeps opening dialogs: offer to stop them. The button is above the others, so they stay at the same place
+    # and nobody hits it by accident.
     if q.id > 0 and pesters(tabOf(j{"k"}.getStr)):
       space(dp(4))
       if button("Stop This Page's Messages", w = w - dp(44), h = dp(44)): hushNow = tabOf(j{"k"}.getStr)
@@ -246,7 +246,7 @@ proc drawAsks*() =
     of 2: no = true
     else: discard
   of "choice":
-    # (a page's own list: one, several, in groups)
+    # <select>: single, multiple, with groups
     if j{"text"}.getStr.len > 0: label(j{"text"}.getStr, bold = true)
     var items: seq[(JsonNode, bool)]
     for x in j{"items"}.getElems:
@@ -294,7 +294,7 @@ proc drawAsks*() =
       else: discard
   of "date", "month", "week", "time", "datetime":
     head(if q.kind == "time": "clock" else: "calendar", tr(if q.kind == "time": "Pick a time" else: "Pick a date"))
-    # (kept as the page writes it: 2026-12-25, 2026-12, 2026-W52, 14:30, 2026-12-25T14:30)
+    # value in HTML format: 2026-12-25, 2026-12, 2026-W52, 14:30, 2026-12-25T14:30
     if q.text2.len == 0:
       q.text2 = "x"
       if q.text.len == 0:
@@ -384,7 +384,7 @@ proc drawAsks*() =
     let ok = share(text = j{"text"}.getStr, url = j{"from"}.getStr)
     ans = %*{"ok": true, "yes": ok}
   of "savelogin":
-    # (a name already kept for this site: its password is the new one now)
+    # the username is already saved for this site: update the password
     let known = j{"known"}.getBool
     head("key-round", tr(if known: "Change the kept password?" else: "Keep this password?"), from0)
     paragraph(tr("For") & " " & (if j{"user"}.getStr.len > 0: j{"user"}.getStr else: tr("this site")) & ". " &
@@ -398,7 +398,7 @@ proc drawAsks*() =
       prefsChanged()
       no = true
   of "saveplace":
-    # (an address written in a form just sent: shown as it will be kept, to be put right first)
+    # address from a submitted form, can be corrected before saving
     placeRead(j{"place"}, q.at)
     head("contact", tr("Keep this address?"), from0)
     placeEdit()
@@ -420,7 +420,7 @@ proc drawAsks*() =
     of 2: no = true
     else: discard
   of "home":
-    # a site for the device's home screen: its name, and whether it begins at its first page or at this one
+    # home screen shortcut: name, and start page or current page
     head("house-plus", tr("Add to Home Screen"), hostOf(q.text2))
     if q.marks.len == 0: q.marks = @[false]
     discard edit(q.text, w = w - dp(44), h = dp(44), hint = tr("Name"))
@@ -435,7 +435,7 @@ proc drawAsks*() =
     of 2: no = true
     else: discard
   of "nofilm":
-    # a protected film that would not start: whose it is to mend, and the ways on
+    # DRM video failed: explain the reason and the options
     let id = (try: parseInt(q.text) except ValueError: 0)
     head("video", tr("This film did not start"), siteOf(hostOf(rowUrl(id))))
     paragraph(if j{"why"}.getStr == "refused": "The site asked for a stronger protection than Firefox's engine has on Android. Its own app may play it."
@@ -449,7 +449,7 @@ proc drawAsks*() =
       no = true
     if button(tr("Not Now"), w = w - dp(44), h = dp(44)): no = true
   of "login":
-    # (one that is kept, put right by hand)
+    # edit a saved address
     head("key-round", tr("Change This Sign-In"), from0)
     discard edit(q.text, w = w - dp(44), h = dp(44), hint = tr("Name"))
     discard edit(q.text2, w = w - dp(44), h = dp(44), password = not (q.marks.len > 0 and q.marks[0]), hint = tr("Password"))
@@ -496,7 +496,7 @@ proc drawAsks*() =
     else: discard
   of "app":
     head("external-link", tr("Open another app?"))
-    # (whose it is: the app the page names, else the kind of address)
+    # name of the target app, or the URL scheme
     var whose = j{"url"}.getStr.split(':')[0]
     if whose == "intent":
       for part in ["scheme=", "package="]:
@@ -510,7 +510,7 @@ proc drawAsks*() =
     of 2: no = true
     else: discard
   of "refused":
-    # a film service that will not play in this browser: what may help, said as it is
+    # streaming service not supported: show what can help
     let id = (try: parseInt(q.text) except ValueError: 0)
     let site = j{"site"}.getStr
     let desk = isDesktop(id)
@@ -527,7 +527,7 @@ proc drawAsks*() =
       no = true
     if button(tr("Not Now"), w = w - dp(44), h = dp(44)): no = true
   of "unliked":
-    # a page that says it does not take this browser: told another one, it mostly does
+    # the page rejects this browser: suggest another user agent
     let id = (try: parseInt(q.text) except ValueError: 0)
     head("globe", siteOf(hostOf(rowUrl(id))) & " " & tr("may not take this browser"))
     paragraph("Told that Qaws is Chrome, most sites open as they should. You can change it on the site's card.", color = pal.soft)
@@ -540,7 +540,7 @@ proc drawAsks*() =
       no = true
     if button(tr("Not Now"), w = w - dp(44), h = dp(44)): no = true
   of "file":
-    # (the system's own picker, over the app)
+    # system picker above the app
     var open = true
     var path = q.text
     if systemFileDialog(open, path, false, "qaws-file:" & $q.id):

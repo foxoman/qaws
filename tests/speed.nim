@@ -1,5 +1,5 @@
-## How long the parts take that run between two frames, with a full history: five thousand pages, a thousand
-## tabs put away, a hundred notes.  nim r -d:release -d:useMalloc tests/speed.nim
+## Benchmark of the work done between two frames with a lot of data: 5000 history pages, 1000 archived tabs, 100 notes.
+## nim r -d:release -d:useMalloc tests/speed.nim
 import std/[times, monotimes, random, strutils]
 import ../src/qaws/[omni, model]
 

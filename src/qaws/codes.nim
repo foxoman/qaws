@@ -1,5 +1,5 @@
-## QR codes: one read with the camera, or in a picture, and what it says shown before anything is opened; and a
-## page's address shown as one, for a phone to read.
+## QR codes: scan with the camera or from an image and preview the content before opening it. Also shows the page URL as
+## a QR code.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -10,12 +10,12 @@ import model, omni, engine, state, look, acts, cards
 var
   shown: Bitmap
   shownOf = ""
-  picking = false                    # (a picture is being picked, with one in it)
+  picking = false                    # image picker is open
   picked = ""
   looked: Job[string]
 
 proc wifiPart(s, part: string): string =
-  ## A part of a code that lets one on to a network ("WIFI:T:WPA;S:Lobby;P:secret;;"), as it was written.
+  ## Reads a field of a Wi-Fi code ("WIFI:T:WPA;S:Lobby;P:secret;;"), with escapes removed.
   var i = 5
   while i < s.len:
     let k = s.find(':', i)
@@ -60,7 +60,7 @@ proc drawScan() =
       let s = scanned.strip
       let low = s.toLowerAscii
       let wifi = low.startsWith("wifi:")
-      # (an address of the web's, and of nothing else: a code may hold any)
+      # only http and https URLs can be opened, a code can contain any scheme
       let page = low.startsWith("http://") or low.startsWith("https://") or (':' notin s and looksLikeUrl(s))
       if wifi:
         let (net, pass) = (wifiPart(s, "S"), wifiPart(s, "P"))
@@ -109,14 +109,14 @@ proc drawQr() =
     if u != shownOf:
       shownOf = u
       shown = nil
-      # (a long address: less to mend, and so larger dots)
+      # long URL: lower error correction gives larger dots
       let ec = if u.len > 200: qrL else: qrM
       if u.len < 2300:
         let q = qrEncode(u, ec)
         shown = qrBitmap(q, scale = max(2, side div (q.size + 8)))
     if shown == nil: paragraph("This address is too long for one.", color = pal.soft)
     else:
-      # (dots of whole points: a camera reads them best so)
+      # whole pixels per dot, easier to scan
       let q = place(0, shown.h, fill = true)
       let r = rect(q.x + (q.w - shown.w) div 2, q.y, shown.w, shown.h)
       drawBitmap(r, shown, dpf(14))
@@ -134,6 +134,6 @@ proc drawQr() =
     shownOf = ""
 
 proc drawCodes*() =
-  ## (once a frame, with the other cards)
+  ## called once per frame, with the other cards
   drawScan()
   drawQr()

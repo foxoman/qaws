@@ -1,10 +1,9 @@
 # Qaws قوس
 
-**A calm browser for Android tablets, phones and folding phones.** Your tabs stand in a sidebar, each part of your day has
-a space of its own, pages open side by side, and one bar finds everything. It is made in the manner of Arc, and its pages
-are drawn by Firefox's engine.
+**A calm browser for Android tablets, phones and folding phones.** Inspired by Arc and built on the Firefox engine: tabs in a
+sidebar, spaces for the different parts of your day, split view, and one command bar for everything.
 
-Free and open source. No account, no ads, and nothing is sent to me. In English and Arabic.
+Free and open source. No account, no ads and no tracking. In English and Arabic.
 
 ![Qaws on a tablet](docs/qaws.png)
 
@@ -46,99 +45,97 @@ The SHA-256 of its certificate:
 
 Everything Qaws can do is also a command in the bar: type *qr*, *dark*, *pdf*, *split*.
 
-## What it does
+## Features
 
 **Tabs and spaces**
 
-- Favorites as tiles, pinned tabs in folders, today's tabs under a line. Drag to order them.
-- Today's tabs move to the archive after 12 hours, or when you choose.
-- A space for home, work or travel, each with its color and its icon, or a photo of yours.
-- Each space keeps to itself: its own history, open pages, closed pages and reading list. The Library shows this space,
-  or all of them at a press.
-- A space can have its own sign-ins: two accounts of one site, one in each. A private space keeps nothing.
-- The tabs you used last, with their pictures. Choose several to move, share or close together. Undo.
-- Links from other apps open in a quick window, or in the space you choose for that site.
+- Favorites as tiles, pinned tabs in folders, and today's tabs. Sort them with drag and drop.
+- Today's tabs move to the archive after 12 hours, or a time you choose.
+- Spaces for home, work or travel, each with its own color and icon.
+- Every space has its own history, open tabs, closed tabs and reading list.
+- A space can have its own logins, for two accounts on the same site. A private space saves nothing.
+- Tab switcher with previews, multi-select and undo.
+- Links from other apps open in a quick window, or in the space you set for that site.
 
 **Pages**
 
-- Two, three or four at once. A peek opens a link over the page without leaving it.
-- A reader, articles read aloud, a reading list kept on the device, translation on the device itself.
-- Every site dark while Qaws is dark. For any site a style of your own: a tint, another font, parts hidden, CSS.
-- A picture of a whole page or a part of it, PDF, print, a list of the page's contents.
-- Firefox's add-ons made for Android, such as uBlock Origin and Dark Reader.
-- A site that takes only some browsers can be told that Qaws is Chrome, Edge, Safari or Firefox on a computer.
+- Split view with up to four pages. Peek at a link without leaving the page.
+- Reader, read aloud, offline reading list and on-device translation.
+- Forced dark mode, and custom styles per site: tint, font, hidden elements, CSS.
+- Screenshots of the full page or an area, PDF, printing and a page outline.
+- Firefox add-ons for Android, such as uBlock Origin and Dark Reader.
+- Change the user agent per site to Chrome, Edge, Safari or desktop Firefox.
 
 ![Two pages side by side, and notes beside a page](docs/qaws-split.png)
 
-**Notes beside the page**
+**Notes**
 
-- Lists with boxes to tick, headings, pictures. Choose words in a page and add them, with where they came from.
-- Draw on a blank sheet, or on a picture of the page.
+- Checklists, headings and images. Add selected text from a page together with its source.
+- Draw on a blank sheet or on a screenshot of the page.
 
-**One bar for everything**
+**Command bar**
 
-- Tabs, history, commands, settings and searches in one place.
-- Type a site and press Tab to search inside it. `100 usd`, `5 km` and `:fire` are answered there.
-- Speak, or scan a QR code with the camera.
+- Tabs, history, commands, settings and search in one place.
+- Type a site and press Tab to search inside it. `100 usd`, `5 km` and `:fire` give instant answers.
+- Voice search and QR scanner.
 
 **Forms, sites and other devices**
 
-- Passwords and addresses are filled in from a small bar over the keyboard. They are encrypted on the device. Payment
-  cards are never kept.
-- Your passwords from Chrome, Edge, Firefox or a password app, from the file they export.
-- A site on your home screen, with its own icon and name.
-- A page as a QR code, for a phone beside you.
-- Your phone's tabs on your tablet, through a folder of your own that is locked with your words. No server of mine.
+- Autofill for passwords and addresses, encrypted on the device. Payment cards are never saved.
+- Import passwords from Chrome, Edge, Firefox or a password manager (CSV).
+- Add a site to the home screen with its own icon.
+- Share a page as a QR code.
+- Tabs from your other devices, through an encrypted file in your own synced folder. No server, no account.
 
 **Video and downloads**
 
-- A video goes on in a small window as you leave its tab, or Qaws.
-- Protected video (Widevine). Settings, Privacy, Video on This Device shows what your device can play.
-- Downloads over several connections, with pause, and on again after a cut.
+- Picture in picture when you leave a tab or the app.
+- DRM video (Widevine L3). Settings, Privacy, Video on This Device shows what your device supports.
+- Fast downloads over several connections, with pause and resume.
 
-**On a phone, and on one that folds**
+**Phones and foldables**
 
-- One bar at the thumb that goes away as you read.
-- Half open as a book or standing on the table, everything keeps off the hinge.
+- One bar at the bottom that hides while you scroll.
+- Layouts for a half open foldable, like a book or standing on a table.
 
 ![Qaws on a phone: a page, the tabs, two pages at once, and in Arabic](docs/qaws-phone.png)
 
-**With large text, or a screen reader**
+**Accessibility**
 
-- The sidebar, the bar and the page itself are read out, in both languages.
-- Everything grows with the device's text size, not the letters alone.
+- Works with screen readers, for the UI and the page content, in both languages.
+- The whole UI scales with the system text size.
 
-**Fast, and light on memory**
+**Performance**
 
-- Everything is drawn by the graphics card, by [Retro Nim UI](https://github.com/foxoman/retroui) and Firefox's engine.
-- A tab you left is there at once as you last saw it, while the real page comes.
-- Tabs out of sight sleep. Settings, Speed Test says where time and memory go on your device.
+- The UI ([Retro Nim UI](https://github.com/foxoman/retroui)) and the pages are rendered on the GPU.
+- A tab shows its last snapshot right away while the page loads.
+- Hidden tabs go to sleep. Settings, Speed Test shows start times and memory use on your device.
 
-**Nothing lost**
+**Data safety**
 
-- Tabs, notes and settings are written whole or not at all, also on a device that is full.
-- A copy of each of the last seven days. Settings, General, Go Back to an Earlier Day.
-- A page that stops is loaded again, and one that keeps Qaws from opening is left closed.
-- A page that never stops asking is hushed with one press.
+- Tabs, notes and settings are saved safely, also when the storage is full.
+- Daily copies for the last seven days. Settings, General, Go Back to an Earlier Day.
+- A crashed page reloads by itself, and a page that crashes Qaws at start is not opened again.
+- One button stops a page that keeps opening dialogs.
 
-**Safe**
+**Security**
 
-- Each page runs in an isolated process of Android's: a page that breaks out of the engine still reaches nothing.
-- The engine is renewed with every version of Mozilla's: GitHub looks for one each night.
-- Every release is built at GitHub from this code. `gh attestation verify FILE -R foxoman/qaws` shows from which commit.
-- [SECURITY.md](SECURITY.md) has the rest, and where to write if you find a hole.
+- Pages run in Android's isolated processes, without access to your files or other apps.
+- Engine updates from Mozilla are checked every night on GitHub and released soon after.
+- Every release is built on GitHub from this code. `gh attestation verify FILE -R foxoman/qaws` shows from which commit.
+- [SECURITY.md](SECURITY.md) has the details and the contact for security reports.
 
-## What it does not do
+## Limits
 
-- **Protected films in HD.** Firefox's engine has Widevine's software level (L3) on Android. Many services send that a
-  smaller picture, and some send nothing. Netflix sends nothing: use its app.
-- **Firefox Sync and Firefox accounts.** Mozilla does not give them to other apps.
-- **Chrome's extensions**, and Firefox's add-ons made only for computers.
-- **iPhone, iPad and computers.** It is for Android.
+- **No HD for DRM video.** The Firefox engine supports only Widevine L3 on Android. Many services limit the quality, and some
+  do not play at all. Netflix does not work, use its app.
+- **No Firefox Sync.** It is not available to other apps.
+- **No Chrome extensions**, and no Firefox add-ons that support only desktop.
+- **Android only.** No version for iPhone, iPad or computers.
 
 ## Privacy
 
-There is no account, no advertising, no analytics and no crash report. Ads and trackers are kept out before they load.
+No account, no advertising, no analytics and no crash reports. Ads and trackers are blocked before they load.
 [PRIVACY.md](PRIVACY.md) lists every connection Qaws makes by itself, what is sent, and how to turn it off.
 
 ## Keyboard
@@ -169,18 +166,17 @@ qaws tabs
 qaws open nim-lang.org
 qaws text > page.md
 qaws shot page.jpg
-qaws mcp            # for a program that speaks MCP
+qaws mcp            # for MCP clients
 ```
 
-It is off until you turn it on. Only programs on the same device are answered, only with the key in the command, and
-never about a private space.
+Off by default. It accepts only local connections with the key in the command, and has no access to private spaces.
 
 ## Questions
 
-**Is this Arc?** No. It is a browser of my own that works in a similar way. It has nothing to do with The Browser Company.
+**Is this Arc?** No. It is an independent browser with a similar layout and has no relation to The Browser Company.
 
-**Is this Firefox?** No. The pages are drawn by GeckoView, the engine Mozilla gives to other apps. Everything around the
-page is mine. Mozilla has no part in it.
+**Is this Firefox?** No. Qaws uses GeckoView, the engine that Mozilla provides for other apps. Mozilla is not involved in
+this project.
 
 **Why 82 MB?** Nearly all of it is the engine.
 
@@ -192,13 +188,13 @@ Diagnostics.
 
 ## Build it
 
-`nimble apk` makes the APK, `nimble desktop` a window on a computer to try the interface in. Qaws is written in Nim, with
-Java where Android needs it. [docs/BUILDING.md](docs/BUILDING.md) has the steps and what each file does,
-[docs/STORES.md](docs/STORES.md) what app stores ask.
+`nimble apk` builds the APK, `nimble desktop` runs the UI on a computer. Qaws is written in Nim, with Java where Android
+needs it. See [docs/BUILDING.md](docs/BUILDING.md) for the build steps and the source files, and
+[docs/STORES.md](docs/STORES.md) for the app stores.
 
 ## Thanks, and the licence
 
 Developed by Sultan Al Isaiee [@foxoman](https://github.com/foxoman), www.foxoman.net, in Sohar, Oman. MIT licence.
 
-Qaws stands on the work of others: Mozilla's GeckoView, Lucide's icons, the people who keep the ad lists.
-[THIRD-PARTY.md](THIRD-PARTY.md) names them all, with their licences.
+Thanks to the projects Qaws uses: Mozilla's GeckoView, Lucide icons and the maintainers of the block lists. All of them are
+listed with their licences in [THIRD-PARTY.md](THIRD-PARTY.md).

@@ -1,11 +1,11 @@
-# (the engine begun with the process, before the window: QawsStart.java)
+# starts the engine with the process, before the window (QawsStart.java)
 provider android:name=net.foxoman.qaws.QawsStart android:authorities=net.foxoman.qaws.start android:exported=false
-# (the engine's crash helper: a process of its own, 20 MB, that would write down for Mozilla how the engine fell
-# over. Qaws sends nothing, and has the crash reporter off -- Qaws.java, startFile --: not started)
+# Do not start the engine's crash helper, a 20 MB process that collects crash reports for Mozilla. Qaws does not send
+# any and has the crash reporter off (startFile in Qaws.java).
 service android:name=org.mozilla.gecko.crashhelper.CrashHelper android:enabled=false tools:replace=android:enabled
-# (what holds Qaws awake with the app away: a page's sound that plays on (2), a download on its way (1))
+# foreground service for background media (2) and downloads (1)
 service android:name=net.foxoman.qaws.QawsService android:exported=false android:foregroundServiceType=0x3
-# (the device's own speech recognizer, for a search by voice: not seen by an app that does not say so, Android 11)
+# speech recognizer for voice search, must be declared since Android 11
 queries
   intent
     action android:name=android.speech.RecognitionService

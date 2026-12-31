@@ -7,8 +7,8 @@ import org.mozilla.geckoview.GeckoSessionSettings;
 import org.mozilla.geckoview.MediaSession;
 import org.mozilla.geckoview.PictureInPictureController;
 
-/** What a page plays: told to the app (its title, its picture, where it is), which shows it in the
- *  sidebar and in the system's own media controls; and its video in a small window of its own.
+/** Media session of a page: sends title, artwork and position to the app, which shows them in the sidebar and in
+ *  the system media controls. Also picture in picture.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 final class QawsMedia {

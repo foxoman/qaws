@@ -1,4 +1,4 @@
-## The `qaws` command: what it answers, and what it never does.
+## The `qaws` command: answers and restrictions.
 import std/[json, strutils, os]
 import ../src/qaws/[model, state, engine, acts, serve]
 putEnv("QAWS_DATA", getTempDir() / "qaws-serve-test"); createDir(getEnv("QAWS_DATA"))

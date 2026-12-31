@@ -1,4 +1,4 @@
-## What is typed, what is searched, what is found.
+## URL detection, search and matching.
 import std/strutils
 import ../src/qaws/omni
 
@@ -35,7 +35,7 @@ doAssert hostsOf("# x\n0.0.0.0 ads.test # c\n||trk.test^\n||x.test^$third-party\
   @["ads.test", "trk.test", "x.test", "plain.test"]
 echo "test_omni: ok"
 
-# ---- the history, and what was seen after it was written ----
+# ---- history file with appended lines ----
 block:
   var h: seq[Visit]
   h.visit("https://a.test/", "A\tpage\nof two lines", 100)
@@ -45,9 +45,9 @@ block:
   let t = historyText(h)
   doAssert historyOf(t) == h
   doAssert historyOf(t.replace("\n", "\r\n")) == h
-  # (what is not a line of it is passed over)
+  # invalid lines are skipped
   doAssert historyOf("\nrubbish\n1\t2\n-5\t1\thttps://n.test/\tn\n1\t1\t\tno address\n" & t) == h
-  # (lines added since: the last word for a page is the true one, the newest first)
+  # appended lines: the last line of a page wins, newest first
   var late = ""
   h.visit("https://c.test/", "C", 500)
   h[0].line(late)
@@ -58,7 +58,7 @@ block:
   doAssert historyOf(t, late) == h
   doAssert historyOf("", late).len == 2
   doAssert historyOf(t, late, most = 2) == h[0 .. 1]
-# ---- each space with a past of its own ----
+# ---- history per space ----
 block:
   var h: seq[Visit]
   h.visit("https://a.test/", "A", 100, space = 1)
@@ -71,22 +71,22 @@ block:
   h.visit("https://a.test/", "A", 400, space = 2)
   h[0].line(late)
   doAssert historyOf(t, late) == h
-  # (a page with no title, and one kept before there were spaces in it)
+  # page without a title, and an old line without a space
   doAssert historyOf("5\t1\thttps://n.test/\t\t7\n4\t1\thttps://o.test/\tOld\n") ==
     @[Visit(url: "https://n.test/", at: 5, count: 1, space: 7, marks: marksOf("https://n.test/")),
       Visit(url: "https://o.test/", title: "Old", at: 4, count: 1, marks: marksOf("https://o.test/") or marksOf("Old"))]
-  # (whose a page of before is: by the page, by its site, by when, else the first's)
+  # migration: match by page, by site, by time, else the first space
   let home = homeOf([("https://work.test/a", 2, 1000'i64), ("https://mail.test/", 1, 0'i64), ("https://mail.test/x", 2, 90_000'i64), ("about:blank", 3, 5'i64)], 1)
   doAssert home("https://work.test/a", 0) == 2 and home("https://work.test/other", 0) == 2
   doAssert home("https://mail.test/", 0) == 1 and home("https://mail.test/x", 0) == 2
   doAssert home("https://mail.test/y", 90_100) == 2 and home("https://mail.test/y", 500_000) == 1
   doAssert home("https://news.test/", 1100) == 2 and home("https://news.test/", 900) == 1 and home("https://news.test/", 9_000_000) == 1
-  # (full: the busy space's oldest goes, not the quiet one's)
+  # full: remove the oldest entry of the space with the most entries
   var f: seq[Visit]
   f.visit("https://quiet.test/", "", 1, most = 4, space = 9)
   for i in 1 .. 9: f.visit("https://busy.test/" & $i, "", i + 1, most = 4, space = 1)
   doAssert f.len == 4 and f[^1].space == 9 and f[0].url == "https://busy.test/9" and f[2].url == "https://busy.test/7"
-# ---- looking for words, thousands of times ----
+# ---- matching speed ----
 block:
   doAssert fits("so", "Sohar") > fits("so", "Also")
   doAssert fits("rates sohar", "Sohar rates") > 0
@@ -96,7 +96,7 @@ block:
   for u in ["https://www.a.test/", "http://a.test/b/", "https://a.test", "a.test/", "https://www.", "https://", "", "/", "https://www.a.test/x"]:
     doAssert fitsUrl(sought("a"), u) == fits("a", shown(u)), u
   doAssert shown("https://www.a.test/") == "a.test" and shown("https://a.test/b/") == "a.test/b/" and shown("") == ""
-  # (passed over by its letters only when it cannot fit)
+  # the letter mask must never skip a real match
   for (q, s) in [("so", "Sohar"), ("ÉT", "été ÉT"), ("شمس", "نور الشمس"), ("4.5", "v4.5")]:
     if fits(q, s) > 0: doAssert (sought(q).marks and not marksOf(s)) == 0
 echo "history and search: ok"

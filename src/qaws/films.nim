@@ -1,6 +1,5 @@
-## "Video on This Device": what it can play, really tried -- a film of a blink decoded, a key for a protected one
-## asked for -- beside what the device says of itself. For the day a film does not start: where it stops, and whose
-## it is to mend.
+## "Video on This Device": checks what the device can play by decoding a short clip and requesting a DRM key, and shows
+## it next to the reported codecs. It helps to find out why a video does not start.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -16,7 +15,7 @@ proc hdcpWords(): string =
   else: "HDCP " & filmCheck.hdcp
 
 proc filmText*(): string =
-  ## ... for the diagnostics ("": never looked at).
+  ## Summary for the diagnostics (empty = not checked).
   if filmCheck.at == 0: return
   proc said(n: int; why: string): string = (if n > 0: "yes" elif n < 0: "no (" & why & ")" else: "not known")
   result = "Films: plays " & said(filmCheck.film, filmCheck.filmWhy) & ", key " & said(filmCheck.key, filmCheck.keyWhy) &
@@ -30,12 +29,12 @@ proc lookNow() =
   if prefs.drm: ask("film.try")
 
 proc drawFilms*() =
-  ## (once a frame, with the other cards)
+  ## called once per frame, with the other cards
   if not filmOn: return
   if filmCheck.at == 0: lookNow()
   card("films", "Video on This Device", 480, filmOn):
     template fact(title, words: string; mark = 0; about = "") =
-      ## (`mark`: 1 good, -1 not, 2 still looking)
+      ## `mark`: 1 ok, -1 failed, 2 checking
       let two = about.len > 0
       let r = place(0, dp(if two: 58 else: 44), fill = true)
       let s = style(bold = true, size = 0.95)

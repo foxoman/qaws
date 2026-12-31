@@ -1,7 +1,6 @@
-## The engine's side the app talks to: tabs opened, laid out, let go of, and what they say. On Android
-## it is GeckoView, Firefox's engine, through Java (android/src/). On a computer there is none: a small
-## stand-in answers as it would -- pages with a title, a color, a load that takes a moment --, so the
-## app is built and tested without a tablet.
+## Interface to the browser engine: open, place and close tabs, and receive events. On Android this is GeckoView through
+## Java (android/src/). On the desktop there is no engine, a small mock sends the same events (title, color, load
+## progress), so I can build and test the app without a tablet.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -19,70 +18,70 @@ type
   Security* = enum
     seNone, seSafe, seOpen, seBroken
   Media* = object
-    ## What a tab plays.
+    ## Media state of a tab.
     here*, playing*, next*, prev*, seek*: bool
     title*, artist*, album*, art*: string
     at*, duration*: float
-    since*: int              ## (when `at` was true: `ui.now`)
+    since*: int              ## `ui.now` when `at` was measured
   Live* = object
-    ## An open tab as it is now (nothing of it is kept).
-    key*, view*: string      ## its session's, its surface's
+    ## Runtime state of an open tab. Not saved.
+    key*, view*: string      ## keys of its session and its surface
     asleep*, loading*, painted*, canBack*, canForward*, full*, article*, gone*, offered*: bool
-    zoom*: int                   ## how large its page is made now, in percent (0: not told)
-    fellAt*: int                 ## when its process last ended by itself (`ui.now`; 0: never)
-    started*: bool           ## the engine has it
-    again*: int              ## how often the person loaded it again
+    zoom*: int                   ## current zoom in percent (0 = not set)
+    fellAt*: int                 ## `ui.now` of the last crash of its process (0 = never)
+    started*: bool           ## the session exists in the engine
+    again*: int              ## number of manual reloads
     progress*: int
     security*: Security
     issuer*: string
-    tone*: Color             ## the page's color at its top (alpha 0: not known)
-    toneSeen: bool           ## (... as it is on the screen, not as the page says)
-    kept*: int               ## ads and trackers kept out of this page
-    took*: tuple[seen, done, parts: int]   ## how long it took to be seen, and to be all there (ms); its parts
-    over: bool               ## its surface lies over the other pages'
+    tone*: Color             ## color at the top of the page (alpha 0 = unknown)
+    toneSeen: bool           ## measured from the rendered page, not from the theme-color tag
+    kept*: int               ## blocked ads and trackers on this page
+    took*: tuple[seen, done, parts: int]   ## load times in ms: first paint, complete, details
+    over: bool               ## its surface is above the other pages
     findAt*, findOf*: int
-    lang*, langTo*, langNow*: string   ## the page's language, the person's, what it is shown in
+    lang*, langTo*, langNow*: string   ## page language, user language, current translation
     preview*: string
     media*: Media
-    shownAt*: int            ## (`ui.now` it was last on the screen)
-    want: string             ## (the address asked for)
-    blank: bool              ## (what loads is about:blank: before the page itself, mostly)
+    shownAt*: int            ## `ui.now` when it was last visible
+    want: string             ## requested URL
+    blank: bool              ## about:blank is loading, normally just before the real page
     blankAt: int
-    stoppedAt: int           ## (it was all there then, seen or not)
+    stoppedAt: int           ## when loading finished, visible or not
     padOn: bool
     padAt: Rect
     padLess: int
     active: bool
-    wide*: int               ## its video that fills the screen is wider than high (1), higher (-1), or is none
-    footHid*: bool           ## the phone's bar went down as this page was read on
-    foot: (int, int)         ## (its height and how much of it is down, as the engine was told)
-    pic*: Bitmap             ## the page as it was last seen, over it until it is there again
-    deep: bool               ## (it was scrolled down: its place comes back after its first picture)
-    holdTill*: int           ## its picture goes from then on (0: with the page's own)
-    goneAt: int              ## (the picture began to go)
-    far*: float              ## how far down it is read (0 .. 1), where it is long enough to be read down
+    wide*: int               ## fullscreen video: 1 landscape, -1 portrait, 0 none
+    footHid*: bool           ## the bottom bar is hidden by scrolling on this page
+    foot: (int, int)         ## bar height and offset last sent to the engine
+    pic*: Bitmap             ## last snapshot, drawn until the page is ready
+    deep: bool               ## the page was scrolled, its position is restored after the first paint
+    holdTill*: int           ## when to start fading the snapshot (0 = when the page is ready)
+    goneAt: int              ## start of the fade
+    far*: float              ## reading progress 0 to 1, for long pages only
     long*: bool
-    failed*: bool            ## its page did not come
-    title*, url*, icon*: string   ## what it said of itself: for a page loaded before it was asked for
-    lookedAt*: int           ## `ui.now` the person went to it (0: it is there)
-    bare*: bool              ## (awake, but its picture was let go of: made again as it is gone to)
-    woken*: bool             ## ... and it had to be loaded for that
+    failed*: bool            ## page failed to load
+    title*, url*, icon*: string   ## page info, needed for preloaded pages
+    lookedAt*: int           ## `ui.now` when the user selected the tab (0 = already shown)
+    bare*: bool              ## awake without a surface, which is created again on selection
+    woken*: bool             ## the tab was asleep and had to be restored
   Say* = proc (event: string; j: JsonNode)
 
 var
-  lives*: Table[int, Live]          ## by the row's id
-  keyIds*: Table[string, int]         ## a session's key to its row's id
-  onSay*: Say                       ## what the engine says that is not kept here
-  config*: JsonNode = newJObject()  ## what the engine is started with
+  lives*: Table[int, Live]          ## by row id
+  keyIds*: Table[string, int]         ## session key to row id
+  onSay*: Say                       ## handler for events that are not handled here
+  config*: JsonNode = newJObject()  ## engine settings for the start
   engineVersion*: string
-  directTouch* = true               ## fingers straight to the engine (`QawsPad`)
-  blockedTotal*: int                ## ads and trackers kept out since the app started
-  switches*, wakes*: seq[int]       ## how long the last tabs gone to took to be seen (ms): awake ones, sleeping ones
-  loads*: seq[tuple[answer, seen, done: int]]   ## ... and how long the last pages took to answer, to be seen, to be all there
+  directTouch* = true               ## send touches directly to the engine (`QawsPad`)
+  blockedTotal*: int                ## ads and trackers blocked since the app started
+  switches*, wakes*: seq[int]       ## time to show the last selected tabs in ms: awake and asleep
+  loads*: seq[tuple[answer, seen, done: int]]   ## load times of the last pages: response, first paint, complete
   started = false
 
 proc live*(id: int): ptr Live =
-  ## Tab `id` as it is now (nil: not open).
+  ## State of tab `id` (nil = not open).
   if lives.hasKey(id): addr lives[id] else: nil
 
 proc tabOf*(key: string): int = keyIds.getOrDefault(key, 0)
@@ -96,7 +95,7 @@ when defined(android):
       if what notin ["block", "link"]: echo "QAWS > ", what, " ", args.join(" | ")[0 ..< min(200, args.join(" | ").len)]
     glueCall(cls, what, args)
 else:
-  # ---- the stand-in ---------------------------------------------------------------------------------
+  # ---- desktop mock ---------------------------------------------------------------------------------------
   type Fake = object
     url: string
     at, begun: int
@@ -104,8 +103,8 @@ else:
   var
     fakes: Table[string, Fake]
     fakeShots: Table[string, Bitmap]
-    owed: seq[(string, JsonNode)]          # (answers that come a frame later, as the engine's do)
-    bombing = ""                           # (the tab whose page asks again as soon as it is answered)
+    owed: seq[(string, JsonNode)]          # events for the next frame, like the real engine sends them
+    bombing = ""                           # test page that opens a new dialog after each answer
   proc later(event: string; j: JsonNode) = handle(event, j)
   proc fakeTitle(u: string): string =
     let h = hostOf(u)
@@ -139,7 +138,7 @@ else:
     later("back?", %*{"k": key, "can": f.at > 0})
     later("fwd?", %*{"k": key, "can": f.at < f.trail.high})
   proc fakeStep*() =
-    ## (once a frame: the loads that are done)
+    ## called once per frame: finish pending loads
     var done: seq[string]
     let now = move(owed)
     for (e, j) in now: later(e, j)
@@ -161,7 +160,7 @@ else:
       if h == "film.test": later("page", %*{"k": k, "t": "refused", "code": "F7111-1957-205064", "site": h})
       if h == "old.test": later("page", %*{"k": k, "t": "unliked"})
       if h == "alerts.test":
-        # (one message after the other, as a page does that wants to keep one there)
+        # simulates a page that keeps opening dialogs
         bombing = k
         later("ask", %*{"id": 7, "k": k, "kind": "alert", "text": "Your device has 13 viruses. ".repeat(if "long" in u: 200 else: 2)})
       if h == "music.test": later("media", %*{"k": k, "on": true, "title": "Desert Rain", "artist": "The Stand-ins", "next": true, "prev": true, "at": 42.0, "of": 201.0})
@@ -279,30 +278,30 @@ else:
       let w = (r.w - 2 * m) * (if i mod 4 == 3: 62 else: 96 - i * 2) div 100
       roundRect(rect(r.x + m, r.y + dp(136 + i * 26), w, dp(10)), 5, withAlpha(ink, 34))
 
-# ---- commands --------------------------------------------------------------------------------------
+# ---- commands --------------------------------------------------------------------------------------------
 
 proc ask*(what: string; args: varargs[string]): string {.discardable.} = cmd(what, args)
-  ## A command of the engine's that is not one tab's.
+  ## Sends a global command to the engine.
 
 proc startEngine*() =
-  ## The engine started -- once, as early as can be: the first page waits for nothing else.
+  ## Starts the engine once, as early as possible, because the first page waits for it.
   if started: return
   started = true
   when defined(android):
     onGlue("qaws", proc (event, data: string) =
-      # (whatever is wrong with it, Qaws goes on)
+      # the app must keep running if this fails
       try: handle(event, parseJson(data))
       except CatchableError, Defect: echo "qaws: ", event, ": ", getCurrentExceptionMsg())
   cmd("start", $config)
 
 proc configure*() =
-  ## The engine's settings told again.
+  ## Sends the engine settings again.
   if started: cmd("config", $config)
 
 proc answer*(id: int; j: JsonNode) = cmd("answer", $id, $j)
 
 proc tell*(id: int; what: string; args: varargs[string]) =
-  ## A command to tab `id`'s session.
+  ## Sends a command to the session of tab `id`.
   let l = live(id)
   if l == nil or not l.started: return
   if what == "reload": inc l.again
@@ -316,12 +315,12 @@ proc begin(id: int): ptr Live =
   addr lives[id]
 
 proc adopt*(id: int; key: string) =
-  ## A session the engine made itself -- a page's new window, an add-on's tab -- is row `id`'s.
+  ## Links a session created by the engine (window.open or an add-on tab) to row `id`.
   lives[id] = Live(key: key, view: "qaws:" & key, progress: 0, loading: true, started: true)
   keyIds[key] = id
 
 proc depthOf(state: string): bool =
-  ## Whether the page of a kept state was scrolled down.
+  ## True if the saved state has a scroll position.
   let i = state.rfind("\"scroll\":\"")
   if i < 0: return false
   let e = state.find('"', i + 10)
@@ -332,14 +331,14 @@ proc depthOf(state: string): bool =
 
 proc openTab*(id: int; url: string; profile = ""; private = false; desktop = false; js = true; shield = true;
               zoom = 100; state = ""; picture = "") =
-  ## Tab `id` opened, or woken where it was. `picture`: the file its page is kept in as it looks ("": it is not).
+  ## Opens tab `id`, or restores it if it was asleep. `picture` is the snapshot file (empty = none).
   let l = begin(id)
   if l.started and not l.asleep and not l.gone: return
   l.deep = depthOf(if state.len > 0: state elif l.started: cmd("state", l.key) else: "")
   l.holdTill = 0
   l.goneAt = 0
-  # (its page has a view of its own, a new one: placed anew, also where the old one was in sight till now -- told nothing,
-  # the kit thinks that it is where it should be, and the new page is drawn nowhere)
+  # The new page gets a new view. Close the old one first, otherwise the kit thinks the view is already in place and the
+  # new page stays invisible.
   when defined(android):
     if l.started: closeGlueView(l.view)
   l.started = true
@@ -348,7 +347,7 @@ proc openTab*(id: int; url: string; profile = ""; private = false; desktop = fal
   l.painted = false
   l.want = url
   l.zoom = zoom
-  l.blank = true                    # (the engine's own empty page comes first: its picture is not the page's)
+  l.blank = true                    # about:blank is reported first, ignore its snapshot
   l.blankAt = 0
   l.loading = true
   l.progress = 5
@@ -364,7 +363,7 @@ proc go*(id: int; url: string) =
     cmd("load", l.key, url)
 
 proc hand*(a, b: int) =
-  ## Tab `a`, loaded before it was asked for, is row `b`'s.
+  ## Moves the preloaded session of tab `a` to row `b`.
   let l = live(a)
   if l == nil: return
   let x = move(l[])
@@ -373,7 +372,7 @@ proc hand*(a, b: int) =
   lives[b] = x
 
 proc awaits(l: ptr Live): bool = l.blank and l.want.len > 0 and l.want != "about:blank"
-  ## The page asked for has not begun yet: what the engine says is of its own empty one.
+  ## True until the requested page starts. Events before that belong to about:blank.
 
 proc closeTab*(id: int) =
   let l = live(id)
@@ -384,7 +383,7 @@ proc closeTab*(id: int) =
   lives.del id
 
 proc rested(l: ptr Live) =
-  ## (its page is no more, let go of or fallen: what the engine was told of it goes for none that comes after)
+  ## Resets the layout state after a page was closed or crashed, so the next page gets all values again.
   l.asleep = true
   l.over = false
   l.painted = false
@@ -400,14 +399,14 @@ proc rested(l: ptr Live) =
   l.media = Media()
 
 proc sleepTab*(id: int) =
-  ## Tab `id` let go of, its history and its place kept: shown again, it is where it was.
+  ## Puts tab `id` to sleep. Its history and scroll position are saved for later.
   let l = live(id)
   if l == nil or not l.started or l.asleep: return
   cmd("sleep", l.key)
   rested(l)
 
 proc stateOf*(id: int): string =
-  ## Its history and its place, as a text (for the next start of the app).
+  ## Session state as text, saved for the next start.
   let l = live(id)
   if l == nil or not l.started: "" else: cmd("state", l.key)
 
@@ -416,27 +415,27 @@ proc isActive*(id: int): bool =
   l != nil and l.active
 
 proc setActive*(id: int; on: bool; front = false) =
-  ## On the screen or not: out of sight, a page draws and works less (what it plays goes on).
+  ## Marks tab `id` as visible or hidden. Hidden pages use less CPU, media keeps playing.
   let l = live(id)
   if l == nil or not l.started or l.asleep: return
   l.active = on
-  if not on: l.lookedAt = 0                 # (left before it was seen: nothing to count)
+  if not on: l.lookedAt = 0                 # left before it was shown: do not count the time
   cmd("active", l.key, (if on: "1" else: "0"), (if front: "1" else: "0"))
 
 proc layOver*(id: int; on: bool) =
-  ## Tab `id`'s page over the others' (a peek, the small window), or among them again.
+  ## Puts the page of tab `id` above the others (peek, picture in picture) or back.
   let l = live(id)
   if l == nil or l.over == on: return
   l.over = on
   cmd("over", l.key, (if on: "1" else: "0"))
 
 const
-  Fade = 130                        # (a kept picture's going, ms)
-  Settles = when defined(qawsLog): 9000 else: 900      # (a page scrolled down has this long to be back at its place)
+  Fade = 130                        # snapshot fade time in ms
+  Settles = when defined(qawsLog): 9000 else: 900      # max wait for the scroll position to be restored
 
 proc covers*(id: int): int =
-  ## How much of tab `id`'s kept picture lies over its page now: 255 all, 0 none. It is there from the moment
-  ## the tab is gone to till the page is -- drawn, and scrolled to where it was --, and then it goes.
+  ## Opacity of the snapshot over tab `id`, 255 to 0. It is shown until the page is painted and scrolled to its
+  ## position, then it fades out.
   let l = live(id)
   if l == nil or l.pic == nil: return 0
   if not l.painted: return 255
@@ -453,30 +452,30 @@ proc covers*(id: int): int =
   255 - 255 * t div Fade
 
 proc lookAt*(id: int; again: bool) =
-  ## Tab `id` is gone to. `again`: it was on the screen already.
+  ## Tab `id` was selected. `again` = it was already visible.
   let l = live(id)
   if l == nil or again: return
   l.woken = not l.started or l.asleep or not l.painted
   l.lookedAt = ui.now
   l.goneAt = 0
   if l.woken: l.bare = false
-  # (its surface is put back, or made anew: a frame or a few with nothing on it -- till it is "shown", or this long)
+  # a new surface needs a few frames: wait for "shown" or this timeout
   if l.painted: l.holdTill = ui.now + 250
 
 proc dressed*(id: int; b: Bitmap) =
-  ## The picture kept of tab `id`, read: over its page, if that is not there yet.
+  ## The snapshot of tab `id` is loaded. Use it only if the page is not ready yet.
   let l = live(id)
   if l == nil or b == nil or (l.painted and ui.now >= l.holdTill): return
   l.pic = b
   ui.redraw = true
 
 proc blankNow*(id: int): bool =
-  ## (an awake tab whose surface is being made: nothing on it yet)
+  ## awake tab, but its surface is still being created
   let l = live(id)
   l != nil and l.painted and l.pic == nil and l.lookedAt > 0 and ui.now < l.holdTill
 
 proc seenNow(l: ptr Live) =
-  ## (the page it was gone to is on the screen: how long that took)
+  ## the selected page is visible: record the time
   if l.lookedAt == 0: return
   let took = ui.now - l.lookedAt
   l.lookedAt = 0
@@ -485,19 +484,19 @@ proc seenNow(l: ptr Live) =
   if to[].len > 30: to[].setLen(30)
 
 proc drawPage*(id: int; r: Rect; clear: bool; less = 0) =
-  ## Tab `id`'s page at `r`, under what the app draws after it. `clear`: nothing of the app lies over
-  ## it now, so fingers go straight to the engine -- but for `less` at its foot, where something does.
+  ## Places the page of tab `id` at `r`, below the app UI. `clear` = nothing covers it, so touches go directly to the
+  ## engine, except for the bottom `less` pixels.
   let l = live(id)
   if l == nil or r.w <= 0 or r.h <= 0: return
   l.shownAt = ui.now
   when not defined(android):
     if l.painted: seenNow(l)
   if not l.painted and l.blank and l.blankAt > 0 and l.want in ["", "about:blank"]:
-    # (an empty page that stays empty -- a window a page opened to write in -- is shown after a moment)
+    # about:blank that stays empty (window opened by a script): show it after a moment
     if ui.now - l.blankAt > 1500: l.painted = true
     else: wakeIn(1550)
   if not l.painted and l.stoppedAt > 0 and not l.blank:
-    # (a page that is all there with nothing on it to say so)
+    # page is complete but no paint event came
     if ui.now - l.stoppedAt > 700: l.painted = true
     else: wakeIn(720)
   when defined(android):
@@ -507,15 +506,15 @@ proc drawPage*(id: int; r: Rect; clear: bool; less = 0) =
       l.padOn = on
       l.padAt = r
       l.padLess = less
-      # (an Arabic window is mirrored as it is drawn: the panel goes where the page is seen)
+      # Arabic layout is mirrored when drawn, so mirror the view position too
       let x = if rightToLeft(): ui.w - r.x - r.w else: r.x
       cmd("pad", l.key, (if on: "1" else: "0"), $x, $r.y, $r.w, $r.h, $(less * max(1, pxScale)))
   else:
     drawFake(l.key, r)
 
 proc setFoot*(id, high, down: int) =
-  ## The phone's bar over tab `id`'s foot: how high it is, how much of it is down now (0, 0: none there).
-  ## The page keeps its size; what it fixes to its own foot stands on the bar and goes with it.
+  ## Tells the page about the phone's bottom bar: its height and how much is hidden (0, 0 = no bar). The page size does
+  ## not change, fixed footers move with the bar.
   let l = live(id)
   if l == nil or not l.started or l.asleep: return
   if l.foot == (high, down): return
@@ -524,14 +523,14 @@ proc setFoot*(id, high, down: int) =
   cmd("foot", l.key, $(high * k), $(down * k))
 
 proc padsOff*() =
-  ## (a page no longer on the screen: its touch panel away with it)
+  ## page is hidden: remove its touch overlay
   for l in lives.mvalues:
     if l.padOn and ui.now - l.shownAt > 0:
       l.padOn = false
       cmd("pad", l.key, "0")
 
 proc giveKeys*(id: int) =
-  ## The keyboard to tab `id`'s page.
+  ## Gives the keyboard focus to the page of tab `id`.
   when defined(android):
     let l = live(id)
     if l != nil: underFocus("glue:" & l.view)
@@ -539,9 +538,8 @@ proc giveKeys*(id: int) =
 var heldKey = ""
 
 proc holdPage*(id: int) =
-  ## Tab `id`'s page (0: none) is not to be told that it lost the keyboard: something of the app's lies over it
-  ## that is about it -- the buttons for the words chosen in it, its question. A page that loses the keyboard
-  ## lets go of those words, and its buttons went with them before a finger was off them.
+  ## Keeps the focus state of tab `id` (0 = none) while a toolbar or prompt for it is open. If the page loses the focus
+  ## it clears the selection, and the toolbar disappears before the tap is finished.
   let l = live(id)
   let k = if l == nil: "" else: l.key
   if k == heldKey: return
@@ -550,15 +548,15 @@ proc holdPage*(id: int) =
   if k.len > 0: cmd("hold", k, "1")
 
 proc takeKeys*() =
-  ## ... and back to the app.
+  ## Moves the keyboard focus back to the app.
   when defined(android):
     if underHasKeys().len > 0: underFocus("")
 
-# ---- what it says ----------------------------------------------------------------------------------
+# ---- events ----------------------------------------------------------------------------------------------
 
 proc tidy(k: string; v: JsonNode) =
-  ## Numbers brought to where they can be. They come from the engine and from the part of Qaws that is inside pages, and one
-  ## of those processes may be in hands that are not its own: nothing it says may make a sum here run over.
+  ## Clamps all numbers in an event. Events come from the engine and from content scripts, which run in the page process
+  ## and cannot be trusted. A huge number must not overflow later.
   case v.kind
   of JInt:
     let most = case k
@@ -567,9 +565,9 @@ proc tidy(k: string; v: JsonNode) =
                else: 1_000_000_000
     if v.num notin -most .. most: v.num = clamp(v.num, -most, most)
   of JFloat:
-    if not (v.fnum > -1e12 and v.fnum < 1e12): v.fnum = 0          # (nor one that is no number)
+    if not (v.fnum > -1e12 and v.fnum < 1e12): v.fnum = 0          # also handles NaN
   of JString:
-    # (a page may name itself with a book)
+    # limit the length of text, a page title can be very long
     if v.str.len > 600 and k in ["title", "name", "artist", "album", "by", "site", "from", "user", "badge", "how", "why", "where", "what", "version", "label"]:
       v.str = cut(v.str, 600)
   of JArray:
@@ -579,7 +577,7 @@ proc tidy(k: string; v: JsonNode) =
   else: discard
 
 proc handle(event: string; j: JsonNode) =
-  ## (an event: what is the tab's is kept with it, then the app is told)
+  ## Handles an engine event: updates the tab state, then passes it to the app.
   when defined(qawsLog): echo "QAWS < ", event, " ", ($j)[0 ..< min(260, ($j).len)]
   if j.kind != JObject: return
   tidy("", j)
@@ -587,14 +585,14 @@ proc handle(event: string; j: JsonNode) =
   let l = live(id)
   ui.redraw = true
   when defined(android):
-    if ui.paused: interruptWaitEvent()        # (away: one turn more, what changed told to the system)
+    if ui.paused: interruptWaitEvent()        # paused: run one more frame so the system gets the update
   case event
   of "ready": engineVersion = j{"version"}.getStr
   of "pressed":
-    giveKeys(id)                           # (the page touched: what is typed is its own)
+    giveKeys(id)                           # page was touched: give it the keyboard
     if l != nil: l.holdTill = 0
   of "there":
-    # (a page scrolled to where it was: its picture is not needed any more, but for a frame or two)
+    # scroll position restored: remove the snapshot after a frame or two
     if l != nil and l.deep:
       l.deep = false
       if l.painted: l.holdTill = min(l.holdTill, ui.now + 60)
@@ -634,7 +632,7 @@ proc handle(event: string; j: JsonNode) =
   of "progress":
     if l != nil and not l.awaits: l.progress = clamp(j{"p"}.getInt, 5, 100)
   of "stop":
-    # (the engine's empty page comes and goes before the one asked for: that is not the end of the loading)
+    # about:blank stops before the real page starts, so ignore it
     if l != nil and not l.awaits:
       l.loading = false
       l.progress = 100
@@ -643,7 +641,7 @@ proc handle(event: string; j: JsonNode) =
   of "bare":
     if l != nil: l.bare = true
   of "composite", "shown":
-    # (an awake page on the surface made for it again)
+    # awake page has its surface again
     if l != nil and l.painted:
       l.bare = false
       l.holdTill = ui.now
@@ -659,7 +657,7 @@ proc handle(event: string; j: JsonNode) =
     if l != nil: l.canForward = j{"can"}.getBool
   of "secure":
     if l != nil:
-      # (a page that did not come is neither: no lock)
+      # failed page: no lock icon
       l.security = if j{"none"}.getBool: seNone elif j{"excused"}.getBool: seBroken elif j{"ok"}.getBool: seSafe else: seOpen
       l.issuer = j{"by"}.getStr
   of "full":
@@ -718,4 +716,4 @@ when defined(qawsFuzz):
   proc tellIt*(event: string; j: JsonNode) =
     try: handle(event, j)
     except CatchableError: discard
-    ## (tests/fuzz_events.nim: an event as the engine would tell it)
+    ## entry point for tests/fuzz_events.nim

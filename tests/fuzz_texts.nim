@@ -1,5 +1,5 @@
-## What is read from outside -- files of other browsers, feeds, backups, a space sent by somebody, another device's tabs,
-## the answers of search engines -- with bytes changed, cut and doubled: none may end the program, or take long over it.
+## Parser fuzzer: browser exports, feeds, backups, space files, device files and search suggestions with changed, cut or
+## repeated bytes. No parser may crash or take too long.
 ##
 ##   nim r -d:release tests/fuzz_texts.nim [SEED [ROUNDS]]
 ##
@@ -61,7 +61,7 @@ template tried(name, seedText: string; body: untyped) =
     last = name & ": " & text
     let t0 = getMonoTime()
     try: body
-    except CatchableError: discard          # (said, and the caller goes on)
+    except CatchableError: discard          # an error for the caller is fine
     except Defect as e:
       writeFile(getTempDir() / "fuzz-fell.txt", text)
       quit name & " fell (" & e.msg & "), see " & getTempDir() / "fuzz-fell.txt" & "\n" & e.getStackTrace
@@ -96,7 +96,7 @@ for i in 1 .. rounds:
   tried("fromText", whole):
     var n: Model
     if modelOf(text, n):
-      # (and what is taken for good can be used: every tab gone to, moved, closed, kept)
+      # accepted data must be usable: open, move, close and save every tab
       for s in 0 .. n.spaces.high: n.at = s; discard n.cur.active
       var ids: seq[int]
       for s in n.spaces:

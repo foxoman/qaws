@@ -16,12 +16,12 @@ import android.graphics.drawable.Icon;
 import android.util.Base64;
 import org.json.JSONObject;
 
-/** A site put on the device's home screen, with its own name and icon: pressed, Qaws goes to its tab, or opens it.
+/** Home screen shortcut for a site with its own name and icon. It goes to the open tab or opens a new one.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 final class QawsHome {
   private QawsHome() { }
-  // (a home screen cuts the icon to its own shape: 108 parts are drawn, the 72 in the middle are always seen)
+  // adaptive icon: 108 units, only the inner 72 are always visible
   static final int SIDE = 432, SEEN = 288;
 
   static Bitmap icon(JSONObject o) {
@@ -34,7 +34,7 @@ final class QawsHome {
     Canvas c = new Canvas(out);
     Paint p = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
     if (b == null) {
-      // (it has none: its first letter)
+      // no icon: use the first letter
       c.drawColor(o.optInt("color", 0xFF0A59F7) | 0xFF000000);
       String n = o.optString("name").trim();
       String t = n.length() == 0 ? "?" : n.substring(0, n.offsetByCodePoints(0, 1)).toUpperCase(java.util.Locale.getDefault());
@@ -47,12 +47,12 @@ final class QawsHome {
       c.drawText(t, SIDE / 2f, SIDE / 2f - r.exactCenterY(), p);
       return out;
     }
-    if (o.optBoolean("maskable")) {                             // (made to be cut)
+    if (o.optBoolean("maskable")) {                             // maskable icon
       c.drawBitmap(b, null, new RectF(0, 0, SIDE, SIDE), p);
       return out;
     }
-    // (one that fills its square shows to the cut's edge, what is round it in its own color; a drawing with nothing
-    // behind it stands smaller, on white)
+    // An icon that fills its square is drawn up to the mask with its own color around it. A transparent one is drawn
+    // smaller on white.
     int w = b.getWidth(), h = b.getHeight(), m = 2;
     boolean full = true;
     for (int[] q : new int[][] {{m, m}, {w - 1 - m, m}, {m, h - 1 - m}, {w - 1 - m, h - 1 - m}})
@@ -63,7 +63,7 @@ final class QawsHome {
     return out;
   }
 
-  /** `o`: url, name, icon (a picture written out), maskable, color. */
+  /** `o`: url, name, icon (data URL), maskable, color. */
   static void put(Activity a, JSONObject o) {
     String url = o.optString("url"), name = o.optString("name").trim();
     boolean ok = false;

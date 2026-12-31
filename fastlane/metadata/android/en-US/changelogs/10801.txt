@@ -1,3 +1,3 @@
-• Fixed: on phones the settings and other lists flickered, or turned into a black block, as they scrolled
-• With a phone on its side, all parts of the settings can be reached
-• New in 1.8: each space keeps its own history, open pages, closed pages and reading list
+• Fixed flickering and black blocks while scrolling lists on phones
+• All settings sections can be reached in landscape
+• New in 1.8: separate history, tabs and reading list for each space

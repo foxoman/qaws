@@ -1,7 +1,6 @@
-## The tabs open on the person's other devices: seen here, opened where one was reading, sent from one to
-## the other. There is no account and no server of anybody's: each device writes one file, sealed with
-## words only the person knows, into a folder of theirs -- one Syncthing, Nextcloud or the like keeps the
-## same on all of them -- or on a WebDAV server of their own.
+## Tabs from the user's other devices, and sending tabs between them. No account and no server of mine: each device
+## writes one file, encrypted with a passphrase only the user knows, to a folder synced by Syncthing, Nextcloud or
+## similar, or to the user's own WebDAV server.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -14,18 +13,18 @@ type
   FarTab* = object
     title*, url*, space*: string
     at*: int64
-    far*: float                      ## how far it is read (0 .. 1)
+    far*: float                      ## scroll position, 0 to 1
   Device* = object
     id*, name*: string
     at*: int64
     tabs*: seq[FarTab]
   Sent = object
-    ## A tab sent to another device: it is in this one's file till that one had a week to see it.
+    ## A tab sent to another device. It stays in this device's file for a week so the other one can pick it up.
     to, url, title, key: string
     at: int64
     far: float
   Round = object
-    ## What one look at the folder brought.
+    ## Result of one sync.
     ok: bool
     why: string
     devices: seq[Device]
@@ -34,16 +33,16 @@ type
 
 const
   Ends = ".qawstabs"
-  Weeks = 30 * 86_400'i64            # (a device not heard of for so long is not shown)
+  Weeks = 30 * 86_400'i64            # hide devices not seen for 30 days
 
 var
-  others*: seq[Device]               ## the person's other devices, the last used first
-  syncWhy*: string                   ## why the last look did not work ("": it did)
-  syncAt*: int                       ## `ui.now` of the last one that did
+  others*: seq[Device]               ## the other devices, last used first
+  syncWhy*: string                   ## last sync error (empty = ok)
+  syncAt*: int                       ## `ui.now` of the last successful sync
   onSent*: proc (url, title, frm: string; far: float)
   sending: seq[Sent]
-  got: seq[string]                   # (what came already)
-  keys: seq[VaultKey]                # (each device's: made from the words once)
+  got: seq[string]                   # sent tabs already received
+  keys: seq[VaultKey]                # cached key of each device, derived from the passphrase
   ownKey: ref VaultKey
   job0: Job[Round]
   lookedAt = -10_000_000
@@ -75,16 +74,16 @@ proc randomWord(n = 6): string =
     for x in b: result.add toHex(int(x), 2).toLowerAscii
 
 proc whereNow*(): string = loadSecret("qaws", "sync-where")
-  ## Where the files are: "tree:..." a folder the system gave, "dav:https://..." a server, else a folder's path.
+  ## Sync target: "tree:..." for a system folder, "dav:https://..." for WebDAV, else a folder path.
 
 proc whereWords*(): string =
   let w = whereNow()
   if w.startsWith("dav:"): hostOf(w[4 .. ^1]) elif w.startsWith("tree:"): w[5 .. ^1].split('\t')[^1].decodeUrl.split(':')[^1] else: w
 
-# ---- the folder ---------------------------------------------------------------------------------------
+# ---- storage -------------------------------------------------------------------------------------------
 
 proc davAsk(where, name, verb: string; body = ""): HttpResponse {.gcsafe.} =
-  ## (the person's name and password are in the address, as they typed it)
+  ## username and password are part of the URL the user entered
   var u = parseUri(where[4 .. ^1])
   var h: seq[(string, string)]
   if u.username.len > 0: h.add ("Authorization", "Basic " & encode(decodeUrl(u.username, false) & ":" & decodeUrl(u.password, false)))
@@ -93,7 +92,8 @@ proc davAsk(where, name, verb: string; body = ""): HttpResponse {.gcsafe.} =
   let base = ($u).strip(leading = false, chars = {'/'}) & "/"
   httpRequest(verb, base & name, h, body, 20)
 
-const Index = "qaws-devices.txt"     # (on a server: the files' names, a line each -- not every one lists a folder to all)
+const Index = "qaws-devices.txt"     # WebDAV: index file with one name per line, because not every server allows
+                                     # listing a folder
 
 proc davNames(where: string): seq[string] {.gcsafe.} =
   let a = davAsk(where, Index, "GET")
@@ -108,7 +108,7 @@ proc davTell(where: string; names: seq[string]) {.gcsafe.} =
   if a.status notin 200 .. 299: raise newException(IOError, "HTTP " & $a.status)
 
 proc listAt(where: string): seq[(string, string)] {.gcsafe.} =
-  ## The devices' files: their name, and what they are read by.
+  ## Names of the device files and how to read them.
   if where.startsWith("dav:"):
     for n in davNames(where): result.add (n, n)
   elif where.startsWith("tree:"):
@@ -171,10 +171,10 @@ proc removeAt(where, name: string) {.gcsafe.} =
       if n == name:
         if where.startsWith("tree:"): discard systemCall("delete", where[5 .. ^1].split('\t')[0] & "\t" & i) else: removeFile(i)
 
-# ---- what is in a file ----------------------------------------------------------------------------------
+# ---- file format ---------------------------------------------------------------------------------------
 
 proc deviceText*(id, name: string; m: Model; at: int64; far: proc (id: int): float): string =
-  ## This device's tabs, as they are written (before they are sealed): nothing of a private space.
+  ## Open tabs of this device as JSON, before encryption. Private spaces are not included.
   var l = newJArray()
   proc put(r: Row; space: string) =
     if r.folder or not (r.url.startsWith("http")): return
@@ -191,14 +191,14 @@ proc deviceOf*(text: string): Device =
   result = Device(id: j{"id"}.getStr, name: j{"name"}.getStr, at: dated(j{"at"}))
   for x in j{"tabs"}.getElems:
     let u = x{"u"}.getStr
-    # (another device's file says what is opened here: pages only)
+    # data from another device: only accept web pages
     if not (u.startsWith("https://") or u.startsWith("http://")): continue
     result.tabs.add FarTab(title: x{"t"}.getStr, url: u, space: x{"s"}.getStr, at: dated(x{"at"}), far: clamp(x{"f"}.getFloat, 0, 1))
     if result.tabs.len >= 400: break
   result.tabs.sort(proc (a, b: FarTab): int = cmp(b.at, a.at))
 
 proc round(where, words, me, mine: string; had: seq[VaultKey]; own: VaultKey; hasOwn: bool): Round {.gcsafe.} =
-  ## The folder looked through, and this device's own file written (`mine`: "" when nothing of it changed).
+  ## Reads the folder and writes this device's file (`mine`, empty = no change).
   try:
     result.keys = had
     if mine.len > 0:
@@ -235,7 +235,7 @@ proc farOf(id: int): float =
   if l != nil: l.far else: 0.0
 
 proc look*(now = false) =
-  ## This device's tabs written if they changed, the others' read. In the background: nothing waits for it.
+  ## Runs a sync in the background: writes this device's tabs if they changed and reads the others.
   if not prefs.syncOn or job0 != nil: return
   readOwn()
   let where = whereNow()
@@ -253,7 +253,7 @@ proc look*(now = false) =
   for s in sending: sent.add %*{"to": s.to, "u": s.url, "t": s.title, "k": s.key, "at": s.at, "f": s.far}
   text.setLen(text.len - 1)
   text.add ",\"sent\":" & $sent & "}"
-  # (told again after a while though nothing changed: it says the device is still there)
+  # write it again from time to time even without changes, so the other devices see this one is active
   let mine = if text != lastText or ui.now - wroteAt > 6 * 3_600_000: text.replace("\"at\":0,\"tabs\"", "\"at\":" & $t & ",\"tabs\"") else: ""
   let (me, had) = (prefs.syncId, keys)
   let hasOwn = ownKey != nil
@@ -284,12 +284,12 @@ proc look*(now = false) =
     if some: keepOwn())
 
 proc syncTend*() =
-  ## (every few seconds: the folder looked at each two minutes, sooner once something here changed)
+  ## checked every few seconds: sync every two minutes, sooner after a change
   if not prefs.syncOn: return
   if job0 == nil and ui.now - lookedAt > (if dirtyModel > 0 or ui.now - wroteAt > 60_000: 90_000 else: 120_000): look()
 
 proc syncSoon*() =
-  ## Something is about to show them: looked up again if that was a while ago.
+  ## The list is about to be shown: sync if the data is old.
   if prefs.syncOn and ui.now - lookedAt > 30_000: look()
 
 proc syncBusy*(): bool = job0 != nil
@@ -301,7 +301,7 @@ proc sendTab*(d: Device; url, title: string; far = 0.0) =
   look()
 
 proc beginSync*(where, words, name: string) =
-  ## Turned on: `where` as `whereNow` says it.
+  ## Turns sync on. `where` has the format of `whereNow`.
   discard saveSecret("qaws", "sync-where", where)
   discard saveSecret("qaws", "sync-words", words)
   prefs.syncName = name
@@ -315,7 +315,7 @@ proc beginSync*(where, words, name: string) =
   look()
 
 proc endSync*() =
-  ## Turned off: this device's file is taken out of the folder, the words are forgotten.
+  ## Turns sync off, deletes this device's file and forgets the passphrase.
   let (where, me) = (whereNow(), prefs.syncId)
   prefs.syncOn = false
   prefsChanged()

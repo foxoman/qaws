@@ -18,8 +18,7 @@ import org.json.JSONObject;
 import org.mozilla.geckoview.Autocomplete;
 import org.mozilla.geckoview.GeckoResult;
 
-/** The passwords the person let Qaws keep: one file, encrypted (AES-GCM) with a key that never
- *  leaves the device's own key store. Nothing of them is written anywhere else.
+/** Saved passwords: one file, encrypted with AES-GCM and a key from the Android Keystore.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 final class QawsLogins {
@@ -46,7 +45,7 @@ final class QawsLogins {
 
   static synchronized boolean write(Context c) { return save(c, "logins", kept); }
 
-  /** A list kept encrypted in the file `name`.bin (the addresses are, too: QawsPlaces). */
+  /** Encrypted list in the file `name`.bin, also used for addresses (QawsPlaces). */
   static synchronized JSONArray load(Context c, String name) {
     File f = new File(c.getFilesDir(), name + ".bin");
     if (!f.exists()) return new JSONArray();
@@ -60,7 +59,7 @@ final class QawsLogins {
       x.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, b, 1, b[0]));
       return new JSONArray(new String(x.doFinal(b, 1 + b[0], b.length - 1 - b[0]), "UTF-8"));
     } catch (Throwable x) {
-      // (it cannot be read -- a key the system let go of: put aside, never written over)
+      // cannot be decrypted, for example a lost key: move it aside, never overwrite it
       f.renameTo(new File(c.getFilesDir(), name + "-unread-" + System.currentTimeMillis() + ".bin"));
       Qaws.trouble(name, x);
     }
@@ -94,7 +93,7 @@ final class QawsLogins {
     write(c);
   }
 
-  /** (that name is kept for that site) */
+  /** this username exists for this site */
   static synchronized boolean has(Context c, String origin, String user) {
     JSONArray l = read(c);
     for (int i = 0; i < l.length(); i++) {
@@ -104,7 +103,7 @@ final class QawsLogins {
     return false;
   }
 
-  /** One kept: the same site and name again is the same one, its password the new. */
+  /** Saves a login. The same site and username updates the password. */
   static synchronized void add(Context c, JSONObject o) {
     JSONArray l = read(c);
     JSONObject at = null;
@@ -125,10 +124,11 @@ final class QawsLogins {
     write(c);
   }
 
-  /** Many at once, from another browser's file: those that are not here are added; one that is, with another password,
-   *  is changed only where `over`. Written once. How many of each, and whether they are kept. */
+  /** Imports many logins. New ones are added, existing ones with a different password are changed only with `over`.
+   *  One write for all. Returns the counts and whether it was saved. */
   static synchronized JSONObject bring(Context c, JSONArray from, boolean over) throws Exception {
-    JSONArray l = new JSONArray(read(c).toString());        // (a copy: what is not written is not had)
+    JSONArray l = new JSONArray(read(c).toString());        // work on a copy, so a failed write changes nothing in
+                                                            // memory
     java.util.HashMap<String, JSONObject> has = new java.util.HashMap<String, JSONObject>();
     for (int i = 0; i < l.length(); i++) {
       JSONObject x = l.optJSONObject(i);
@@ -144,7 +144,7 @@ final class QawsLogins {
       if (at == null) {
         at = Qaws.j("guid", UUID.randomUUID().toString(), "origin", site, "user", user, "pass", pass, "at", now);
         if (x.optString("realm").length() > 0) at.put("realm", x.optString("realm"));
-        else at.put("form", x.optString("form"));            // ("": wherever the form sends it)
+        else at.put("form", x.optString("form"));            // empty = any form action
         l.put(at);
         has.put(site + "\n" + user, at);
         added++;
@@ -157,7 +157,7 @@ final class QawsLogins {
     return Qaws.j("ok", ok, "added", added, "changed", changed, "other", other, "same", same);
   }
 
-  /** (a name of letters that are not Latin, as the engine writes it) */
+  /** non-Latin host name in the engine's format */
   private static String ascii(String origin) {
     int at = origin.indexOf("://"), port = origin.lastIndexOf(':');
     if (at < 0) return "";

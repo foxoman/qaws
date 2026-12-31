@@ -1,8 +1,8 @@
 #!/bin/sh
-# The signing key out of a secret:  KEY_PEM=... sh tools/key.sh FOLDER      FOLDER/key.pem
+# Writes the signing key from a secret to a file: KEY_PEM=... sh tools/key.sh FOLDER creates FOLDER/key.pem
 #
-# $KEY_PEM is the key's file as it is, or in base64, with or without its lines broken. It must be the one
-# tools/cert.der belongs to: an update signed with another does not install over the app.
+# $KEY_PEM is the PEM file as text or base64, with or without line breaks. It must match tools/cert.der, otherwise an
+# update does not install over the existing app.
 #
 # Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 set -e
@@ -16,4 +16,4 @@ case "$KEY_PEM" in
 esac
 of=$(openssl pkey -in "$1/key.pem" -pubout 2>/dev/null) || say "The secret ANDROID_KEY_PEM is not a key."
 [ "$of" = "$(openssl x509 -inform DER -in "$(dirname "$0")/cert.der" -noout -pubkey)" ] || say "The secret ANDROID_KEY_PEM is another key than the one Qaws is signed with."
-echo "the key is the one tools/cert.der belongs to"
+echo "the key matches tools/cert.der"

@@ -1,9 +1,8 @@
-// Qaws' background page: keeps the ads' and trackers' sites out before they are fetched, and puts
-// each site's own style and script in as its page begins (registered with the engine: nothing asked
-// as a page loads).
+// Background script: block list rules, user agent patches, per-site styles and user scripts. Everything is registered
+// with the engine, so no request waits for this script.
 // Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 let on = true, put = [];
-const counts = new Map();                       // (tab id -> [the page's site, how many since told])
+const counts = new Map();                       // tab id -> [host, number blocked since the last report]
 const port = browser.runtime.connectNative("qawsBack");
 const secs = n => new Promise(ok => setTimeout(ok, n * 1000));
 
@@ -12,8 +11,8 @@ async function inject(list) {
   for (const p of put) try { p.unregister(); } catch (e) { }
   put = [];
   for (const it of list) {
-    // (a canvas's shadows are slow in this engine: a drawing app with many -- a map of nodes -- goes
-    // from ten pictures a second to sixty without them. Told by github.com/AnnieTheEagle/gecko-performance-fix)
+    // Canvas shadows are slow in this engine. Without them a node editor goes from 10 to 60 fps. Found in
+    // github.com/AnnieTheEagle/gecko-performance-fix
     if (it.flat) try {
       put.push(await browser.contentScripts.register({ matches: [`*://${it.site}/*`, `*://*.${it.site}/*`], runAt: "document_start", allFrames: true,
         js: [{ code: `for (const k of ["CanvasRenderingContext2D", "OffscreenCanvasRenderingContext2D"]) {
@@ -32,8 +31,8 @@ async function inject(list) {
   }
 }
 
-// What the person set, for each page from its first moment: whether a light one is made dark (dark.js), whether
-// its own search is looked for. The pages open now are told, too.
+// Registers the page settings from the start of each page: forced dark mode (dark.js) and site search detection. Open
+// pages are updated too.
 let set = null, early = [];
 async function settle(m) {
   const was = set;
@@ -54,12 +53,13 @@ async function settle(m) {
   }
 }
 
-// What is kept out is told to the engine as rules of its own: it answers each request itself, and none
-// waits for this page (a request a script must judge costs a trip to another process and back). They
-// are kept in the profile: in force from the first page of the next start -- so the app says only which
-// list it has (`stamp`), and is asked for the twenty thousand sites themselves when that is another one.
-//   1: no request to a listed site;  3: a site let be has all it asks;  4, till the engine ends: so has a listed
-//   one that is itself gone to (the app says which);  9: matches nothing: there as long as the engine has the rules
+// The block list is sent to the engine as declarativeNetRequest rules, so blocking needs no round trip to this script.
+// The rules are saved in the profile and are active for the first page of the next start. The app only sends the
+// version of the list (`stamp`), the 20,000 hosts are requested only if it changed. Rules:
+//   1: block requests to listed hosts
+//   3: allow everything on sites the user excluded
+//   4: session rule, allow everything on a listed site that the user opened directly
+//   9: matches nothing, used to check if the rules are still there
 const Form = "/2", Nine = { id: 9, priority: 1, action: { type: "block" }, condition: { requestDomains: ["qaws.invalid"] } };
 let turn = Promise.resolve();
 async function rules(m) {
@@ -83,9 +83,9 @@ async function rules(m) {
   port.postMessage({ t: "ruled" });
 }
 
-// The engine keeps its rules made ready for the next start, marked in its settings. The mark goes with each new
-// version of Qaws, and does not come back by itself: the twenty thousand sites are then read and judged anew at
-// every start, before the first page. A rule set again, once the start is over, brings the mark back.
+// The engine keeps a compiled copy of the rules for a fast start, but drops the flag for it after an app update. Then
+// all 20,000 hosts are parsed at every start, before the first page. Setting one rule again after the start restores
+// the flag.
 async function mark() {
   const dnr = browser.declarativeNetRequest;
   if ((await dnr.getDynamicRules({ ruleIds: [9] })).length) await dnr.updateDynamicRules({ removeRuleIds: [9], addRules: [Nine] });
@@ -93,9 +93,9 @@ async function mark() {
 const goneTo = hosts => browser.declarativeNetRequest.updateSessionRules({ removeRuleIds: [4], addRules: hosts.length ?
   [{ id: 4, priority: 2, action: { type: "allowAllRequests" }, condition: { requestDomains: hosts, resourceTypes: ["main_frame"] } }] : [] });
 
-// Sites told that this is another browser. The line that says so is the engine's, for each tab. Here: what their
-// scripts find of it (names.js, among the page's own; kept in the profile, so that it is there for the first page
-// too, and taken out when no site is told another name), and the headers in which Chrome says it once more.
+// User agent per site. The engine sends the User-Agent header itself. This part patches navigator in the page
+// (names.js, saved in the profile so it also works for the first page, and removed if no site needs it) and adds the
+// Chrome client hint headers.
 const Kinds = ["main_frame", "sub_frame", "stylesheet", "script", "image", "font", "object", "xmlhttprequest", "ping", "media", "websocket", "other"];
 async function names(m) {
   const want = m.list.some(n => !n.own), has = (await browser.scripting.getRegisteredContentScripts({ ids: ["names"] })).length > 0;
@@ -107,7 +107,7 @@ async function names(m) {
   for (const n of m.list) if (n.hints) {
     const action = { type: "modifyHeaders", requestHeaders: Object.entries(n.hints).map(([header, value]) => ({ header, operation: "set", value })) };
     const rule = condition => add.push({ id: 20 + add.length, priority: 9, action, condition: Object.assign({ resourceTypes: Kinds }, condition) });
-    // (a part of a site told another name than the whole of it: that part is left out of the whole's)
+    // a subdomain with its own user agent is excluded from the rule of its parent domain
     const but = sites.filter(s => s !== n.site && (!n.site || s.endsWith("." + n.site)));
     if (n.site) for (const [is, not] of [["requestDomains", "excludedRequestDomains"], ["initiatorDomains", "excludedInitiatorDomains"]])
       rule(Object.assign({ [is]: [n.site] }, but.length ? { [not]: but } : {}));
@@ -127,14 +127,13 @@ port.onMessage.addListener(m => {
   else if (m.t === "set") settle(m);
 });
 
-// How the way to the screen is protected, for a page that asks (films.js): the device's answer, by the app.
+// Asks the app for the HDCP level of the device, for films.js.
 let hdcpAsked = 0;
 const hdcpWaits = new Map();
 const hdcp = () => new Promise(ok => { hdcpWaits.set(++hdcpAsked, ok); port.postMessage({ t: "hdcp", n: hdcpAsked }); });
 
-// "Video on This Device": a film of a blink is really decoded here -- twice where it fails: the first after a start
-// waits for the engine's own process for them. (A key for a protected one is asked for in try.html, a page of its
-// own: the engine asks the app whether a page may, and it cannot for this one.)
+// "Video on This Device": decodes a short clip here. Tries twice, because the first try after a start waits for the
+// media process. The DRM key test is in try.html, because the engine cannot ask for the permission here.
 const Clip = "data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAMNbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAAZAAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAjd0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAAZAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAEAAAABAAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAGQAAAAAAABAAAAAAGvbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAAoAAAAEABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABWm1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAARpzdGJsAAAAtnN0c2QAAAAAAAAAAQAAAKZhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAEAAQABIAAAASAAAAAAAAAABFUxhdmM2MC4zMS4xMDIgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAALGF2Y0MBQsAe/+EAFWdCwB7cQmwEQAAAAwBAAAAFA8WL4AEABGjOPIAAAAAQcGFzcAAAAAEAAAABAAAAFGJ0cnQAAAAAAAAMMAAADDAAAAAYc3R0cwAAAAAAAAABAAAABAAABAAAAAAcc3RzYwAAAAAAAAABAAAAAQAAAAQAAAABAAAAFHN0c3oAAAAAAAAAJwAAAAQAAAAUc3RjbwAAAAAAAAABAAADPQAAAGJ1ZHRhAAAAWm1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAALWlsc3QAAAAlqXRvbwAAAB1kYXRhAAAAAQAAAABMYXZmNjAuMTYuMTAxAAAACGZyZWUAAACkbWRhdAAAACNliIQFf///BFFAAEPvxwABRYjgACTPJycnXXXXXXXXXXXXgAAAACNliIIBr///wRRQABHf8cAAX7I4AAo2ycnJ1111111111114AAAACNliIQGv///BFFAAEd/xwABfsjgACjbJycnXXXXXXXXXXXXgAAAACNliIIBr///wRRQABHf8cAAX7I4AAo2ycnJ1111111111114A==";
 async function clip() {
   const v = document.createElement("video");
@@ -162,13 +161,13 @@ browser.runtime.onMessage.addListener((m, from) => {
   if (m.t === "hdcp") return Promise.race([hdcp(), secs(8).then(() => "")]);
   if (m.t === "tried") { port.postMessage(m); return; }
   if (!from.tab) return;
-  // (a frame that may play protected films is there: what the page has, for it too)
+  // a frame that may play DRM video was added: patch it too
   if (m.t === "films") browser.tabs.executeScript(from.tab.id, { file: "films.js", allFrames: true, matchAboutBlank: true, runAt: "document_start" }).catch(() => 0);
   else if (m.t === "nofilm") browser.tabs.sendMessage(from.tab.id, m, { frameId: 0 }).catch(() => 0);
 });
 
-// A site's icon, whatever kind it is, as a small picture the app can show: 96 a side, "" when it is none (`m.side`:
-// a larger one, for the device's home screen).
+// Converts a favicon of any format to a small PNG: 96 px, or `m.side` for the home screen icon. Empty if it is not an
+// image.
 const drawnOnes = new Map();
 async function draw(m) {
   const Side = m.side || 96, name = Side + " " + m.u;
@@ -180,9 +179,9 @@ async function draw(m) {
     b = await r.blob();
   }
   if (!b.size || b.size > 3e6 || /^text\/html/i.test(b.type)) return "";
-  // (some servers give a drawing another name)
+  // some servers send SVG with a wrong type
   if (m.type && !/^image\//.test(b.type)) b = new Blob([b], { type: m.type });
-  // (a drawing that does not say how large it is comes out any shape: told its size, from its own box)
+  // an SVG without a size gets one from its viewBox
   if (/svg/.test(b.type)) try {
     const d = new DOMParser().parseFromString(await b.text(), "image/svg+xml"), r = d.documentElement;
     if (r.nodeName !== "svg" && !r.nodeName.endsWith(":svg")) return "";
@@ -208,7 +207,7 @@ async function draw(m) {
     const x = c.getContext("2d", { willReadFrequently: true }), k = Side / Math.max(w, h);
     x.imageSmoothingQuality = "high";
     x.drawImage(i, (Side - w * k) / 2, (Side - h * k) / 2, w * k, h * k);
-    // (nothing on it: not a picture to show)
+    // fully transparent image: ignore it
     if (!x.getImageData(0, 0, Side, Side).data.some((v, n) => n % 4 === 3 && v > 24)) return "";
     const out = c.toDataURL("image/png");
     if (m.u.length < 2000) {
@@ -221,7 +220,7 @@ async function draw(m) {
 }
 browser.runtime.onMessage.addListener(m => m.t === "draw" ? draw(m).catch(() => "") : undefined);
 
-// A site's own search, from the file it describes it in (OpenSearch).
+// Reads the site search URL from its OpenSearch file.
 async function searches(u) {
   const r = await fetch(u, { credentials: "omit" });
   if (!r.ok) return null;
@@ -239,7 +238,7 @@ async function searches(u) {
   return null;
 }
 
-// The film in a page, whichever of its frames has it: how it stands, how fast it goes, its subtitles.
+// Video control for a page, in any of its frames: state, speed, subtitles.
 const FILM = (what, to) => `(() => {
   const all = [];
   const look = r => { all.push(...r.querySelectorAll("video, audio")); for (const e of r.querySelectorAll("*")) { const s = e.openOrClosedShadowRoot; if (s) look(s); } };
@@ -265,7 +264,7 @@ const FILM = (what, to) => `(() => {
            has: words.length > 0 || !!cc, words: words.some(t => t.mode === "showing") || (!!cc && cc.getAttribute("aria-pressed") === "true") };
 })()`;
 async function film(tab, m) {
-  // (looked at first, then told to the one frame that has it)
+  // first find the frame with the video, then send the command to it
   const run = (code, frameId) => browser.tabs.executeScript(tab, Object.assign({ matchAboutBlank: true, runAt: "document_start", code }, frameId === undefined ? { allFrames: true } : { frameId }));
   const best = l => l.filter(x => x && x.size).sort((a, b) => b.size - a.size)[0] || null;
   if (!m.do || m.do === "look") return best(await run(FILM("look", "")));
@@ -281,33 +280,31 @@ browser.runtime.onMessage.addListener((m, from) => {
   if (m.t === "docs") return browser.tabs.executeScript(from.tab.id, { file: "docs.js", runAt: "document_end" }).then(() => true, () => false);
 });
 
-// (how many were kept out: counted from what failed, when it already has -- nothing waits for it)
+// Counts blocked requests from the error events, so nothing has to wait for it.
 let told = false;
 function tell() {
   told = false;
   const l = [];
-  // (objects, not pairs: a list of a word and a number is refused on its way to Java)
+  // send objects, because arrays with mixed types fail on the way to Java
   for (const [, c] of counts) if (c[1]) { l.push({ host: c[0], n: c[1] }); c[1] = 0; }
   if (l.length) port.postMessage({ t: "kept", list: l });
 }
 const KeptOut = /^NS_ERROR_(ABORT|TRACKING_URI|EMAILTRACKING_URI|SOCIALTRACKING_URI|FINGERPRINTING_URI|CRYPTOMINING_URI|HARMFULADDON_URI)$/;
 browser.webRequest.onErrorOccurred.addListener(d => {
-  //DEBUG port.postMessage({ t: "dbg", url: d.url, error: d.error });
-  // (stopped by a rule, or by the engine's own protection -- not by the page, the network or the person)
+  // DEBUG port.postMessage({ t: "dbg", url: d.url, error: d.error });
+  // blocked by a rule or by the engine's protection, not by the page, the network or the user
   if (!on || d.type === "main_frame" || !KeptOut.test(d.error)) return;
   const page = hostOf(d.documentUrl || d.originUrl || "");
   let c = counts.get(d.tabId);
   if (!c || c[0] !== page) counts.set(d.tabId, c = [page, 0]);
   c[1]++;
-  // (together with what fails meanwhile: a question to the browser and back is the wait -- a page out of
-  // sight has no timers here)
+  // Batch the errors. The delay is an async API call, because timers do not run here in the background.
   if (!told) { told = true; browser.runtime.getPlatformInfo().then(tell, tell); }
 }, { urls: ["<all_urls>"] });
 browser.tabs && browser.tabs.onRemoved && browser.tabs.onRemoved.addListener(id => counts.delete(id));
 
-// A video alone in its page, for the app's small window: the best one of all the page's frames is put
-// over everything (the page's top layer, where a popover is: no parent cuts it, no leave is needed) and
-// fills the page, which the app then lays out small. The frames it is in fill theirs.
+// Picture in picture inside the app: finds the best video of all frames and puts it in the top layer as a popover, so
+// no parent clips it and no user gesture is needed. Its frames are also expanded to the full page.
 const ALONE = `[data-qaws-pop] { display: block !important; visibility: visible !important; opacity: 1 !important;
   position: fixed !important; inset: 0 !important; width: 100% !important; height: 100% !important;
   min-width: 0 !important; min-height: 0 !important; max-width: none !important; max-height: none !important;

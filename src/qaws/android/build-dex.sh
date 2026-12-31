@@ -1,15 +1,15 @@
 #!/bin/sh
-# Makes classes.dex in this folder: Qaws' Java (src/) built against GeckoView, made dex by d8.
-# GeckoView itself is not in it: the APK takes it with retroapk's --maven (tools/build-apk.sh).
+# Builds classes.dex in this folder from the Java code in src/, compiled against GeckoView and converted with d8.
+# GeckoView itself is not included, retroapk adds it with --maven (tools/build-apk.sh).
 #
-# Needs java and javac, an android.jar (ANDROID_JAR, or the newest platform in ANDROID_HOME), d8
-# (D8, or the SDK's build-tools), and GeckoView's .aar (GECKOVIEW_AAR: tools/engine.py makes it). The
-# rest is fetched, or taken from a folder laid out as a Maven repository (MAVEN_MIRROR).
+# Needs java and javac, android.jar (ANDROID_JAR, or the newest platform in ANDROID_HOME), d8 (D8, or from the SDK's
+# build-tools) and the GeckoView .aar (GECKOVIEW_AAR, created by tools/engine.py). Other dependencies are downloaded or
+# taken from MAVEN_MIRROR.
 #
 # Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
-[ -f "$GECKOVIEW_AAR" ] || { echo "no GECKOVIEW_AAR: tools/build-apk.sh does it all"; exit 1; }
+[ -f "$GECKOVIEW_AAR" ] || { echo "GECKOVIEW_AAR is not set, use tools/build-apk.sh"; exit 1; }
 sdk=${ANDROID_HOME:-$HOME/Android/Sdk}
 jar=${ANDROID_JAR:-$(ls "$sdk"/platforms/*/android.jar | sort -V | tail -1)}
 d8=${D8:-$(ls "$sdk"/build-tools/*/d8 | sort -V | tail -1)}
@@ -40,4 +40,4 @@ javac -nowarn -source 8 -target 8 -Xlint:-options -encoding UTF-8 \
 "$d8" --release --min-api 26 --lib "$jar" --classpath "$work/classes.jar" --classpath "$work/stubc" \
   --output "$work/out" $(find "$work/classes" -name '*.class')
 cp "$work/out/classes.dex" "$here/classes.dex"
-echo "classes.dex: $(($(wc -c < "$here/classes.dex") / 1024)) KB, against $(basename "$GECKOVIEW_AAR" .aar)"
+echo "classes.dex: $(($(wc -c < "$here/classes.dex") / 1024)) KB, compiled against $(basename "$GECKOVIEW_AAR" .aar)"

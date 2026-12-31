@@ -12,14 +12,12 @@ import android.view.View;
 import android.view.WindowManager;
 import java.util.HashMap;
 
-/** The fast way for fingers: a see-through panel over a page's place, a window of its own, so the
- *  system hands every touch, wheel turn and hover straight to the engine with the time it was made
- *  -- the app's own frame is not waited for, and a fling is as fast as the finger was. It never has
- *  the keyboard. The app takes it away while something of its own lies over the page (a menu, the
- *  command bar, the selection's buttons): the kit then hands the page the presses nothing took.
+/** Touch overlay above a page: a transparent window, so the system sends touch, wheel and hover events directly to
+ *  the engine with their original timestamps, without waiting for an app frame. It never takes the keyboard focus.
+ *  The app removes it while its own UI covers the page (menu, command bar, selection toolbar), then the kit
+ *  forwards unused touches to the page.
  *
- *  It is also where a screen reader finds the page: a window of its own is read as one, beside the app's controls,
- *  and a finger that feels its way over the page is over this.
+ *  Screen readers also find the page through this window.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 final class QawsPad extends View implements QawsNest {
@@ -27,7 +25,7 @@ final class QawsPad extends View implements QawsNest {
   final Qaws.Tab tab;
   WindowManager.LayoutParams lp;
   boolean added, pressed, leave;
-  int less;                          // (how much of the page's foot something of the app's lies over)
+  int less;                          // height at the bottom covered by the app
 
   QawsPad(Activity a, Qaws.Tab t) {
     super(a);
@@ -39,12 +37,12 @@ final class QawsPad extends View implements QawsNest {
     int m = e.getActionMasked();
     if (m == MotionEvent.ACTION_DOWN) {
       pressed = true;
-      Qaws.post("pressed", Qaws.j("k", tab.key));             // (the app gives the page the keyboard)
+      Qaws.post("pressed", Qaws.j("k", tab.key));             // the app gives the page the keyboard focus
     }
     boolean r = tab.page != null && tab.page.pointer(e, this);
     if (m == MotionEvent.ACTION_UP || m == MotionEvent.ACTION_CANCEL) {
       pressed = false;
-      if (leave) { leave = false; hide(); }                   // (asked away in the middle of a press)
+      if (leave) { leave = false; hide(); }                   // removal was requested during a touch
     }
     return r;
   }
@@ -52,8 +50,8 @@ final class QawsPad extends View implements QawsNest {
     return tab.page != null && tab.page.onGenericMotionEvent(e);
   }
   @Override public boolean onHoverEvent(MotionEvent e) {
-    // (a finger that feels its way over the page, with a screen reader on: what is under it is read out)
-    // (a screen that takes a pen too says so of a finger as well, and the engine then does not know it for one)
+    // Hover with a screen reader on: read the element under the finger. Screens with pen support also report the pen
+    // source for a finger, which the engine does not accept, so set it to touchscreen.
     if (reads && tab.session != null && (e.getSource() & InputDevice.SOURCE_TOUCHSCREEN) == InputDevice.SOURCE_TOUCHSCREEN) {
       MotionEvent f = MotionEvent.obtain(e);
       f.setSource(InputDevice.SOURCE_TOUCHSCREEN);
@@ -66,8 +64,8 @@ final class QawsPad extends View implements QawsNest {
 
   boolean reads;
 
-  /** What is in the page told through this panel. Only while a reader is on: the engine never lets go of a page
-   *  that had this, closed or not. */
+  /** Exposes the page content to accessibility. Only while a screen reader is on, because the engine leaks a page
+   *  once this was used. */
   void read() {
     if (reads || tab.session == null || !Qaws.readers().isEnabled()) return;
     reads = true;
@@ -75,7 +73,7 @@ final class QawsPad extends View implements QawsNest {
     tab.session.getAccessibility().setView(this);
   }
 
-  /** (the panel's name is the one a reader gives the window: the page's) */
+  /** the window title is read out, so use the page title */
   static void name(Qaws.Tab t) {
     QawsPad p = pads.get(t.key);
     if (p == null || p.lp == null || !p.reads || t.title.length() == 0 || t.title.contentEquals(p.lp.getTitle())) return;
@@ -89,7 +87,7 @@ final class QawsPad extends View implements QawsNest {
     added = false;
   }
 
-  /** pad (key, on, x, y, w, h, less): the window's own pixels. */
+  /** pad (key, on, x, y, w, h, less): in window pixels. */
   static void place(Activity a, Qaws.Tab t, String[] args) {
     if (t == null) return;
     QawsPad p = pads.get(t.key);
@@ -113,7 +111,7 @@ final class QawsPad extends View implements QawsNest {
     }
     p.leave = false;
     if (args.length >= 7) p.less = Integer.parseInt(args[6]);
-    // (where the page's own view is on the screen, less the window's own place: a freeform window)
+    // screen position of the page view minus the window position, for freeform windows
     int[] at = new int[2], win = new int[2];
     t.page.getLocationOnScreen(at);
     a.getWindow().getDecorView().getLocationOnScreen(win);
@@ -138,7 +136,7 @@ final class QawsPad extends View implements QawsNest {
     } catch (Throwable x) { Qaws.trouble("touch panel", x); }
   }
 
-  /** (the page laid out anew: its panel with it) */
+  /** page was resized: resize the overlay too */
   static void follow(final Qaws.Tab t) {
     final QawsPad p = pads.get(t.key);
     if (p != null && p.added) Qaws.ui.post(new Runnable() { public void run() {
@@ -157,11 +155,11 @@ final class QawsPad extends View implements QawsNest {
     if (t.page != null) t.page.setPointerIcon(i);
   }
 
-  // (the app's own shortcuts while a page has the keyboard: Ctrl, Alt or Meta with a key, F keys,
-  // Back -- the app says which it takes in its settings; the rest are the page's)
+  // App shortcuts while a page has the focus: Ctrl, Alt or Meta combinations, F keys and Back. The app sends the list,
+  // all other keys go to the page.
   static final int CTRL = 1, ALT = 2, SHIFT = 4, META = 8;
 
-  static boolean tabbed;                 // (Ctrl+Tab was pressed: the app is told as Ctrl is let go of)
+  static boolean tabbed;                 // Ctrl+Tab was pressed, so report when Ctrl is released
 
   static boolean appKey(int code, KeyEvent e, boolean down) {
     if (!down && tabbed && (code == KeyEvent.KEYCODE_CTRL_LEFT || code == KeyEvent.KEYCODE_CTRL_RIGHT)) {

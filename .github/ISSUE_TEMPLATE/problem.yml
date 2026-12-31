@@ -1,5 +1,5 @@
-name: Something does not work
-description: A site, a button, a crash
+name: Bug report
+description: A site that does not work, a UI problem or a crash
 labels: [bug]
 body:
   - type: textarea
@@ -11,7 +11,7 @@ body:
   - type: input
     id: site
     attributes:
-      label: The site's address, if it is about one
+      label: Site URL, if the problem is on a site
   - type: input
     id: device
     attributes:
@@ -21,6 +21,6 @@ body:
   - type: textarea
     id: facts
     attributes:
-      label: The text from Settings, About, Copy the Diagnostics
-      description: It has the device, the versions and the last troubles. Look it over before you paste it.
+      label: Diagnostics (Settings > About > Copy the Diagnostics)
+      description: Contains the device model, versions and recent errors. Please check it before you paste it.
       render: text

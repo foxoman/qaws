@@ -1,4 +1,4 @@
-## A backup taken and brought back: everything as it was, and beside what is there under numbers of its own.
+## Backup and restore: replace all data, or merge with new ids.
 ##   nim r tests/test_backup.nim
 import std/[os, sets]
 import retroui/zip
@@ -14,7 +14,7 @@ proc put(folder, name, text: string) =
   createDir(home / folder)
   writeFile(home / folder / name, text)
 
-# ---- what there is ----
+# ---- create data ----
 let first = m.at
 m.spaces[first].name = "Home"
 let a = m.addTab("https://a.example/", "A")
@@ -38,7 +38,7 @@ let f = look0(file)
 doAssert f.why == "" and f.spaces == 2 and f.tabs == 3 and f.notes == 1 and f.version == Version, $f
 let whole = m.toText
 
-# ---- all of it lost, and brought back ----
+# ---- delete everything and restore ----
 m = Model()
 m.newSpace("Other", "house", 10)
 discard m.addTab("https://new.example/", "New")
@@ -53,7 +53,7 @@ doAssert history.len == 1 and history[0].count == 3 and history[0].space == m.sp
 doAssert readFile(home / "spaces" / photo) == "a photo"
 doAssert readFile(home / "easels" / $e & ".json") == "{\"of\":1}"
 
-# ---- beside what is there: nothing here lost, nothing under a number that is another's ----
+# ---- merge: nothing is lost and no id is used twice ----
 m = Model()
 m.newSpace("Other", "house", 10)
 let mine = m.addTab("https://new.example/", "New")
@@ -66,14 +66,14 @@ for s in m.spaces:
   for r in s.pinned & s.today: doAssert not seen.containsOrIncl(r.id), "a number twice"
 for x in m.easels: doAssert not seen.containsOrIncl(x.id)
 doAssert m.notes.len == 1 and m.notes[0].text == "Dates, coffee"
-# (what was seen in its spaces is of those, under their new numbers, and what was here stays as it was)
+# history of the imported spaces gets the new space ids, the existing history does not change
 doAssert history.len == 3 and history[0].url == "https://a.example/" and history[0].count == 1
 doAssert history[2].count == 3 and history[2].space == m.spaces[1].id
 let icon = m.spaces[2].icon
 doAssert isPhoto(icon) and readFile(photoDir() / icon[PhotoMark.len .. ^1]) == "a photo", icon
 doAssert readFile(home / "easels" / $m.easels[0].id & ".json") == "{\"of\":1}"
 
-# ---- what is no backup ----
+# ---- invalid files ----
 writeFile(home / "no.zip", "words")
 doAssert look0(home / "no.zip").why.len > 0 and not replaceWith(home / "no.zip")
 doAssert m.spaces.len == 3

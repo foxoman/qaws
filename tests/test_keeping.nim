@@ -1,4 +1,4 @@
-## What is kept on the device: whole files, the newest last, copies of days, and a file that is hurt.
+## Storage: atomic writes, version order, daily copies and broken files.
 import std/[os, strutils, times]
 import ../src/qaws/keeping
 
@@ -10,12 +10,12 @@ block order:
   let a = nextNumber()
   let b = nextNumber()
   doAssert keepWhole(f, """{"n":2}""", b)
-  doAssert keepWhole(f, """{"n":1}""", a)                    # (an older one that comes late)
+  doAssert keepWhole(f, """{"n":1}""", a)                    # an older version arrives late
   doAssert readFile(f) == """{"n":2}"""
   doAssert refusals() == 0
 
 block added:
-  # (a history: lines added beside it, and all of it now and then)
+  # history: appended lines and a full rewrite from time to time
   let (h, late) = (dir / "h.txt", dir / "h.new")
   let n1 = nextNumber()
   let n2 = nextNumber()
@@ -23,9 +23,9 @@ block added:
   doAssert addTo(late, h, "one\n", n1) and readFile(late) == "one\n"
   doAssert addTo(late, h, "three\n", n3)
   doAssert keepOver(h, late, "one\ntwo\n", n2)
-  doAssert fileExists(late)                                  # (three came after what was written whole)
+  doAssert fileExists(late)                                  # three lines were added after the full rewrite
   doAssert keepOver(h, late, "one\ntwo\nthree\n", nextNumber()) and not fileExists(late)
-  doAssert addTo(late, h, "two\n", n2) and not fileExists(late)         # (late, and in there already)
+  doAssert addTo(late, h, "two\n", n2) and not fileExists(late)         # late, but already included
 
 block falls:
   let t = dir / "trying"
@@ -40,10 +40,10 @@ block days:
   old(1)
   doAssert keepWhole(f, """{"n":3}""", nextNumber(), days = true)
   doAssert daysOf(f).len == 1 and readFile(daysOf(f)[0].file) == """{"n":2}"""
-  doAssert keepWhole(f, """{"n":4}""", nextNumber(), days = true)      # (once a day)
+  doAssert keepWhole(f, """{"n":4}""", nextNumber(), days = true)      # one copy per day
   doAssert daysOf(f).len == 1
   for i in countdown(30, 2):
-    # (thirty days, one after another)
+    # thirty days
     setLastModificationTime(f, getTime() - initDuration(days = i))
     writeFile(f, "{\"day\":" & $i & "}")
     setLastModificationTime(f, getTime() - initDuration(days = i))
@@ -52,7 +52,7 @@ block days:
   let l = daysOf(f)
   doAssert l.len == DaysKept, $l.len
   doAssert readFile(l[0].file) == """{"day":2}""" and l[0].at > l[1].at
-  # (what is hurt is not copied)
+  # a broken file is not copied
   writeFile(f, "")
   old(1)
   doAssert keepWhole(f, "{}", nextNumber(), days = true)
@@ -66,12 +66,13 @@ block reading:
     t.startsWith("{") and t.endsWith("}")
   writeFile(f, """{"n":9}""")
   doAssert readKept(f, takes, at) == kpGood and got == """{"n":9}""" and at == 0
-  writeFile(f, """{"n":""")                                  # (half a file: the newest day's instead, and it is kept aside)
+  writeFile(f, """{"n":""")                                  # truncated file: use the newest copy and keep the broken
+                                                             # file aside
   doAssert readKept(f, takes, at) == kpDay and got == """{"day":2}""" and at > 0
   var aside = 0
   for k, x in walkDir(dir): (if x.endsWith(".unread"): inc aside)
   doAssert aside == 1 and not fileExists(f)
-  doAssert readKept(f, takes, at) == kpDay                   # (gone altogether: the same)
+  doAssert readKept(f, takes, at) == kpDay                   # missing file: same result
   forgetDays(f)
   doAssert readKept(f, takes, at) == kpNone
   writeFile(f, "")
@@ -80,7 +81,7 @@ block reading:
 when defined(posix):
   import std/posix
   block full:
-    # (a disk that is full: the file as it was, and it is said)
+    # full disk: the old file stays and the error is reported
     doAssert keepWhole(f, """{"n":1}""", nextNumber())
     signal(SIGXFSZ, SIG_IGN)
     var was, none: RLimit

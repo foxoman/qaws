@@ -1,4 +1,4 @@
-## What the command bar answers by itself.
+## Instant answers of the command bar.
 import std/[strutils, tables]
 import ../src/qaws/[answers, omni]
 

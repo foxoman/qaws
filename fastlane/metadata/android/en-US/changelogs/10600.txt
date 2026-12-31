@@ -1,6 +1,6 @@
-• A site on your home screen, with its own icon
-• QR codes: scan one, or show a page as one
-• Addresses kept encrypted and filled in forms. Never a payment card
-• Screen readers read the page itself
-• Protected video: sites get the device's real answer about its screen, a film that does not start says why, and Video on This Device shows what yours can play
-• Kept passwords are filled in when pressed, every time
+• Add sites to the home screen
+• QR codes: scan or share a page
+• Encrypted address autofill, no payment cards
+• Screen reader support for pages
+• DRM: correct HDCP level for sites, clear message if a video does not start, new Video on This Device page
+• Fixed filling in saved passwords

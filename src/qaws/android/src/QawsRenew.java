@@ -18,9 +18,9 @@ import java.net.URL;
 import java.security.MessageDigest;
 import java.util.Arrays;
 
-/** A newer Qaws fetched and handed to Android's installer. The file is taken up again where it was cut, measured
- *  against the checksum its release gives, and must be signed with the key this Qaws is signed with -- Android
- *  asks for that too, but says less about it. Events: `renew`, with a state: going, ready, failed, stopped.
+/** Downloads an update and opens the Android installer. The download can resume. The file must match the checksum
+ *  of the release and must have the same signing key as the installed app. Android checks the key too, but its
+ *  error message is not clear. Event `renew` with a state: going, ready, failed, stopped.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 final class QawsRenew {
@@ -60,7 +60,7 @@ final class QawsRenew {
       long got = 0;
       try {
         File f = place(c), part = new File(f.getPath() + "." + sum.substring(0, 12));
-        // (what is left of another version's: gone)
+        // delete files of other versions
         File[] old = f.getParentFile().listFiles();
         if (old != null) for (File o : old) if (!o.equals(part) && !o.equals(f)) o.delete();
         if (f.exists() && sum(f).equals(sum)) { tell("ready", size, size, "", f.getPath()); return; }
@@ -106,17 +106,17 @@ final class QawsRenew {
     return p.signatures;
   }
 
-  /** Why the package `f` is not this app's next version ("": it is). */
+  /** Reason why APK `f` is not a valid update (empty = valid). */
   static String other(Context c, File f) throws Exception {
     PackageManager m = c.getPackageManager();
     int what = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
     PackageInfo n = m.getPackageArchiveInfo(f.getPath(), what);
     if (n == null || !c.getPackageName().equals(n.packageName)) return "damaged";
-    // (never an older one: what was mended since would be open again)
+    // no downgrade, it could bring back fixed security problems
     PackageInfo mine = m.getPackageInfo(c.getPackageName(), 0);
     if ((Build.VERSION.SDK_INT >= 28 ? n.getLongVersionCode() : n.versionCode) <= (Build.VERSION.SDK_INT >= 28 ? mine.getLongVersionCode() : mine.versionCode)) return "older";
     Signature[] x = signers(n), y = signers(m.getPackageInfo(c.getPackageName(), what));
-    // (some Androids do not read a package's signature before it is installed: their installer does)
+    // some Android versions cannot read the signature of an APK file, there the installer checks it
     if (x == null || x.length == 0 || y == null) return "";
     return Arrays.equals(x, y) ? "" : "otherkey";
   }

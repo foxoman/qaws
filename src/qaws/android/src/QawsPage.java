@@ -10,17 +10,16 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import org.mozilla.geckoview.GeckoDisplay;
 
-/** The surface a tab is drawn on: GeckoDisplay into it, under the app's own picture (the app leaves
- *  its place see-through). The kit lays it out (glueView) and gives it the presses no control of the
- *  app took; `QawsPad` over it takes them straight from the system while nothing of the app covers
- *  the page. The keyboard -- on the screen or a real one -- types into this view.
+/** Surface view of a tab: a GeckoDisplay renders into it below the app surface, which is transparent there. The kit
+ *  places it (glueView) and forwards touches that no control used. While nothing covers the page, `QawsPad` gets
+ *  them directly from the system. Also the input view for the keyboard.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, GeckoDisplay.NewSurfaceProvider {
   final Qaws.Tab tab;
   GeckoDisplay display;
-  boolean drawn;                                   // (it has a surface: a picture of it can be taken)
-  String holdOut = "";                             // (a pinned tab's site: links out of it are the app's)
+  boolean drawn;                                   // has a surface, so a snapshot is possible
+  String holdOut = "";                             // site of a pinned tab, links to other sites are sent to the app
   int w, h;
 
   QawsPage(Context c, Qaws.Tab t) {
@@ -29,15 +28,15 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
     getHolder().addCallback(this);
     setFocusable(true);
     setFocusableInTouchMode(true);
-    // (Android's own veil over what has the keys, once a key was pressed: the whole page looked gray)
+    // Android's default focus highlight made the whole page gray after a key press
     setDefaultFocusHighlightEnabled(false);
   }
 
   private boolean over;
 
-  /** Over the other pages (a peek, a small window), or among them. Two pages' surfaces lie in no order
-   *  one can count on -- on some tablets the page behind came out over the peek --, so one of them is
-   *  put a layer higher; its surface is made anew, which is when its layer is taken. */
+  /** Moves the page above the others (peek, picture in picture) or back. The order of two surfaces on the same
+   *  level is not defined, on some tablets the page behind was above the peek. So use a higher level, which takes
+   *  effect when the surface is created again. */
   void over(boolean on) {
     if (on == over) return;
     over = on;
@@ -58,9 +57,8 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
     return d;
   }
 
-  // ---- how many of the screen's points it is drawn with ----
-  // All of them, or fewer ("Smoother" in the settings, `Qaws.points`): the surface is as much smaller, Android's own
-  // hardware spreads it over the page's place, and every place told to the engine or told by it is brought over.
+  // ---- render scale ---- 100%, or less with the "Smoother" setting (`Qaws.points`). The surface is smaller, the
+  // display hardware scales it up, and all coordinates are converted.
   static float less = 1f;
   private boolean fitted;
 
@@ -82,8 +80,8 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
     display.screenOriginChanged(Math.round(at[0] * less), Math.round(at[1] * less));
   }
 
-  /** `e` in the surface's points. (Made anew, not only turned: the engine works out where the page lies on the
-   *  screen from both of an event's places, and Android turns the one alone.) */
+  /** Converts event `e` to surface coordinates. It must be a new event, not a transformed one, because the engine
+   *  calculates the page position from raw and local coordinates, and Android transforms only the local ones. */
   private MotionEvent fine(MotionEvent e) {
     int n = e.getPointerCount(), past = e.getHistorySize();
     float ox = e.getRawX() - e.getX(), oy = e.getRawY() - e.getY();
@@ -106,11 +104,10 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
     return m;
   }
 
-  // ---- the phone's bar over the page's foot ----
-  // The page is laid out once, as high as the window: the bar lies over its foot and goes down as one reads
-  // on. The engine knows of it -- what a page fixes to its own foot stands on the bar, and goes with it.
-  int bar, down;                                   // (its height, how much of it is down: the screen's pixels)
-  private int lastY, sum;                          // (where the page is scrolled to, how far it went one way)
+  // ---- bottom bar on a phone ---- The page has the full window height, the bar covers its bottom and hides while
+  // scrolling. The engine knows the bar, so fixed footers stay above it and move with it.
+  int bar, down;                                   // bar height and hidden part, in screen pixels
+  private int lastY, sum;                          // scroll position, and distance in the current direction
   private boolean away;
 
   void foot(int b, int d) {
@@ -127,20 +124,18 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
     if (cut != cut()) QawsPad.follow(tab);
   }
 
-  /** (how much of the page's foot takes no finger: the bar's, until it is all down) */
+  /** bottom area without touch while the bar is visible */
   int cut() { return bar > 0 && down < bar ? bar : 0; }
 
-  // ---- how it looks, kept ----
-  // A tab gone to again -- after a sleep, or as the app starts -- is shown as it was last seen, at once, while
-  // its page comes. The picture is taken once, as the page is left -- for another tab, or with the app --: what
-  // stands on the screen, made small, written off this thread and let go of. None is taken or held while one reads.
-  private boolean there;                           // (it was seen scrolled since it was opened)
-  private long otherAt;                            // (when it went to another address; 0: what is seen is that one's)
+  // ---- snapshot ---- A tab shows its last snapshot while the page loads, after sleep or an app start. It is taken
+  // once when the page is left, scaled down and saved on a worker thread. Never while the page is in use.
+  private boolean there;                           // was scrolled since it was opened
+  private long otherAt;                            // time of the last navigation, 0 once the new page is visible
 
   void other() { otherAt = android.os.SystemClock.uptimeMillis(); }
   void here() { otherAt = 0; }
 
-  /** Left: its picture taken, where one is kept of this tab; then `then`, with its surface free to go. */
+  /** Page is left: take the snapshot if enabled, then run `then`, which may release the surface. */
   void leave(final Runnable then) {
     final String of = tab.url, to = tab.picture;
     final int width = Math.min(w, 960);
@@ -154,17 +149,16 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
       }, Qaws.ui);
       return;
     } catch (Throwable x) { }
-    // (left before the page it went to was seen: the picture there is of another)
+    // the new page was not painted yet, so the image would show the old one
     else if (to.length() > 0 && !tab.pictured.equals(of) && !of.startsWith("about:")) QawsFiles.keepLook(null, to, tab.key);
     if (then != null) then.run();
   }
 
-  // ---- its color at its top, as it is on the screen ----
-  // (the page's own script says what the color should be; a header that is a picture, a gradient, or lies over
-  // others is another matter. What is seen is looked at: the bar over the page and the page are then one)
+  // ---- color at the top of the page ---- The toolbar uses the color of the page top. theme-color is often wrong
+  // (image headers, gradients, overlays), so it is measured from the rendered page.
   private int tone = -1;
   private long movedAt;
-  private boolean soon;                            // (it is going to be looked at)
+  private boolean soon;                            // measurement is scheduled
   private final Runnable toning = new Runnable() { public void run() {
     long rest = android.os.SystemClock.uptimeMillis() - movedAt;
     if (rest < 150) { Qaws.ui.postDelayed(this, 160 - rest); return; }
@@ -179,7 +173,7 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
     try {
       android.view.PixelCopy.request(this, new android.graphics.Rect(0, 1, w, 3), b, code -> {
         if (code != android.view.PixelCopy.SUCCESS) return;
-        // (the color most of the line has: not the letter or the logo that is in it)
+        // most frequent color of the line, to ignore text and logos
         int best = 0, most = 0;
         for (int i = 0; i < 16; i++) {
           int c = b.getPixel(i, 0), n = 0;
@@ -198,8 +192,8 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
     return Math.abs((a >> 16 & 255) - (b >> 16 & 255)) + Math.abs((a >> 8 & 255) - (b >> 8 & 255)) + Math.abs((a & 255) - (b & 255)) < 14;
   }
 
-  /** Its top may be of another color: looked at once it has come to rest. `anew`: another page, which fills itself
-   *  in -- a header's picture comes last --: once more then. */
+  /** Measures the top color after the page is stable. `anew` = new page: measure again later, because header images
+   *  load last. */
   void moved(boolean anew) {
     if (!tab.active) return;
     movedAt = android.os.SystemClock.uptimeMillis();
@@ -213,7 +207,7 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
     if (y > 0 && !there) { there = true; Qaws.post("there", Qaws.j("k", tab.key)); }
     if (d != 0) moved(false);
     if (bar <= 0 || d == 0) return;
-    float k = bar / 56f;                             // (the bar is 56 of Android's points high, about)
+    float k = bar / 56f;                             // the bar is about 56 dp high
     if ((d > 0) != (sum > 0)) sum = 0;
     sum += d;
     if (!away && sum > 40 * k && y > bar) { away = true; sum = 0; Qaws.post("foot", Qaws.j("k", tab.key, "on", false)); }
@@ -231,10 +225,9 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
     origin();
   }
 
-  // ---- a page gone to again, there at once ----
-  // A page out of sight keeps its surface, with the last picture on it: gone to again it is there with the next
-  // frame. But that is two or three pictures as large as the page, some 50 MB on a tablet -- so only the pages
-  // left last keep theirs, by the device's memory; the others' is made again, a few frames later.
+  // ---- fast tab switching ---- A hidden page can keep its surface and is visible on the next frame. That costs about
+  // 50 MB on a tablet, so only the last used pages keep it, depending on the memory. The others get a new one, which
+  // takes a few frames.
   private static final java.util.ArrayList<QawsPage> left = new java.util.ArrayList<QawsPage>();
   private static int most = -1;
 
@@ -248,13 +241,13 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
     return most;
   }
 
-  /** (on the screen now, or not any more) */
+  /** page becomes visible or hidden */
   void inSight(boolean on) {
     left.remove(this);
     if (on) {
       if (getVisibility() != VISIBLE) setVisibility(VISIBLE);
       else if (drawn && tab.painted)
-        // (with its last picture on it: there once Android has put it back in its place, two frames on)
+        // still has its last image: ready after two frames
         android.view.Choreographer.getInstance().postFrameCallback(a -> android.view.Choreographer.getInstance().postFrameCallback(b -> {
           if (tab.active && drawn) Qaws.post("shown", Qaws.j("k", tab.key));
         }));
@@ -264,7 +257,7 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
     lessThan(most());
   }
 
-  /** Of the pages out of sight, all but the last `n` without their surface. */
+  /** Releases the surfaces of all hidden pages except the last `n`. */
   static void lessThan(int n) {
     while (left.size() > n) {
       QawsPage p = left.remove(0);
@@ -274,8 +267,8 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
     }
   }
 
-  // (the engine does not say when a page is on its new surface: looked at each few milliseconds, four of its
-  // points, till there is a picture. What the app has over it goes then, not a quarter second later)
+  // The engine does not report the first frame on a new surface, so poll four pixels every few milliseconds. This way
+  // the snapshot is removed right away.
   private long given;
   private final android.graphics.Bitmap four = android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888);
   private final Runnable firstLook = new Runnable() { public void run() {
@@ -288,11 +281,11 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
     } catch (Throwable x) { }
   }};
 
-  // ---- never a black page ----
-  // The engine may find the surface it was given gone or taken -- the window's own was just made again, the
-  // graphics card's driver was not ready -- and asks for another. And what is really on the screen is looked at:
-  // a page the engine says it has drawn, where nothing was, is given a new surface too.
-  private int healed, missed;                      // (how often, since the last time something was seen; looked at in vain)
+  // ---- black page recovery ---- The surface can be lost when the window is recreated or the GPU driver is not ready,
+  // then the engine asks for a new one. Also check the real pixels: if the engine reports a painted page but the
+  // surface is empty, create a new surface.
+  private int healed, missed;                      // number of recoveries and failed checks since the last visible
+                                                   // frame
 
   @Override public void requestNewSurface() {
     Qaws.ui.post(new Runnable() { public void run() { anew("asked"); } });
@@ -301,7 +294,7 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
   private void anew(String why) {
     if (getVisibility() != VISIBLE || display == null) return;
     Qaws.post("trouble", Qaws.j("where", "page surface", "what", why + ", made again (" + healed + ")"));
-    // (hidden and shown: Android makes a new one)
+    // hide and show: Android creates a new surface
     setVisibility(INVISIBLE);
     setVisibility(VISIBLE);
   }
@@ -313,7 +306,7 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
     if (healed < 4) Qaws.ui.postDelayed(look2, 700 + 500 * healed);
   }
 
-  /** Is there a picture on the page's surface? */
+  /** Checks if the surface has any content. */
   private void seen() {
     if (!drawn || display == null || !tab.active || !tab.painted || !tab.url.startsWith("http") || getVisibility() != VISIBLE || !getHolder().getSurface().isValid()) return;
     final android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(12, 12, android.graphics.Bitmap.Config.ARGB_8888);
@@ -323,7 +316,7 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
         if (!nothing && code == android.view.PixelCopy.SUCCESS) {
           nothing = true;
           for (int y = 0; y < 12 && nothing; y++) for (int x = 0; x < 12; x++) if ((b.getPixel(x, y) & 0xFFFFFF) != 0) { nothing = false; break; }
-          // (all black: a page may be -- if the engine's own picture of it is black too)
+          // all black: fine if the engine's own screenshot is black too
           if (nothing) { ownPicture(); return; }
         }
         if (nothing) heal("empty"); else healed = missed = 0;
@@ -344,12 +337,12 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
 
   private void heal(String why) {
     if (healed >= 4) return;
-    // (looked at twice: a slow device may be drawing it just now)
+    // check twice, slow devices may still be drawing
     if (++missed < 2) { watch(); return; }
     missed = 0;
     healed++;
     anew(why);
-    // (a new surface did not do: the page let go of and taken up again)
+    // a new surface did not help: close and reopen the session
     if (healed >= 3 && tab.session != null) { tab.session.setActive(false); tab.session.setActive(true); }
     watch();
   }
@@ -386,7 +379,7 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
     int did = e.getActionMasked();
     if (did == MotionEvent.ACTION_UP || did == MotionEvent.ACTION_CANCEL) moved(false);
     if (did == MotionEvent.ACTION_DOWN) {
-      // (each move handed on as the screen feels it, not once a frame with the next frame's drawing)
+      // send every touch sample at once instead of one batch per frame
       if (from != null) from.requestUnbufferedDispatch(e);
       if (!isFocused()) requestFocus();
       tab.atX = e.getX(); tab.atY = e.getY(); tab.atTime = android.os.SystemClock.uptimeMillis();
@@ -398,10 +391,9 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
     return true;
   }
 
-  // ---- drawn down at its top: it loads again ----
-  // The page is asked first: one that takes the finger for something of its own -- a map, a list inside it --,
-  // or says it may not be drawn past its end, is left alone.
-  private int pull;                                // (0 no; 1 not known yet; 2 it may be; 3 it is drawn down)
+  // ---- pull to refresh ---- Only if the page did not use the touch itself (map, inner scroll area) and allows
+  // overscroll.
+  private int pull;                                // 0 no, 1 waiting for the engine, 2 possible, 3 pulling
   private float pullX, pullY;
 
   private boolean mayPull(MotionEvent e) {
@@ -451,7 +443,7 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
     return tab.session != null && tab.session.getTextInput().onKeyPreIme(code, e);
   }
   @Override public boolean onKeyDown(int code, KeyEvent e) {
-    if (QawsPad.appKey(code, e, true)) return true;           // (the app's shortcuts first)
+    if (QawsPad.appKey(code, e, true)) return true;           // app shortcuts first
     return tab.session != null && tab.session.getTextInput().onKeyDown(code, e);
   }
   @Override public boolean onKeyUp(int code, KeyEvent e) {

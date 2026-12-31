@@ -12,14 +12,14 @@ import org.json.JSONArray;
 import org.mozilla.geckoview.GeckoResult;
 import org.mozilla.geckoview.GeckoSession;
 
-/** What this device can play: its decoders, its key for protected films (Widevine), and how the way to the screen
- *  is protected (HDCP) -- a page may ask for that, and the engine has no answer on Android.
+/** Video support of the device: decoders, Widevine and HDCP. Pages can ask for the HDCP level, and the engine has
+ *  no answer for that on Android.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 final class QawsFilm {
   private QawsFilm() { }
   static final UUID WIDEVINE = new UUID(0xEDEF8BA979D64ACEL, 0xA3C827DCD51D21EDL);
-  // (Android's answer comes from another process and may take a second: never waited for on the app's thread)
+  // the call goes to another process and can take a second, so never on the UI thread
   private static final ExecutorService asks = Executors.newSingleThreadExecutor();
 
   static void let(MediaDrm m) {
@@ -27,9 +27,9 @@ final class QawsFilm {
     if (Build.VERSION.SDK_INT >= 28) m.close(); else m.release();
   }
 
-  /** "own": the device's own screen alone, nothing goes out by a cable or the air. "none": something does, and is
-   *  not protected. Else the version, the lowest there is on the way. "": Android does not say -- nor does one that
-   *  says "not protected" with nothing connected, as some do whose key is kept by software alone. */
+  /** HDCP state. "own" = internal screen only, "none" = an external screen without protection, else the lowest
+   *  version in the chain. Empty = unknown. Some devices with software DRM report "not protected" with nothing
+   *  connected, that also counts as unknown. */
   static String hdcp(MediaDrm m) {
     if (Build.VERSION.SDK_INT < 28) return "";
     switch (m.getConnectedHdcpLevel()) {
@@ -38,7 +38,7 @@ final class QawsFilm {
         DisplayManager d = (DisplayManager) Qaws.app.getSystemService(android.content.Context.DISPLAY_SERVICE);
         return d.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).length > 0 ? "none" : "";
       }
-      case MediaDrm.HDCP_V1: return "1.4";                    // (one of the first versions: which, it does not say)
+      case MediaDrm.HDCP_V1: return "1.4";                    // version 1.x, the exact one is not reported
       case MediaDrm.HDCP_V2: return "2.0";
       case MediaDrm.HDCP_V2_1: return "2.1";
       case MediaDrm.HDCP_V2_2: return "2.2";
@@ -47,7 +47,7 @@ final class QawsFilm {
     }
   }
 
-  /** A page's question, handed on by the background page: answered there, by its number. */
+  /** Answers a page request that was forwarded by the background script, by its id. */
   static void answer(final int n) {
     asks.execute(() -> {
       String has = "";
@@ -58,11 +58,10 @@ final class QawsFilm {
     });
   }
 
-  // ---- a key, really asked for ----
+  // ---- DRM key test ----
   private static GeckoSession tries;
 
-  /** The engine asks the app whether a page may have protected films, so one has to be there: a page of Qaws' own,
-   *  out of sight, for as long as it takes. */
+  /** The engine asks for permission per page, so load a hidden page of the app to request a key. */
   static void tryKey() {
     if (tries != null || Qaws.runtime == null || Qaws.own == null || Qaws.own.metaData == null) return;
     final GeckoSession s = tries = new GeckoSession();
@@ -89,7 +88,7 @@ final class QawsFilm {
     return !n.startsWith("omx.google.") && !n.startsWith("c2.android.") && !n.contains(".sw.");
   }
 
-  /** The device's side of "Video on This Device": the app draws it. */
+  /** Data for "Video on This Device", the app draws it. */
   static void look() {
     asks.execute(() -> {
       JSONArray l = new JSONArray();

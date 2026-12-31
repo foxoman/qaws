@@ -1,5 +1,4 @@
-## The tabs' file hurt or gone: the copy of the day before is taken, and one can go back to a day oneself. Each site as
-## large as it was made.
+## Broken or missing data file: restore from a daily copy, automatically and by the user. Also zoom per site.
 ##   nim r tests/test_days.nim
 import std/[os, sequtils, strutils, times]
 import ../src/qaws/[keeping, model, omni, state, engine, acts, backup]
@@ -14,12 +13,12 @@ proc anew() =
   history.setLen(0)
   prefs = Prefs()
 
-# ---- nothing kept yet ----
+# ---- first run ----
 anew()
 loadAll()
 doAssert tabsFrom.how == kpNone
 
-# ---- a day's tabs, then the next day's ----
+# ---- two days of changes ----
 let a = m.addTab("https://a.test/", "A", space = 0)
 doAssert m.has(a)
 doAssert keepWhole(modelFile(), m.toText, nextNumber(), days = true)
@@ -28,7 +27,7 @@ discard m.addTab("https://b.test/", "B", space = 0)
 doAssert keepWhole(modelFile(), m.toText, nextNumber(), days = true)
 doAssert daysOf(modelFile()).len == 1
 
-# ---- the file cut in half: yesterday's, and what is hurt is put aside ----
+# ---- truncated file: use yesterday's copy and keep the broken file aside ----
 let whole = readFile(modelFile())
 writeFile(modelFile(), whole[0 ..< whole.len div 2])
 anew()
@@ -38,7 +37,7 @@ doAssert m.spaces[0].today.mapIt(it.url) == @["https://a.test/"]
 doAssert dirtyModel > 0
 doAssert toSeq(walkDir(home)).anyIt(it.path.endsWith(".unread"))
 
-# ---- empty, as a full disk once left it, and no copy either: a new beginning, said ----
+# ---- empty file without copies (full disk): start fresh and report it ----
 forgetDays(modelFile())
 doAssert not toSeq(walkDir(home)).anyIt(it.path.endsWith(".unread"))
 writeFile(modelFile(), "")
@@ -46,7 +45,7 @@ anew()
 loadAll()
 doAssert tabsFrom.how == kpLost and m.spaces.len > 0
 
-# ---- back to a day, and back again ----
+# ---- restore a day and undo it ----
 writeFile(modelFile(), whole)
 anew()
 loadAll()
@@ -58,11 +57,11 @@ doAssert goBackTo(o.toText) and m.spaces[0].today.mapIt(it.url) == @["https://ol
 doAssert goBackTo(now) and m.spaces[0].today.len == 2
 doAssert not goBackTo("{ nonsense") and m.spaces[0].today.len == 2
 
-# ---- settings that cannot be read are not the end ----
+# ---- broken settings file ----
 writeFile(prefsFile(), "{\"theme\": 2, \"zooms\": [\"a.test\\t150\"]")
 loadPrefs()
 doAssert prefs.theme == 0
-# (and what a file of an older Qaws does not say is as it is meant to be)
+# settings from an older version get the defaults for missing fields
 writeFile(prefsFile(), "{\"met\": true, \"theme\": 1}")
 loadPrefs()
 block:
@@ -71,7 +70,7 @@ block:
   want.theme = 1
   doAssert prefs == want, $prefs
 
-# ---- each site its own size ----
+# ---- zoom per site ----
 doAssert siteZoom("a.test") == 100
 keepZoom("a.test", 150)
 keepZoom("b.test", 80)
@@ -82,13 +81,13 @@ keepZoom("b.test", 100)
 doAssert prefs.zooms.len == 1
 for i in 0 .. 500: keepZoom("s" & $i & ".test", 90)
 doAssert prefs.zooms.len == 400 and siteZoom("s500.test") == 90
-# (a tab's own, from before: its site's now)
+# migration of the old zoom per tab
 prefs.zooms.setLen(0)
 withRow(m, m.spaces[0].today[0].id, r): r.zoom = 130
 doAssert m.zoomsMoved and siteZoom(hostOf(m.spaces[0].today[0].url)) == 130 and m.spaces[0].today[0].zoom == 0
 doAssert not m.zoomsMoved
 
-# ---- a start that does not last ----
+# ---- failed starts ----
 doAssert tryBegins(tryingFile()) == 0 and tryBegins(tryingFile()) == 1 and tryBegins(tryingFile()) == 2
 tryLasted(tryingFile())
 doAssert tryBegins(tryingFile()) == 0

@@ -1,6 +1,5 @@
-## An easel: a sheet to draw on -- a pen, a marker, lines, arrows, boxes, words, a picture of a page --
-## kept as what was drawn, not as pixels, so it stays sharp and small. A pen's pressure makes its line
-## thicker.
+## Drawing board: pen, marker, lines, arrows, shapes, text and page screenshots. Saved as vector data, so it stays sharp
+## and small. Supports pen pressure.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -10,22 +9,22 @@ import model, state, look, acts, keeping
 
 type
   MarkKind = enum mkPen, mkMarker, mkLine, mkArrow, mkBox, mkOval, mkText, mkPicture
-  Pt = tuple[x, y, p: float32]             ## in thousandths of the sheet's width; how hard it was pressed
+  Pt = tuple[x, y, p: float32]             ## x and y in 1/1000 of the sheet width, p = pressure
   Mark = object
     kind: MarkKind
-    ink: int                               ## Inks' index
+    ink: int                               ## index in `Inks`
     size: float32
     pts: seq[Pt]
-    text: string                           ## its words; a picture's file
+    text: string                           ## text content, or the image file
 
 const Inks = [(24, 26, 32), (226, 54, 54), (240, 140, 20), (242, 196, 24), (36, 158, 84), (28, 100, 226), (132, 70, 214), (255, 255, 255)]
 
 var
   marks, undone: seq[Mark]
-  version = 0                              ## (what is drawn has changed: its picture is made again)
+  version = 0                              ## changes with every edit, so the cached image is redrawn
   openId = 0
   dirtyAt = 0
-  tool = 0                                 ## 0 pen, 1 marker, 2 rubber, 3 line, 4 arrow, 5 box, 6 oval, 7 words
+  tool = 0                                 ## 0 pen, 1 marker, 2 eraser, 3 line, 4 arrow, 5 rectangle, 6 ellipse, 7 text
   ink0 = 0
   size0 = 1
   now0: Mark
@@ -71,14 +70,14 @@ proc put(m0: Mark) =
   touched()
 
 proc dropEasel*(i: int) =
-  ## Out of the list; its files go as Qaws next begins (`sweepEasels`).
+  ## Removes a drawing from the list. Its files are deleted at the next start (`sweepEasels`).
   if i notin 0 .. m.easels.high: return
   if openId == m.easels[i].id: openId = 0
   m.easels.delete(i)
   changed()
 
 proc sweepEasels*() =
-  ## Drawings that are in no list any more, here or in a copy of the last days, taken away.
+  ## Deletes files of drawings that are not in the list or in a daily copy.
   var has: seq[int]
   for e in m.easels: has.add e.id
   let (dir, kept) = (folder(), modelFile())
@@ -103,7 +102,7 @@ proc tint(i: int; dark: bool): Color =
   if i == 0 and dark: color(238, 239, 243) elif i == 7 and not dark: color(150, 154, 164) else: color(r, g, b)
 
 proc ribbon(m0: Mark; at: Rect; k: float; c: Color) =
-  ## A stroke as one shape: its two edges, round at both ends -- so a marker's own crossings are not darker.
+  ## Outline of a stroke as one polygon with round caps, so a marker does not get darker where it overlaps itself.
   let n = m0.pts.len
   template px(i: int): (float, float) = (float(at.x) + float(m0.pts[i].x) * k, float(at.y) + float(m0.pts[i].y) * k)
   let w0 = float(m0.size) * k
@@ -122,7 +121,7 @@ proc ribbon(m0: Mark; at: Rect; k: float; c: Color) =
     dy = dy / d
     let h = w0 / 2 * (if m0.kind == mkPen: 0.45 + 0.75 * float(m0.pts[i].p) else: 1.0)
     if i == 0 or i == n - 1:
-      # (a round end)
+      # round cap
       let a0 = arctan2(dy, dx) + (if i == 0: PI / 2 else: -PI / 2)
       for q in 0 .. 6:
         let a = a0 + PI * float(q) / 6
@@ -130,7 +129,7 @@ proc ribbon(m0: Mark; at: Rect; k: float; c: Color) =
     else:
       left.add (x + dy * h, y - dx * h)
       right.add (x - dy * h, y + dx * h)
-  # (once round: out along one edge, back along the other)
+  # along one side and back along the other
   var all: seq[(float, float)]
   for q in left: all.add q
   if n > 1:
@@ -178,14 +177,14 @@ proc drawMark0(m0: Mark; at: Rect; k: float; dark: bool) =
     if b != nil: drawBitmap(r, b, 8 * k) else: roundRect(r, 8 * k, onGround(20))
 
 proc near(m0: Mark; x, y, tol: float): bool =
-  ## The rubber at (x, y) is on this mark.
+  ## Hit test for the eraser at (x, y).
   case m0.kind
   of mkBox, mkOval, mkPicture:
     let a = m0.pts[0]
     let b = m0.pts[^1]
     let inX = x > min(a.x, b.x) - tol and x < max(a.x, b.x) + tol
     let inY = y > min(a.y, b.y) - tol and y < max(a.y, b.y) + tol
-    if m0.kind == mkPicture: return false          # (a page drawn on is not rubbed out by the way)
+    if m0.kind == mkPicture: return false          # screenshots cannot be erased by accident
     inX and inY and (abs(x - a.x) < tol or abs(x - b.x) < tol or abs(y - a.y) < tol or abs(y - b.y) < tol)
   of mkText:
     x > m0.pts[0].x - tol and x < m0.pts[0].x + float(m0.text.len) * m0.size * 3 and y > m0.pts[0].y - tol and y < m0.pts[0].y + m0.size * 8
@@ -200,7 +199,7 @@ proc near(m0: Mark; x, y, tol: float): bool =
     false
 
 proc exportIt(name: string): string =
-  ## The sheet as a picture, 1600 across: its file ("" when it could not be).
+  ## Exports the sheet as a 1600 px wide image and returns the file (empty = failed).
   var bottom = 560.0
   for m0 in marks:
     for q in m0.pts: bottom = max(bottom, float(q.y) + float(m0.size) * (if m0.kind == mkText: 8 else: 1) + 24)
@@ -224,7 +223,7 @@ proc easelPanel*(r: Rect) =
     drawing0 = false
     inc version
   if easelPicture.len > 0:
-    # (a picture of a page: at the sheet's top, as wide as leaves room beside it)
+    # place a screenshot at the top, with some space on the side
     let from0 = easelPicture
     easelPicture = ""
     let to = folder() / $id & "-" & $marks.len & ".jpg"
@@ -241,15 +240,15 @@ proc easelPanel*(r: Rect) =
     except CatchableError as e: tell2(tr("Not kept:") & " " & e.msg)
   let dark = pal.dark
   roundRect(r, dpf(12), pal.card)
-  # (a phone: what is drawn with stands under the sheet, in two rows)
+  # phone: the tools are below the sheet, in two rows
   let tight = r.w < dp(800)
   let feet = if tight: dp(96) else: 0
   let sheet = rect(r.x, r.y + dp(56), r.w, r.h - dp(56) - feet)
   let k = float(sheet.w) / 1000
-  # what is drawn: kept as it was while nothing of it changes
+  # the drawing, cached until it changes
   pushClip(sheet)
   memo("qaws:easel", (version, sheet.x, sheet.y, sheet.w, sheet.h, dark)):
-    # (dots to draw by)
+    # dot grid
     let step = max(8, int(25 * k))
     var y = sheet.y + step
     while y < sheet.y + sheet.h:
@@ -285,7 +284,7 @@ proc easelPanel*(r: Rect) =
       let l = now0.pts[^1]
       if hypot(here.x - l.x, here.y - l.y) * k > 1.6:
         if now0.kind in {mkPen, mkMarker}:
-          # (half way to the finger each time: a hand's shake is smoothed, its corners stay)
+          # smoothing: move half the distance to the finger on each point, corners are kept
           now0.pts.add ((l.x + here.x * 3) / 4, (l.y + here.y * 3) / 4, (l.p + here.p) / 2)
         else: now0.pts = @[now0.pts[0], here]
       drawMark0(now0, sheet, k, dark)
@@ -295,7 +294,7 @@ proc easelPanel*(r: Rect) =
       ui.redraw = true
   popClip()
   discard h
-  # the tools
+  # tools
   let bar = rect(r.x + dp(8), r.y + dp(6), r.w - dp(16), dp(44))
   var x = bar.x
   let b = dp(40)
@@ -358,11 +357,11 @@ proc easelPanel*(r: Rect) =
     if ui.now - dirtyAt > 1200: save0() else: wakeIn(1300)
 
 proc easelGone*() =
-  ## (left: what was drawn is kept now)
+  ## leaving: save now
   if dirtyAt > 0: save0()
 
 proc easelKept*() =
-  ## (the app put away: kept here and now, it may never come back)
+  ## app goes to the background: save now, it may be killed
   if openId == 0 or dirtyAt == 0: return
   dirtyAt = 0
   discard keepWhole(fileOf(openId), marks.toText, nextNumber())

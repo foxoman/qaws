@@ -16,10 +16,10 @@ import android.util.Log;
 import org.mozilla.gecko.GeckoAppShell;
 
 /**
- * The device's decoders, and its key for protected films, for pages in Android's isolated processes. Such a process may
- * not bind a service, and so could not reach MediaManager, which has both. It asks the app's own process, which binds it
- * and hands it over: one more question on the line the two have already (IProcessManager). What the page's process may do
- * with it is what an ordinary one may, and nothing else of the app or the device is opened to it.
+ * Gives pages in isolated processes access to the video decoders and to Widevine. An isolated process cannot bind
+ * services, so it cannot reach MediaManager. The app process binds MediaManager for it and passes the binder over
+ * the existing IProcessManager connection. The page process gets the same access as a normal content process and
+ * nothing more.
  *
  * <p>Added for Qaws by Sultan Al Isaiee @foxoman -- www.foxoman.net
  */
@@ -31,9 +31,9 @@ public final class MediaBroker implements ServiceConnection {
   private static final long LONGEST = 8000; // ms
   private static final MediaBroker sBroker = new MediaBroker();
 
-  // ---- in the page's process -----------------------------------------------------------------------
+  // ---- page process -----------------------------------------------------------------------------
 
-  /** MediaManager, as the app's process has it; `client`, a binder of this process, stands for it there. */
+  /** Gets MediaManager from the app process. `client` is a binder that represents this process. */
   public static IBinder get(final IBinder parent, final IBinder client) throws RemoteException {
     return ask(parent, GET, client);
   }
@@ -60,9 +60,9 @@ public final class MediaBroker implements ServiceConnection {
     }
   }
 
-  // ---- in the app's --------------------------------------------------------------------------------
+  // ---- app process ------------------------------------------------------------------------------
 
-  /** True where the question was one of these two, and is answered. */
+  /** Returns true if the transaction was one of these two and was handled. */
   public static boolean onTransact(final int code, final Parcel data, final Parcel reply) {
     if (code != GET && code != LET) {
       return false;
@@ -94,12 +94,12 @@ public final class MediaBroker implements ServiceConnection {
       try {
         client.linkToDeath(gone, 0);
       } catch (final RemoteException e) {
-        return null; // (it is gone already)
+        return null; // already gone
       }
       mClients.put(client, gone);
     }
     if (mService != null && !mService.isBinderAlive()) {
-      mService = null; // (it fell over: Android starts it again, and says so)
+      mService = null; // crashed: Android restarts it and calls onServiceConnected again
     }
     if (!mBound) {
       final Context app = GeckoAppShell.getApplicationContext();
@@ -112,7 +112,7 @@ public final class MediaBroker implements ServiceConnection {
         app.unbindService(this);
       }
     }
-    // (never on the app's main thread: a question from another process comes on one of its own)
+    // never called on the main thread, binder calls come in on their own threads
     final long till = android.os.SystemClock.uptimeMillis() + LONGEST;
     while (mBound && mService == null) {
       final long left = till - android.os.SystemClock.uptimeMillis();
@@ -130,7 +130,8 @@ public final class MediaBroker implements ServiceConnection {
     return mService;
   }
 
-  /** (with nobody left it is unbound, and ends; one that ended in the middle of a film ends it so too) */
+  /** Unbind when there are no clients left, so the service can stop. It also stops if a client dies during
+   *  playback. */
   private synchronized void forget(final IBinder client) {
     final IBinder.DeathRecipient gone = mClients.remove(client);
     if (gone == null) {
@@ -139,7 +140,7 @@ public final class MediaBroker implements ServiceConnection {
     try {
       client.unlinkToDeath(gone, 0);
     } catch (final java.util.NoSuchElementException e) {
-      // (it died: the link with it)
+      // the client process died
     }
     if (mClients.isEmpty()) {
       unbind();

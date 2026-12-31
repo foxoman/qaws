@@ -13,9 +13,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONObject;
 
-/** The `qaws` command's other end: programs on this device -- a terminal's, with the key the person gave them --
- *  ask for the tabs, open one, read a page. It listens to this device alone, only while the person has it on,
- *  and answers nobody without the key.
+/** Local server for the `qaws` command. Listens on localhost only while the setting is on, and every request needs
+ *  the key.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 final class QawsServe {
@@ -78,7 +77,8 @@ final class QawsServe {
       else if (l.startsWith("origin:")) origin = h.substring(7).trim();
       else if (l.startsWith("host:")) host = h.substring(5).trim();
     }
-    // (a page in a browser may knock here, too: it says where it is from, and is not let in; nor is another name for this device)
+    // Web pages can also send requests to localhost: reject everything with an Origin header or with another Host name
+    // (DNS rebinding).
     if (!first.startsWith("POST ") || origin.length() > 0 || !(host.equals("127.0.0.1:" + PORT) || host.equals("localhost:" + PORT))) { say(c, 403, "{\"error\":\"not from here\"}"); return; }
     if (key.length() == 0 || !MessageDigest.isEqual(given.getBytes("UTF-8"), key.getBytes("UTF-8"))) { say(c, 401, "{\"error\":\"the key is another one: copy the command from Qaws again\"}"); return; }
     if (size < 0 || size > 1000000) { say(c, 413, "{\"error\":\"too much\"}"); return; }

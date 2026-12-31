@@ -1,6 +1,5 @@
-## The start page: what stands where a page would, while no tab is open -- the space one is in, the field,
-## the sites one is often at, the pages to carry on with, what was kept to read and what was closed last.
-## And how a tab's page looked when it was last seen, for its card here and among the tabs last used.
+## Start page, shown when no tab is open: space name, search field, frequent sites, recent tabs, reading list and closed
+## tabs. Also loads the tab snapshots for the previews here and in the tab switcher.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -16,13 +15,13 @@ type
 
 var
   sites: seq[Site]
-  sitesOf = (0, -1, "", 0'i64)      # (what they were worked out from: the space, the visits, the first one, the hour)
-  goOn: seq[int]                    # (the tabs to carry on with)
+  sitesOf = (0, -1, "", 0'i64)      # cache key: space, visits, first entry, hour
+  goOn: seq[int]                    # tabs to continue with
   shots: Table[int, Shot]
-  siteMenu = ""                     # (the site whose menu is open)
+  siteMenu = ""                     # site whose menu is open
 
 proc shotOf*(id: int): Bitmap =
-  ## The page of tab `id` as it was last seen (nil: not read yet, none, or a private one): read off the frame.
+  ## Snapshot of tab `id` (nil = not loaded, none, or private). Loaded on a worker thread.
   if privateRow(id) or not prefs.pictures: return nil
   if id in pictured:
     pictured.excl id
@@ -41,10 +40,10 @@ proc shotOf*(id: int): Bitmap =
       j = nil)
 
 proc offHere(host: string): string = host & " " & $m.cur.id
-  ## A site taken off this space's start page, as `prefs.startOff` has it (a site alone: off every one).
+  ## Entry in `prefs.startOff` for a site removed from this space. An entry without a space applies to all spaces.
 
 proc oftenAt() =
-  ## The sites one is most at: how often, and how lately.
+  ## Frequent sites, ranked by number of visits and last visit.
   let now = nowSec()
   let key = ((if prefs.ownPast: m.cur.id else: -1), history.len, (if history.len > 0: history[0].url else: ""), now div 3600)
   if key == sitesOf: return
@@ -59,7 +58,7 @@ proc oftenAt() =
     let s = float(min(v.count, 40)) / (1 + days / 6)
     if not by.hasKey(h): by[h] = (h, "https://" & h & "/", h, "", 0.0)
     by[h].score += s
-    # (the page of it one goes to most stands for it, when that is where one always goes)
+    # use the most visited page of the site if it clearly leads, else the home page
     if v.count > most.getOrDefault(h) and v.url.len < 60 and '?' notin v.url:
       most[h] = v.count
       by[h].url = v.url
@@ -67,7 +66,7 @@ proc oftenAt() =
   for s in by.values: sites.add s
   sites.sort(proc (a, b: Site): int = cmp(b.score, a.score))
   if sites.len > 8: sites.setLen(8)
-  # (their icons, from the tabs that are of them)
+  # favicons from open tabs of the same site
   template look0(r: Row) =
     if r.icon.len > 0:
       let h = hostOf(if r.url.len > 0: r.url else: r.home)
@@ -81,7 +80,7 @@ proc oftenAt() =
   for a in m.archive: look0(a.row)
 
 proc carryOn(most: int) =
-  ## The tabs looked at last: this space's (and where it has none and the spaces share their past, every space's).
+  ## Recent tabs of this space, or of all spaces if this one has none and history is shared.
   goOn.setLen(0)
   var l: seq[(int64, int)]
   for pass in 0 .. (if prefs.ownPast: 0 else: 1):
@@ -94,7 +93,7 @@ proc carryOn(most: int) =
   for i in 0 ..< min(most, l.len): goOn.add l[i][1]
 
 proc siteName(host: string; w: int): (string, TextStyle) =
-  ## A site's name in its place: whole, else without its ending (docs.example), else in smaller letters.
+  ## Site label: full name, then without the TLD (docs.example), then smaller text.
   var name = if host.startsWith("www."): host[4 .. ^1] else: host
   let st = style(size = 0.76)
   if textWidth(name, st) <= w: return (name, st)
@@ -104,13 +103,13 @@ proc siteName(host: string; w: int): (string, TextStyle) =
   if textWidth(name, st) <= w: (name, st) else: (name, style(size = 0.68))
 
 proc title1(x, y, w: int; s: string): int =
-  ## A part's name; how high it is.
+  ## Section title. Returns its height.
   let st = style(bold = true, size = 0.92)
   say(x, y, tr(s), pal.soft, st, w = w)
   lineHeight(st) + dp(9)
 
 proc startPage*(r: Rect) =
-  ## No tab on the screen.
+  ## Draws the start page.
   roundRect(r, dpf(12), withAlpha(pal.card, if pal.dark: 120 else: 150))
   let private = m.cur.private
   let full = prefs.startSites and not private and r.h > dp(330)
@@ -126,7 +125,7 @@ proc startPage*(r: Rect) =
   if full:
     for i, a in m.archive:
       if shut.len < 3 and not a.auto and inSpace(a.space) and a.row.url.startsWith("http"): shut.add i
-  # (what is open on the person's other devices: the last ones looked at there)
+  # recent tabs from the user's other devices
   var far: seq[(int, int)]
   if full and prefs.syncOn:
     syncSoon()
@@ -139,11 +138,11 @@ proc startPage*(r: Rect) =
   pushFrame(area)
   beginScroll(r.h, "qaws:start", framed = false)
   let y0 = layoutY()
-  # (in the middle while it fits, from the top when it does not)
+  # centered if it fits, else from the top
   let high = max(st.aux, dp(120))
   discard place(0, max(dp(if phoneNow: 22 else: 34), min((r.h - high) div 2 - dp(20), dp(if bare: 9999 else: 110))), fill = true)
   let from0 = layoutY()
-  # the space
+  # space
   let head = style(bold = true, size = 1.5)
   let hr = place(0, lineHeight(head) + dp(14), fill = true)
   let hw = min(textWidth(m.cur.name, head), hr.w - dp(40))
@@ -151,7 +150,7 @@ proc startPage*(r: Rect) =
   let hm = rtl(rect(hx, hr.y, hw + dp(34), hr.h), hr)
   drawSpaceIcon(m.cur, rtl(rect(hm.x, hm.y, dp(24), hm.h), hm).x + dp(12), hr.y + lineHeight(head) div 2, dp(23), pal.accent)
   say(hm.x + dp(34), hr.y, m.cur.name, pal.ink, head, w = hw + dp(4))
-  # the field
+  # search field
   let fr0 = place(0, dp(56), fill = true)
   let fw = min(fr0.w, dp(560))
   let pr = rect(fr0.x + (fr0.w - fw) div 2, fr0.y, fw, dp(54))
@@ -175,7 +174,7 @@ proc startPage*(r: Rect) =
     let rows = (n + cols - 1) div cols
     let sr = place(0, rows * dp(84), fill = true)
     let step = sr.w div cols
-    # (a row that is not full stands in the middle)
+    # center a row that is not full
     for i in 0 ..< n:
       let inRow = min(cols, n - i div cols * cols)
       let x = sr.x + (sr.w - inRow * step) div 2 + (i mod cols) * step
@@ -225,7 +224,7 @@ proc startPage*(r: Rect) =
           let under = hostOf(row.url) & (if w0.space != m.at and w0.space in 0 .. m.spaces.high: " · " & m.spaces[w0.space].name else: "")
           say(c.x + dp(3), c.y + ph + y2, under, pal.soft, style(size = 0.76), w = w - dp(6))
           if hh.clicked: goto0 = id
-  # what was kept to read, what was closed: beside each other where there is room
+  # reading list and closed tabs, side by side if there is room
   proc rowOf0(q: Rect; key, title, detail, url, icon0, glyph: string): bool =
     let hh = control(idOfLabel("qaws:startrow", key), q, arListItem, title, detail, focusable = false)
     if pressSeen(hh) or (hh.hover and canHover()): roundRect(q, dpf(11), onGround(if pressSeen(hh): 26 else: 12))
@@ -283,6 +282,6 @@ proc startPage*(r: Rect) =
   elif farUrl.len > 0: openFar(farUrl, farAt)
   elif url0.len > 0: newTab(url0)
   elif back0 >= 0 and back0 < m.archive.len: show(m.restore(back0))
-  # (no page, no bar over it: the sidebar's way back is here)
+  # there is no page toolbar here, so show the sidebar button
   if not railNow and not phoneNow and (narrowNow or not prefs.side):
     if iconButton("nside", (if prefs.right != arabic: "panel-right" else: "panel-left"), "Show the Sidebar", rect(r.x + dp(6), r.y + dp(4), dp(36), dp(36)), ink = pal.soft).clicked: act(acSide)

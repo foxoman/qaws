@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""The test pages' server: python3 tests/android/server.py [port] (8080).
+"""Server for the test pages: python3 tests/android/server.py [port] (default 8080).
 
-Files in parts (Range), as most servers give them. Asked for with ?slow=N, a file comes at N KB a second on each
-connection -- as a far or a busy server would --, with ?whole=1 in one piece only, with ?cut=N the connection is
-dropped after N KB (once a file), with ?rest=N it falls
-silent for a minute after N KB (its first six connections). /big.bin?mb=N is N MB made up as it is read.
+Supports range requests. Options in the URL: ?slow=N limits each connection to N KB/s, ?whole=1 disables ranges, ?cut=N
+drops the connection after N KB (once per file), ?rest=N stops sending for a minute after N KB (first six connections).
+/big.bin?mb=N generates a file of N MB.
 
 Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
+
 """
 import http.server, os, sys, time, urllib.parse, hashlib
 
@@ -15,7 +15,7 @@ cuts = set()
 rests = {}
 
 def made(n, at, size):
-    # (each 16 bytes are their own number, so a part in the wrong place is seen)
+    # every 16 bytes contain their own offset, so a part at the wrong position is detected
     out = b"".join(b"%015d\n" % i for i in range(at // 16, (at + n) // 16 + 1))
     return out[at % 16:at % 16 + n]
 
@@ -62,7 +62,8 @@ class H(http.server.SimpleHTTPRequestHandler):
                     rest = 0
                     rests[self.path] = rests.get(self.path, 0) + 1
                     if rests[self.path] <= 6: time.sleep(60)
-                if slow: time.sleep(1)     # (a second's worth at once: many small ones choke the emulator's own link)
+                if slow: time.sleep(1)     # one large chunk per second, many small ones are too slow for the emulator's
+                                           # network
         except OSError: self.close_connection = True
 
 if __name__ == "__main__":

@@ -17,9 +17,8 @@ import org.mozilla.geckoview.WebExtensionController;
 import org.mozilla.geckoview.WebRequest;
 import org.mozilla.geckoview.GeckoWebExecutor;
 
-/** The add-ons: put in -- from addons.mozilla.org's own button, or a file's address --, asked for
- *  what they want first, listed, turned on and off, taken out; their buttons with their icons and
- *  counts, their popups and options pages, the tabs they open, close and send elsewhere.
+/** Add-ons: install from addons.mozilla.org or from a file URL with a permission prompt, list, enable, disable and
+ *  remove. Also their toolbar buttons, popups, options pages and tab API.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 final class QawsAddons {
@@ -27,7 +26,7 @@ final class QawsAddons {
 
   static List<WebExtension> all = new ArrayList<WebExtension>();
   static final HashMap<String, WebExtension.Action> buttons = new HashMap<String, WebExtension.Action>();
-  static final HashMap<String, WebExtension.Action> here = new HashMap<String, WebExtension.Action>();  // (id + tab)
+  static final HashMap<String, WebExtension.Action> here = new HashMap<String, WebExtension.Action>();  // extension id + tab
 
   static WebExtensionController ctl() { return Qaws.runtime.getWebExtensionController(); }
 

@@ -10,8 +10,8 @@ import android.content.Intent;
 import android.os.Build;
 import android.os.IBinder;
 
-/** What holds Qaws awake while it is not on the screen: a page's sound that plays on, a download on its way --
- *  and nothing else. Android shows its line in the notifications for as long.
+/** Foreground service that keeps the app running during background playback and downloads. Android shows its
+ *  notification meanwhile.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 public final class QawsService extends Service {
@@ -20,7 +20,7 @@ public final class QawsService extends Service {
   static int far = -1;
   static boolean on;
 
-  /** away (kind, words, how far in a hundred): "media", "download", or "" for no more. */
+  /** away (type, text, percent): "media", "download", or empty to stop. */
   static void set(Context c, String k, String words, int percent) {
     boolean other = !k.equals(kind);
     kind = k;
@@ -33,7 +33,7 @@ public final class QawsService extends Service {
         on = true;
         if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
       } else ((NotificationManager) c.getSystemService(NOTIFICATION_SERVICE)).notify(ID, note(c));
-    } catch (Throwable x) { on = false; }              // (asked for with the app away already: not allowed, and no harm)
+    } catch (Throwable x) { on = false; }              // not allowed to start from the background, ignore it
   }
 
   static Notification note(Context c) {
@@ -57,14 +57,14 @@ public final class QawsService extends Service {
   @Override public int onStartCommand(Intent i, int flags, int id) {
     try {
       Notification n = note(this);
-      // (2: media playback, 1: files on their way)
+      // 2 = media playback, 1 = data sync
       if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, kind.equals("download") ? 1 : 2); else startForeground(ID, n);
       if (!on) stopSelf();
     } catch (Throwable x) { stopSelf(); }
     return START_NOT_STICKY;
   }
 
-  /** (Android 15 on: a download may hold it six hours a day) */
+  /** Android 15 and newer limit data sync to six hours per day */
   public void onTimeout(int id, int type) { on = false; stopSelf(); }
 
   @Override public IBinder onBind(Intent i) { return null; }

@@ -1,6 +1,5 @@
-## A newer Qaws: looked for once a day on its page at GitHub, told, and -- when it is asked for -- fetched and
-## handed to Android's installer. Nothing is sent but the question itself. A copy from an app store is renewed by
-## that store: built with -d:qawsStore, none of this is in it.
+## In-app updates: checks GitHub releases once a day, then downloads the APK and opens the Android installer when the
+## user wants it. Only the request itself is sent. Store builds use -d:qawsStore, which removes this code.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -9,7 +8,7 @@ import retroui, retroui/[jobs, system, device, allow]
 import model, omni, engine, state, look, acts, getlist, setlist, versions
 
 const
-  fromStore* = defined(qawsStore)   ## this copy comes from an app store
+  fromStore* = defined(qawsStore)   ## build for an app store
   Where = when defined(qawsLog): "http://10.0.2.2:8080/update.json" else: Home & "/releases/latest/download/update.json"
   Mine = when defined(arm64) or defined(aarch64): "arm64-v8a" elif defined(amd64): "x86_64" elif defined(arm): "armeabi-v7a" else: ""
 
@@ -21,7 +20,7 @@ var
   newer*: Newer
   renewGot*: int64
   renewWhy* = ""
-  packed0 = ""                      # (where the fetched package is)
+  packed0 = ""                      # path of the downloaded APK
   lookedFor = -10_000_000
 
 proc openRenew*() =
@@ -29,7 +28,7 @@ proc openRenew*() =
   onTop = pnSettings
 
 proc lookForNewer*(asked = false) =
-  ## Is there a newer one? `asked`: the person wants to know, so the answer is said either way.
+  ## Checks for an update. `asked` = started by the user, so always show the result.
   if fromStore or renewing in {rsLooking, rsComing, rsReady}: return
   renewing = rsLooking
   lookedFor = ui.now
@@ -47,7 +46,7 @@ proc lookForNewer*(asked = false) =
       newer = n
       renewing = rsFound
       prefs.renewOf = $n.toJson
-      # (said once a version; after that the settings' button has a dot)
+      # notify once per version, after that only a dot on the settings button
       if asked or prefs.renewSaid != n.version:
         prefs.renewSaid = n.version
         prefsChanged()
@@ -59,13 +58,13 @@ proc lookForNewer*(asked = false) =
     ui.redraw = true)
 
 proc renewTend*() =
-  ## Once a day, a while after the start.
+  ## Daily check, some time after the start.
   if fromStore or not prefs.renew or ui.now < 20_000 or ui.now - lookedFor < 3_600_000 or ui.paused: return
   if nowSec() - prefs.renewAt < 86_400: return
   lookForNewer()
 
 proc bring() =
-  ## The package fetched -- what is there of it already is not fetched again --, then handed to Android.
+  ## Downloads the APK, resuming a partial file, then opens the installer.
   renewing = rsComing
   renewGot = 0
   prefs.renewOn = nowSec()
@@ -73,7 +72,7 @@ proc bring() =
   ask("renew.get", newer.url, newer.sum, $newer.size)
 
 proc renewBack*() =
-  ## Back in Qaws: from Android's page where installing is allowed, it may be, and then it goes on by itself.
+  ## Back from the Android page for "install unknown apps": continue if it is allowed now.
   if renewing == rsReady and nowSec() - prefs.renewOn < 300: ask("renew.again", packed0)
 
 proc renewTold*(j: JsonNode) =
@@ -86,7 +85,7 @@ proc renewTold*(j: JsonNode) =
     packed0 = j{"path"}.getStr
     ask("renew.install", packed0)
   of "asked":
-    # (Android's installer has it: what comes now is the person's to say)
+    # the installer has it, the rest is up to the user
     prefs.renewOn = 0
     prefsChanged()
   of "stopped":
@@ -103,7 +102,7 @@ proc renewTold*(j: JsonNode) =
   ui.redraw = true
 
 proc renewCard*() =
-  ## The settings' part for it.
+  ## Update section in the settings.
   if fromStore: return
   case renewing
   of rsFound, rsComing, rsReady:
@@ -142,8 +141,8 @@ proc renewWords*(): string =
   of rsNone: Version
 
 proc renewed*() =
-  ## (the first start of a newer one: said, once -- or, one waits still: it is remembered, and when Android closed
-  ## Qaws as installing was allowed, which some do, it goes on where it was)
+  ## First start after an update: show it once. A pending update is resumed, because some devices close the app when the
+  ## install permission is granted.
   if prefs.lastVersion == Version:
     if fromStore or prefs.renewOf.len == 0: return
     try: newer.fromJson(parseJson(prefs.renewOf), Joptions(allowMissingKeys: true, allowExtraKeys: true))
@@ -158,7 +157,7 @@ proc renewed*() =
   prefs.lastVersion = Version
   prefs.renewOf = ""
   prefs.renewOn = 0
-  # (ten minutes was everybody's: now it goes by the device's memory, but for who chose another)
+  # Migration: ten minutes was the old default, now it depends on the memory. A custom value is kept.
   if was.len > 0 and isNewer("1.4.1", was) and prefs.sleep == 10: prefs.sleep = -1
   prefsChanged()
   if was.len > 0 and prefs.met: tell2(tr("Qaws is now") & " " & Version, proc () = newTab(Home & "/blob/main/CHANGELOG.md"), "What's New")

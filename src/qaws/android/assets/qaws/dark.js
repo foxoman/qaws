@@ -1,6 +1,5 @@
-// A light page made dark: each color it is painted with turned to one that goes with a dark page -- its
-// pictures, its films and a brand's own colors as they were. A page that is dark by itself is let be.
-// Put in only while the app is dark and the person asked for it (background.js).
+// Forced dark mode: recolors a light page and keeps images, videos and brand colors. Pages that are already dark are
+// not changed. Only injected while Qaws is dark and the setting is on (background.js).
 // Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 (() => {
   if (window.qawsDark) { window.qawsDark.on(); return; }
@@ -27,13 +26,13 @@
     return [h * 60, s, l];
   }
   const say = (h, s, l, a) => `hsla(${h.toFixed(0)},${(s * 100).toFixed(0)}%,${(l * 100).toFixed(1)}%,${a})`;
-  function ground(c) {                         // (what is under words)
+  function ground(c) {                         // background colors
     const [h, s, l] = hsl(c[0], c[1], c[2]), y = luma(c);
     if (y < 0.32) return "";
-    if (s > 0.45 && l < 0.72) return say(h, s * 0.85, Math.min(l, 0.36), c[3]);     // (a button's, a brand's)
+    if (s > 0.45 && l < 0.72) return say(h, s * 0.85, Math.min(l, 0.36), c[3]);     // buttons and brand colors
     return say(h, Math.min(s, 0.35) * 0.6, 0.10 + (1 - l) * 0.42, c[3]);
   }
-  function ink(c) {                            // (words, and small drawings)
+  function ink(c) {                            // text and icons
     const [h, s, l] = hsl(c[0], c[1], c[2]);
     if (luma(c) > 0.58) return "";
     return s > 0.3 ? say(h, Math.min(s, 0.85), 0.72, c[3]) : say(h, s * 0.5, 0.92 - l * 0.4, c[3]);
@@ -54,7 +53,7 @@
   }
   const put = (e, kind, i) => { if (i) e.setAttribute("data-q" + kind, i); };
 
-  // ---- an element ----
+  // ---- one element ----
   const Skip = /^(img|video|picture|canvas|iframe|embed|object|script|style|link|meta|head|br|source|track|audio|noscript|template)$/i;
   function one(e) {
     if (Skip.test(e.nodeName) || e === base || e === rules) return;
@@ -91,7 +90,7 @@
   }
   function bare(e) { for (const k of ["b", "c", "e", "g", "f", "k", "s"]) if (e.hasAttribute("data-q" + k)) e.removeAttribute("data-q" + k); }
 
-  // ---- all of them, a few at a time: the page answers meanwhile ----
+  // ---- whole page, in small steps so it stays responsive ----
   function add(from) {
     if (from.nodeType === 1) queue.push(from);
     const w = document.createTreeWalker(from, NodeFilter.SHOW_ELEMENT);
@@ -144,7 +143,7 @@
     `body:not([data-qb]){background-color:transparent}::placeholder{color:#8d93a1!important}[data-qs]{box-shadow:none!important}` +
     `input:not([data-qb]):not([type=checkbox]):not([type=radio]):not([type=range]),textarea:not([data-qb]),select:not([data-qb]){background-color:#22252c;color:${Ink}}`;
   function already() {
-    // (dark by itself, as it is without this: nothing to do)
+    // the page is already dark
     base.remove();
     let c = null;
     for (const e of [document.body, root]) if (e && !c) { const b = read(getComputedStyle(e).backgroundColor); if (b && b[3] > 0.5) c = b; }
@@ -163,7 +162,7 @@
     watch = new MutationObserver(see);
     watch.observe(root, Look);
     add(root);
-    // (a page that builds its own dark look late)
+    // the page switches to its own dark mode later
     setTimeout(() => { if (state === "on" && /dark/i.test(root.className + " " + (root.dataset.theme || "") + (root.dataset.colorMode || ""))) { off(); state = "own"; } }, 2500);
   }
   function on() {

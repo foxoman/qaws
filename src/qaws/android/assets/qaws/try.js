@@ -1,9 +1,9 @@
-// "Video on This Device": a key for a protected film asked for, as far as its service would be (QawsFilm.java opens
-// this page out of sight, and closes it).
+// "Video on This Device": requests a DRM key to test Widevine. QawsFilm.java loads this page hidden and closes it
+// again.
 // Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 const secs = n => new Promise(ok => setTimeout(ok, n * 1000));
 async function key() {
-  // (as far as a film's service is asked for it: a request for one made on the device)
+  // up to the license request that the device creates, no server is used
   const o = [{ initDataTypes: ["cenc"], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"', robustness: "SW_SECURE_CRYPTO" }] }];
   let at = "access";
   try {

@@ -1,4 +1,4 @@
-## Qaws in Arabic: each word of the interface as the code writes it, and what it is.
+## Arabic translation: each UI text as written in the code, and its translation.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -16,15 +16,15 @@ const Arabic* = @[
   ("{n} tab archived|{n} tabs archived", "لم يُؤرشف شيء|أُرشف تبويب واحد|أُرشف تبويبان|أُرشفت {n} تبويبات|أُرشف {n} تبويبًا|أُرشف {n} تبويب"),
   ("{n} tab put to sleep|{n} tabs put to sleep", "لم ينم شيء|نام تبويب واحد|نام تبويبان|نامت {n} تبويبات|نام {n} تبويبًا|نام {n} تبويب"),
   ("Every tab out of sight is asleep already", "كل التبويبات البعيدة نائمة أصلًا"),
-  # the split and the peek
+  # split view and peek
   ("Split View", "عرض مقسوم"), ("Split View, One Over the Other", "عرض مقسوم، واحد فوق الآخر"), ("Leave the Split", "الخروج من التقسيم"), ("Open Side by Side", "فتح جنبًا إلى جنب"),
   ("A split holds four tabs at most", "التقسيم يتسع لأربعة تبويبات على الأكثر"), ("Open another tab first", "افتح تبويبًا آخر أولًا"), ("Peek", "نظرة سريعة"),
   ("Open as a Tab", "فتح كتبويب"), ("Open in Space", "فتح في مساحة"), ("Close", "إغلاق"),
-  # the bar
+  # command bar
   ("Search", "بحث"), ("Search or enter an address", "ابحث أو اكتب عنوانًا"), ("Search, or enter an address", "ابحث أو اكتب عنوانًا"), ("Switch to Tab", "انتقال إلى التبويب"),
   ("Copy", "نسخ"), ("Copied", "نُسخ"), ("Back", "رجوع"), ("Forward", "تقدم"), ("Reload", "تحديث"), ("Stop", "إيقاف"), ("Reload Without the Cache", "تحديث كامل"),
   ("Show or Hide the Sidebar", "إظهار الشريط الجانبي أو إخفاؤه"), ("This Site", "هذا الموقع"), ("Add-on", "إضافة"), ("Library", "المكتبة"),
-  # what a page can do
+  # page actions
   ("Reader", "القارئ"), ("Listen", "استماع"), ("Stop Reading", "إيقاف القراءة"), ("No voice here to read with", "لا صوت هنا للقراءة به"), ("Find on Page", "بحث في الصفحة"), ("Find on page", "ابحث في الصفحة"), ("Next", "التالي"), ("Previous", "السابق"), ("Desktop Site", "موقع سطح المكتب"),
   ("Translate Page", "ترجمة الصفحة"), ("Video in a Small Window", "الفيديو في نافذة صغيرة"), ("Screenshot of the Whole Page", "صورة للصفحة كاملة"), ("Save as PDF", "حفظ بصيغة PDF"),
   ("Print", "طباعة"), ("Share", "مشاركة"), ("Copy Link", "نسخ الرابط"), ("Link copied", "نُسخ الرابط"), ("This Site's Own Style", "مظهر خاص لهذا الموقع"), ("Ads on This Site", "إعلانات هذا الموقع"),
@@ -39,12 +39,12 @@ const Arabic* = @[
   ("Its video is in the small window", "الفيديو في النافذة الصغيرة"), ("Bring It Back", "إعادته"), ("Videos Follow You", "الفيديو يتبعك"),
   ("Leave a tab whose video plays, and it goes on in a small window.", "إن غادرت تبويبًا يعمل فيه فيديو استمر في نافذة صغيرة."),
   ("Draw With", "الرسم بواسطة"), ("Works the next time Qaws opens", "يعمل عند فتح قوس من جديد"),
-  # a link's menu
+  # link menu
   ("Open in New Tab", "فتح في تبويب جديد"), ("Opened behind this one", "فُتح خلف هذا التبويب"), ("Copy the Link's Words", "نسخ نص الرابط"), ("Share Link", "مشاركة الرابط"), ("Download Link", "تنزيل الرابط"),
   ("Open Picture in New Tab", "فتح الصورة في تبويب جديد"), ("Open Video in New Tab", "فتح الفيديو في تبويب جديد"), ("Open Sound in New Tab", "فتح الصوت في تبويب جديد"),
   ("Save Picture", "حفظ الصورة"), ("Save Video", "حفظ الفيديو"), ("Save Sound", "حفظ الصوت"), ("Copy Picture's Address", "نسخ عنوان الصورة"), ("Copy Video's Address", "نسخ عنوان الفيديو"),
   ("Copy Sound's Address", "نسخ عنوان الصوت"), ("Search for This Picture", "البحث عن هذه الصورة"), ("Cut", "قص"), ("Paste", "لصق"), ("Select All", "تحديد الكل"), ("Select all", "تحديد الكل"),
-  # a site's card
+  # site card
   ("Secure connection", "اتصال آمن"), ("Not secure", "غير آمن"), ("Its certificate cannot be trusted", "لا يمكن الوثوق بشهادته"), ("Keep Ads and Trackers Out", "حجب الإعلانات والمتتبعات"),
   ("{n} kept out of this page|{n} kept out of this page", "لم يُحجب شيء|حُجب واحد من هذه الصفحة|حُجب اثنان من هذه الصفحة|حُجبت {n} من هذه الصفحة|حُجب {n} من هذه الصفحة|حُجب {n} من هذه الصفحة"),
   ("Dark Page", "صفحة داكنة"), ("This page is dark already", "هذه الصفحة داكنة أصلًا"), ("On", "يعمل"), ("Off", "متوقف"), ("Show the Original", "عرض الأصل"), ("Translating. The first time it downloads the language", "جارٍ الترجمة. في المرة الأولى تُنزَّل اللغة"),
@@ -107,7 +107,7 @@ const Arabic* = @[
   ("Says how the app runs and what went wrong. No address, title or word of yours is in it.", "يصف عمل التطبيق وما تعطل. لا يحوي عنوانًا ولا اسم صفحة ولا كلمة كتبتها."), ("Copy the Diagnostics", "نسخ التشخيص"),
   ("Copied. Paste it where you report it", "نُسخ. ألصقه حيث تبلغ عن الخلل"), ("How fast it runs: record, use Qaws, stop, share", "سرعته: سجّل، استخدم قوس، أوقف، شارك"),
   ("Not affiliated with Mozilla or The Browser Company.", "لا صلة له بموزيلا ولا بشركة The Browser Company."),
-  # a space's card, a site's style
+  # space editor and site style
   ("Name", "الاسم"), ("Or an emoji", "أو رمز تعبيري"), ("Gray", "رمادي"), ("Its own sign-ins and cookies", "تسجيلات دخول خاصة بها"),
   ("Sign in to a site twice, once in each space. Favorites go with the sign-ins.", "سجّل دخولك إلى الموقع مرتين، مرة في كل مساحة. المفضلة تتبع التسجيلات."), ("Done", "تم"), ("Tint", "صبغة"), ("No Tint", "بلا صبغة"),
   ("Less color", "ألوان أقل"), ("Its letters", "الخط"), ("Its Own", "خطه الأصلي"), ("Plain", "بسيط"), ("Book", "كتاب"), ("Code", "برمجة"), ("Round", "مستدير"), ("Size of its text", "حجم النص"),
@@ -115,10 +115,10 @@ const Arabic* = @[
   ("{n} part hidden|{n} parts hidden", "لا جزء مخفي|جزء واحد مخفي|جزءان مخفيان|{n} أجزاء مخفية|{n} جزءًا مخفيًا|{n} جزء مخفي"),
   ("Your Own CSS and Script...", "CSS ونص برمجي منك..."), ("Your Own CSS and Script", "CSS ونص برمجي منك"), ("Start Over", "البدء من جديد"), ("Keep", "احتفاظ"), ("JavaScript, run once the page is there", "جافاسكربت، تعمل حين تكتمل الصفحة"),
   ("Only run what you wrote or trust: it can read this site as you see it.", "شغّل فقط ما كتبته أو تثق به: يستطيع قراءة الموقع كما تراه."), ("Cancel", "إلغاء"), ("Paper", "الورق"), ("Letters", "الخط"),
-  # the first run
+  # welcome
   ("Everything on the web, one calm window.", "كل الويب في نافذة هادئة واحدة."), ("Bring In Your Bookmarks", "استورد إشاراتك"), ("From any browser, or Arc's own sidebar", "من أي متصفح، أو من شريط آرك"),
   ("Put In uBlock Origin", "أضف uBlock Origin"), ("The ad blocker most people want beside the built-in one", "حاجب الإعلانات الذي يريده أغلب الناس مع المدمج"), ("Start", "ابدأ"),
-  # what a page asks
+  # page prompts
   ("This page says", "تقول هذه الصفحة"), ("This page asks", "تسأل هذه الصفحة"), ("OK", "حسنًا"), ("Sign in", "تسجيل الدخول"), ("Sign In", "دخول"), ("That name or password was not right", "الاسم أو كلمة المرور غير صحيحة"), ("Password", "كلمة المرور"),
   ("The week, as 2026-W52", "الأسبوع، مثل 2026-W52"), ("Pick a time", "اختر وقتًا"), ("Pick a date", "اختر تاريخًا"), ("Pick a color", "اختر لونًا"), ("Set", "ضبط"), ("Choose", "اختيار"), ("This page", "هذه الصفحة"),
   ("This site wants to", "يريد هذا الموقع"), ("For", "لـ"), ("Allow", "سماح"), ("Don't Allow", "عدم السماح"), ("Read what you copied?", "قراءة ما نسخته؟"), ("Open a new window?", "فتح نافذة جديدة؟"), ("Go to another site?", "الذهاب إلى موقع آخر؟"),
@@ -130,14 +130,14 @@ const Arabic* = @[
   ("Open another app?", "فتح تطبيق آخر؟"), ("This page wants to open", "تريد هذه الصفحة فتح"), ("Stay Here", "البقاء هنا"), ("Pick a file", "اختر ملفًا"),
   ("use your camera", "استخدام الكاميرا"), ("use your microphone", "استخدام الميكروفون"), ("use your camera and microphone", "استخدام الكاميرا والميكروفون"), ("know where you are", "معرفة موقعك"), ("send you notifications", "إرسال إشعارات إليك"),
   ("use its cookies here", "استخدام ملفات ارتباطه هنا"), ("use a headset", "استخدام نظارة الواقع"), ("reach devices on this network", "الوصول إلى أجهزة هذه الشبكة"), ("use this device's hardware", "استخدام عتاد هذا الجهاز"),
-  # what an add-on can do
+  # add-on permissions
   ("Read and change pages of", "قراءة وتغيير صفحات"), ("Read and change every page you open", "قراءة وتغيير كل صفحة تفتحها"), ("See your tabs and their addresses", "رؤية تبويباتك وعناوينها"), ("See your browsing history", "رؤية سجل تصفحك"),
   ("See and change your bookmarks", "رؤية إشاراتك وتغييرها"), ("Download files and see your downloads", "تنزيل الملفات ورؤية تنزيلاتك"), ("Show notifications", "عرض إشعارات"), ("See and stop what pages load", "رؤية ما تحمله الصفحات وإيقافه"),
   ("Stop what pages load", "إيقاف ما تحمله الصفحات"), ("Read what you copied", "قراءة ما نسخته"), ("Put text on the clipboard", "وضع نص في الحافظة"), ("Know where you are", "معرفة موقعك"), ("Change the browser's privacy settings", "تغيير إعدادات الخصوصية"),
   ("Choose the way your traffic goes", "اختيار مسار اتصالك"), ("Talk to other apps", "التخاطب مع تطبيقات أخرى"), ("See and change your other add-ons", "رؤية إضافاتك الأخرى وتغييرها"), ("Clear your browsing data", "مسح بيانات التصفح"),
   ("Read and change sites' cookies", "قراءة ملفات الارتباط وتغييرها"), ("Keep as much as it likes on this device", "حفظ ما تشاء على هذا الجهاز"), ("Run scripts in pages", "تشغيل نصوص برمجية في الصفحات"), ("Hide tabs", "إخفاء التبويبات"),
   ("Read the text of every tab", "قراءة نص كل تبويب"),
-  # a page that did not open
+  # page errors
   ("Try again", "حاول من جديد"), ("Continue anyway", "المتابعة رغم ذلك"), ("You are offline", "أنت غير متصل"), ("Check the Wi-Fi or the mobile data, then try again.", "تحقق من الواي فاي أو بيانات الجوال ثم حاول من جديد."),
   ("This site was not found", "لم يُعثر على هذا الموقع"), ("Its address may be mistyped, or the network's name server does not know it.", "ربما كُتب العنوان خطأً، أو لا يعرفه خادم الأسماء في الشبكة."), ("The site did not answer", "لم يجب الموقع"),
   ("It is there, but it turned the connection down. It may be busy or being worked on.", "هو موجود لكنه رفض الاتصال. ربما هو مشغول أو تحت الصيانة."), ("The site took too long", "تأخر الموقع كثيرًا"), ("It may be busy, or the connection is slow.", "ربما هو مشغول أو الاتصال بطيء."),
@@ -203,7 +203,7 @@ const Arabic* = @[
   ("Ten Seconds On", "عشر ثوانٍ للأمام"),
   ("Leave the Full Screen", "الخروج من ملء الشاشة"),
   ("Try Once as a Phone", "جرّب مرة كهاتف"),
-  # downloads, backup, tips, the speed test, new versions
+  # downloads, backup, tips, speed test, updates
   ("Speed Test", "اختبار السرعة"),
   ("Tips and Gestures", "تلميحات وإيماءات"),
   ("The file was moved or deleted", "نُقل الملف أو حُذف"),

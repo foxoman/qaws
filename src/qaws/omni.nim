@@ -1,5 +1,4 @@
-## What is typed in the command bar: an address or a search, the search engines, how well each thing
-## the browser knows answers it, and what the person took for it before.
+## Command bar logic: URL or search detection, search engines, matching and ranking, and learned choices.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -7,24 +6,24 @@ import std/[strutils, uri, tables, json, math, algorithm]
 
 type
   Engine* = object
-    name*, key*: string      ## `key` and a space first: this engine, this once
-    url*, hints*: string     ## "%s" where the words go; `hints`: its suggestions (OpenSearch's JSON)
+    name*, key*: string      ## typing `key` and a space uses this engine once
+    url*, hints*: string     ## "%s" = search words, `hints` = suggestion URL (OpenSearch JSON)
   FoundKind* = enum
     fkGo, fkSearch, fkTab, fkFav, fkPinned, fkHistory, fkHint, fkAction, fkSpace, fkArchive, fkCalc, fkNote, fkSetting,
-    fkSite,                   ## a site to be searched: `detail` is its line
-    fkEmoji, fkFar             ## an emoji; a tab open on another device
-    fkCopied                  ## the link on the clipboard: `detail` is it, where it could be read without asking
+    fkSite,                   ## site search, `detail` is the site line
+    fkEmoji, fkFar             ## emoji, and a tab from another device
+    fkCopied                  ## copied link, `detail` is the URL if it can be read without asking
   Found* = object
     kind*: FoundKind
     title*, detail*, icon*: string
-    id*: int                 ## a tab's, an action's, a space's
+    id*: int                 ## id of a tab, action or space
     score*: float
   Visit* = object
     url*, title*: string
     at*: int64
     count*: int
-    space*: int                     ## the space it was opened in (0: not known, from before 1.8)
-    marks*: uint64                  ## (the letters in both: most pages are passed over by a look at this)
+    space*: int                     ## space it was opened in (0 = unknown, before 1.8)
+    marks*: uint64                  ## bit mask of the letters, to skip most pages quickly
 
 const Engines* = [
   Engine(name: "Google", key: "g", url: "https://www.google.com/search?q=%s",
@@ -42,26 +41,26 @@ const Engines* = [
   Engine(name: "Maps", key: "m", url: "https://www.google.com/maps/search/%s", hints: "")]
 
 func ends*(s: string; n: int): int =
-  ## Where the last `n` bytes of `s` begin, or a little later: never in the middle of a letter.
+  ## Start of the last `n` bytes of `s`, moved to a UTF-8 character boundary.
   result = max(0, s.len - n)
   while result < s.len and ord(s[result]) in 0x80 .. 0xBF: inc result
 
 func cut*(s: string; n: int): string =
-  ## `s`, or as many of its first `n` bytes as are whole letters.
+  ## First `n` bytes of `s`, cut at a UTF-8 character boundary.
   if s.len <= n: return s
   var i = n
   while i > 0 and ord(s[i]) in 0x80 .. 0xBF: dec i
   s[0 ..< i]
 
 func digitsAt*(s: string; at, n: int; default: int): int =
-  ## The number that stands in `n` digits at `at` in `s`; `default` when they are not there.
+  ## Reads `n` digits at `at` in `s`, or returns `default`.
   if at < 0 or at + n > s.len: return default
   for i in at ..< at + n:
     if s[i] notin {'0'..'9'}: return default
     result = result * 10 + ord(s[i]) - ord('0')
 
 func dateIn*(s: string; y, m, d: int): tuple[y, m, d: int] =
-  ## The day a page writes as 2026-12-25 or 2026-12 (what stands after it is let be); `y`, `m`, `d` where it is none.
+  ## Parses a date like 2026-12-25 or 2026-12. Falls back to `y`, `m`, `d`.
   result = (digitsAt(s, 0, 4, 0), digitsAt(s, 5, 2, 0), digitsAt(s, 8, 2, 1))
   if result.y < 1 or result.m notin 1 .. 12 or result.d < 1: return (y, m, d)
   const Days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
@@ -69,12 +68,12 @@ func dateIn*(s: string; y, m, d: int): tuple[y, m, d: int] =
   result.d = min(result.d, Days[result.m - 1] + ord(leap))
 
 func timeIn*(s: string): tuple[h, m: int] =
-  ## The time a page writes as 14:30; noon where it is none.
+  ## Parses a time like 14:30. Falls back to noon.
   result = (digitsAt(s, 0, 2, 99), digitsAt(s, 3, 2, 99))
   if result.h > 23 or result.m > 59: result = (12, 0)
 
 proc hostOf*(url: string): string =
-  ## A page's site, "www." left out ("" for what has none).
+  ## Host of a URL without "www." (empty = no host).
   let a = url.find("://")
   if a < 0: return ""
   var e = a + 3
@@ -92,14 +91,14 @@ const TwoPart = ["co.uk", "org.uk", "gov.uk", "ac.uk", "com.au", "net.au", "org.
                  "co.om", "com.qa", "com.kw", "com.bh", "com.eg", "co.za", "com.mx", "com.sg", "com.my", "com.pk", "github.io", "co.il"]
 
 proc siteOf*(host: string): string =
-  ## The site a host is one of: "mail.example.com" is "example.com"'s, "a.b.co.uk" "b.co.uk"'s.
+  ## Registrable domain: "mail.example.com" -> "example.com", "a.b.co.uk" -> "b.co.uk".
   let p = host.split('.')
   if p.len <= 2 or host.allCharsInSet({'0'..'9', '.'}) or ':' in host: return host
   let last = p[^2] & "." & p[^1]
   if last in TwoPart: p[^3] & "." & last else: last
 
 proc looksLikeUrl*(s: string): bool =
-  ## What is typed is an address, not words to search for.
+  ## True if the text is a URL and not search words.
   let t = s.strip
   if t.len == 0 or ' ' in t or '\n' in t: return false
   let low = t.toLowerAscii
@@ -123,11 +122,11 @@ proc looksLikeUrl*(s: string): bool =
     if x.len == 0 or x.startsWith("-"): return false
     for ch in x:
       if ch.ord < 128 and ch notin {'a'..'z', '0'..'9', '-', '_'}: return false
-  if host.allCharsInSet({'0'..'9', '.'}): return p.len == 4     # (3.14 is a number, 192.168.1.1 an address)
+  if host.allCharsInSet({'0'..'9', '.'}): return p.len == 4     # 3.14 is a number, 192.168.1.1 is an address
   p[^1].len >= 2 and not p[^1].allCharsInSet({'0'..'9'})
 
 proc toUrl*(s: string): string =
-  ## An address typed, whole: https unless it says otherwise, http for this network's own.
+  ## Completes a typed URL: https by default, http for local addresses.
   let t = s.strip
   let low = t.toLowerAscii
   if "://" in low or low.startsWith("about:") or low.startsWith("view-source:") or low.startsWith("data:") or
@@ -142,7 +141,7 @@ proc toUrl*(s: string): string =
 proc searchUrl*(e: Engine; words: string): string = e.url.replace("%s", encodeUrl(words.strip, usePlus = false))
 
 proc engineOf*(s: string; default: int): (int, string) =
-  ## The engine for what is typed and the words for it: "w nim" is Wikipedia's "nim".
+  ## Engine and search words: "w nim" searches Wikipedia for "nim".
   let sp = s.find(' ')
   if sp > 0 and sp + 1 < s.len:
     let k = s[0 ..< sp].toLowerAscii
@@ -151,7 +150,7 @@ proc engineOf*(s: string; default: int): (int, string) =
   (clamp(default, 0, Engines.high), s)
 
 proc go*(s: string; engine: int; custom = ""): string =
-  ## Where Enter goes for what is typed ("" for nothing typed).
+  ## Target URL for Enter (empty = nothing typed).
   let t = s.strip
   if t.len == 0: return ""
   if looksLikeUrl(t): return toUrl(t)
@@ -159,17 +158,17 @@ proc go*(s: string; engine: int; custom = ""): string =
   if custom.len > 0 and "%s" in custom and w == t: return custom.replace("%s", encodeUrl(t, usePlus = false))
   searchUrl(Engines[e], w)
 
-# ---- how well a thing answers ---------------------------------------------------------------------
+# ---- matching ----------------------------------------------------------------------------------------------
 
 type Sought* = object
-  ## What is typed, made ready once to be looked for in thousands of texts.
-  words: seq[string]                ## (in small letters)
-  marks*: uint64                    ## (which letters there are in it at all)
+  ## Prepared search text, used to match thousands of entries.
+  words: seq[string]                ## lower case
+  marks*: uint64                    ## bit mask of its letters
 
 func lower(c: char): char {.inline.} = (if c in 'A'..'Z': char(ord(c) + 32) else: c)
 
 func mark(c: char): uint64 {.inline.} =
-  ## Letters and digits have a bit each, the rest of the bytes share what is left.
+  ## One bit per letter and digit, other bytes share the rest.
   let c = lower(c)
   1'u64 shl (if c in 'a'..'z': ord(c) - ord('a') elif c in '0'..'9': 26 + ord(c) - ord('0') else: 36 + ord(c) mod 28)
 
@@ -184,9 +183,8 @@ func sought*(q: string): Sought =
 func any*(q: Sought): bool = q.words.len > 0
 
 func fits*(q: Sought; s: openArray[char]): float =
-  ## How well `q` is found in `s` (0: not): a word's start before its middle, all its words before
-  ## some, a short text before a long one. Letters are compared without their case, and nothing is
-  ## made on the way: thousands of these are asked for at each letter typed.
+  ## Match score of `q` in `s` (0 = no match). Word starts, all words and short texts score higher. Case-insensitive and
+  ## without allocations, because it runs on thousands of entries per key press.
   if q.words.len == 0: return 0.01
   if s.len == 0: return 0
   var sum = 0.0
@@ -202,7 +200,7 @@ func fits*(q: Sought; s: openArray[char]): float =
       if at == 0: best = 4.0
       elif s[at - 1] in {' ', '.', '/', '-', '_', ':', '(', '@'}: best = 3.0
       else: best = max(best, 1.0)
-      if best > 1: break                # (nothing further on is better)
+      if best > 1: break                # cannot get better
     if best == 0: return 0
     sum += best + float(w.len) / float(s.len + 4) * 2
   sum / float(q.words.len)
@@ -210,7 +208,7 @@ func fits*(q: Sought; s: openArray[char]): float =
 func fits*(q, s: string): float = (if q.len == 0: 0.01 else: fits(sought(q), s))
 
 func bare*(url: string): Slice[int] =
-  ## Which part of an address `shown` shows.
+  ## Range of the URL that `shown` displays.
   var (a, b) = (0, url.len - 1)
   if url.startsWith("https://"): a = 8
   elif url.startsWith("http://"): a = 7
@@ -223,20 +221,20 @@ func bare*(url: string): Slice[int] =
   a .. b
 
 func shown*(url: string): string = url[bare(url)]
-  ## An address as the bar shows it: no "https://", no "www.", no "/" alone at its end.
+  ## Short form of a URL: no "https://", no "www." and no single "/" at the end.
 
 func fitsUrl*(q: Sought; url: string): float =
-  ## `fits` for an address as it is shown.
+  ## `fits` for the short form of a URL.
   let p = bare(url)
   fits(q, url.toOpenArray(p.a, p.b))
 
 proc recent*(at, now: int64; count: int): float =
-  ## How likely a page is wanted again: seen often, seen lately.
+  ## Ranks a page by number of visits and last visit.
   let days = max(0.0, float(now - at) / 86400)
   (1 + ln(float(max(1, count)))) * pow(0.5, days / 14)
 
 type Picks* = object
-  ## What was taken for what was typed: the same letters offer it first the next time.
+  ## Remembers the chosen result for the typed text, so it comes first next time.
   t*: Table[string, seq[(string, int)]]
 
 proc learn*(p: var Picks; typed, took: string) =
@@ -276,7 +274,7 @@ proc picksOf*(text: string): Picks =
   except CatchableError: discard
 
 proc hintsOf*(text: string; most = 6): seq[string] =
-  ## A search engine's suggestions: ["words", ["one", "two"]].
+  ## Parses search suggestions: ["words", ["one", "two"]].
   try:
     let j = parseJson(text)
     if j.kind == JArray and j.len > 1 and j[1].kind == JArray:
@@ -285,10 +283,10 @@ proc hintsOf*(text: string; most = 6): seq[string] =
         if result.len >= most: break
   except CatchableError: discard
 
-# ---- a sum typed ----------------------------------------------------------------------------------
+# ---- calculator --------------------------------------------------------------------------------------------
 
 proc calc*(s: string): string =
-  ## A sum's answer ("" when it is not one): + - * / ^ % and brackets.
+  ## Evaluates + - * / ^ % and brackets (empty = not an expression).
   var t = s.strip
   if t.endsWith("="): t.setLen(t.len - 1)
   var ops = 0
@@ -352,8 +350,7 @@ proc calc*(s: string): string =
     if result.endsWith("."): result.setLen(result.len - 1)
 
 proc quickTo*(q: string; words: openArray[string]): (string, string) =
-  ## `q` begun with one of the person's own words ("yt cats"; each "word\taddress", %s where the rest
-  ## goes): the address, and what is looked for. Empty when it is none.
+  ## Custom shortcut like "yt cats" (entries are "word\turl" with %s). Returns the URL and the search words, or empty.
   let i = q.find(' ')
   let first = (if i < 0: q else: q[0 ..< i]).toLowerAscii
   let rest = if i < 0: "" else: q[i + 1 .. ^1].strip
@@ -368,11 +365,11 @@ proc rank*(l: var seq[Found]; most: int) =
   l.sort(proc (a, b: Found): int = cmp(b.score, a.score))
   if l.len > most: l.setLen(most)
 
-# ---- the history ----------------------------------------------------------------------------------
+# ---- history -----------------------------------------------------------------------------------------------
 
 proc fairly*[T](l: var seq[T]; most: int; whose: proc (x: T): int {.nimcall.}) =
-  ## The list cut to `most`: the oldest one of the space with the most goes, so a busy one does not push out
-  ## a quiet one's.
+  ## Limits the history to `most` entries. Removes the oldest of the space with the most entries, so a busy space does
+  ## not push out the others.
   while l.len > most:
     var n: Table[int, int]
     var top = (0, 0)
@@ -387,7 +384,7 @@ proc fairly*[T](l: var seq[T]; most: int; whose: proc (x: T): int {.nimcall.}) =
         break
 
 proc visit*(h: var seq[Visit]; url, title: string; at: int64; most = 8000; space = 0) =
-  ## A page seen: first in the history, its count one more. Each space has its own line of a page.
+  ## Adds a visit: moves the page to the top and counts it. Entries are per space.
   if not (url.startsWith("http://") or url.startsWith("https://")): return
   for i in 0 ..< min(h.len, 4000):
     if h[i].space == space and h[i].url == url:
@@ -406,7 +403,7 @@ proc visit*(h: var seq[Visit]; url, title: string; at: int64; most = 8000; space
   if h.len > most: h.fairly(most, proc (v: Visit): int {.nimcall.} = v.space)
 
 func put(o: var string; s: string) =
-  ## (a line's field: what ends one is a space in it)
+  ## field of a history line, separators are replaced by spaces
   for c in s: o.add (if c in {'\t', '\n', '\r'}: ' ' else: c)
 
 func line*(v: Visit; o: var string) =
@@ -429,7 +426,7 @@ func historyText*(h: openArray[Visit]): string =
   for v in h: v.line(result)
 
 func visitOf(l: openArray[char]; v: var Visit): bool =
-  ## One line of the kept history.
+  ## One line of the history file.
   var ends: array[4, int]
   var n = 0
   for i, c in l:
@@ -451,7 +448,7 @@ func visitOf(l: openArray[char]; v: var Visit): bool =
   var e = l.len - (if l.len > 0 and l[^1] == '\r': 1 else: 0)
   v.space = 0
   if n == 4:
-    # (a title has no tab in it: what follows one is the space)
+    # titles have no tabs, so the next field is the space
     v.space = int(max(0, number(part(ends[3] + 1, max(ends[3] + 1, e)))))
     e = ends[3]
   v.title = if ends[2] + 1 < e: substr(part(ends[2] + 1, e)) else: ""
@@ -459,10 +456,10 @@ func visitOf(l: openArray[char]; v: var Visit): bool =
   true
 
 func historyOf*(text: string; more = ""; most = 8000): seq[Visit] =
-  ## The history kept: `text` newest first; `more`, visits written after it, one a line as they were made --
-  ## the oldest first, a page's last line the true one.
+  ## Parses the history: `text` is sorted newest first, `more` has the lines appended later, oldest first. The last line
+  ## of a page wins.
   result = newSeqOfCap[Visit](min(most, text.len div 80 + 16))
-  var had: Table[(string, int), int]        # (a page of each space)
+  var had: Table[(string, int), int]        # one entry per page and space
   template each(text: string; body: untyped) =
     var a = 0
     while a < text.len:
@@ -485,18 +482,18 @@ func historyOf*(text: string; more = ""; most = 8000): seq[Visit] =
     if visitOf(it, v) and (had.len == 0 or (v.url, v.space) notin had): result.add v
 
 type Clue* = tuple[url: string; space: int; at: int64]
-  ## A tab of a space: its page, and when it was looked at last.
+  ## Tab of a space: its page and when it was last used.
 
 proc homeOf*(clues: openArray[Clue]; first: int): proc (url: string; at: int64): int =
-  ## Whose a page most likely is that was kept before each space had its own past: the space where that page is open
-  ## or was closed; where all the tabs of its site are; whose tab one had gone to just before; else `first`.
+  ## Migration: guesses the space of an old history entry. First a space where the page is open or was closed, then the
+  ## only space with that site, then the space used just before, else `first`.
   var pages, sites: Table[string, int]
   var times: seq[(int64, int)]
   for t in clues:
     if t.space <= 0 or not t.url.startsWith("http"): continue
     discard pages.hasKeyOrPut(t.url, t.space)
     let s = hostOf(t.url)
-    sites[s] = if sites.getOrDefault(s, t.space) == t.space: t.space else: 0       # (0: in more than one)
+    sites[s] = if sites.getOrDefault(s, t.space) == t.space: t.space else: 0       # 0 = in more than one space
     if t.at > 0: times.add (t.at, t.space)
   times.sort()
   result = proc (url: string; at: int64): int =
@@ -508,8 +505,8 @@ proc homeOf*(clues: openArray[Clue]; first: int): proc (url: string; at: int64):
     if result == 0: result = first
 
 proc hostsOf*(text: string): seq[string] =
-  ## The sites of a block list: a hosts file's ("0.0.0.0 ads.test"), an ad blocker's ("||ads.test^"),
-  ## or one a line. A line with a path, an exception or a rule for one page is not a site's.
+  ## Parses a block list: hosts file ("0.0.0.0 ads.test"), ad blocker rules ("||ads.test^") or one host per line. Rules
+  ## with paths or exceptions are skipped.
   for raw in text.splitLines:
     var l = raw.strip
     if l.len == 0 or l[0] in {'#', '!', '['} or l.startsWith("@@"): continue

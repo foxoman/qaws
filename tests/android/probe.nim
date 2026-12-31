@@ -1,4 +1,4 @@
-## A page through the engine, nothing else: what it says, on the screen (tests/android/README).
+## Loads one page in the engine and prints its events on the screen (tests/android/README).
 import std/json
 import retroui
 import ../../src/qaws/engine

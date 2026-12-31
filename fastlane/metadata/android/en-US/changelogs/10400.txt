@@ -1,9 +1,9 @@
-• Search inside a site from the bar; money, measures and emoji answered there
-• Ctrl+Tab: the tabs you used last, with pictures
-• Your phone's tabs on your tablet, through a folder of your own
-• Rules for where links open
-• Dark for every site; a picture of a part; a page's contents
-• Choose several tabs, undo in the sidebar, see what is awake
-• Video speed and subtitles, all that plays in one place
-• Private spaces open with your finger
-• GitHub projects in live folders, a command for Termux
+• Site search, currency, units and emoji in the command bar
+• Tab switcher with previews (Ctrl+Tab)
+• Tabs from your other devices through your own folder
+• Link rules
+• Forced dark mode, area screenshots, page outline
+• Multi-select and undo in the sidebar
+• Video speed and subtitles, list of playing tabs
+• Private spaces with fingerprint lock
+• GitHub projects in live folders, qaws command for Termux

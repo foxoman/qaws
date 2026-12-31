@@ -1,39 +1,40 @@
 # Security
 
-Found a way to make Qaws do harm? Please write to sultan@foxoman.net, not in a public issue. Say what you did and what
-happened. I mend it in a new version, and name you there if you like.
+## Reporting a vulnerability
 
-The newest version is the one I mend. Mistakes in the engine that draws the pages belong to Mozilla:
-<https://www.mozilla.org/security/>. Qaws gets what they mend with the next engine: GitHub looks for one each night
-(`.github/workflows/engine.yml`).
+Please write to sultan@foxoman.net and do not open a public issue. Describe the steps and the result. I will fix it in a new
+version and credit you if you like.
 
-## What stands between a page and you
+Only the latest version gets fixes. Bugs in the browser engine belong to Mozilla: <https://www.mozilla.org/security/>. Qaws
+gets those fixes with the next engine update, `.github/workflows/engine.yml` checks for one every night.
+
+## Protection
 
 | | |
 |---|---|
-| The page | runs in one of Android's isolated processes: no files, no network of its own, no camera, no other app. Sites you sign in to have a process of their own |
-| What it asks for | is asked of you, one site at a time. The answer waits half a second, and nothing of another app's lies over the question |
-| Addresses | a page, or another app, opens pages of the web and nothing else: no file of the device's, no page of the engine's own |
-| Other apps | get from a page what to do, an address, and the app's name. Never flags, parts of an app, or Qaws itself |
-| Downloads | keep an honest name. An app asks before it is installed |
-| Passwords and addresses | one file, AES-GCM, its key in the device's key store. Behind your finger or code to look at, locked as you leave, not in screenshots, the clipboard cleared after a minute |
-| Android's backup | gets nothing. Qaws's own backup leaves passwords out |
-| A new version | comes over HTTPS; its SHA-256, its signature, its name and its number are looked at before Android is given it, and Android looks at the signature again |
-| The `qaws` command | is off until you turn it on, answers this device alone, and only with the key |
+| Pages | run in Android's isolated processes: no files, no direct network access, no camera, no access to other apps. Sites with a login get their own process |
+| Permissions | are requested per site. Allow is enabled after half a second, and overlays of other apps are blocked while a prompt is open |
+| URLs | pages and other apps can open only http and https URLs, no local files and no internal pages |
+| Other apps | get only the action, the data and the package name of an intent from a page. No flags, no components, and never Qaws itself |
+| Downloads | file names cannot hide the real type. An APK needs a confirmation before the installation |
+| Passwords and addresses | are stored in one file, encrypted with AES-GCM and a key from the Android Keystore. Viewing them needs the device lock. They are hidden in screenshots, and copied passwords are cleared from the clipboard after a minute |
+| Android's backup | does not include Qaws. The app's own backup does not include passwords |
+| Updates | are downloaded over HTTPS. SHA-256, signature, package name and version are checked before the installer opens, and Android checks the signature again |
+| The `qaws` command | is off by default, accepts only local connections, and needs a key |
 
-## What a release is made from
+## Release builds
 
-The APK is built at GitHub from the commit with its tag, and signed there. What the build takes from elsewhere is named by
-its fingerprint: the actions it runs, Mozilla's engine (`src/qaws/android/GECKOVIEW.sha256`). Four changes are made to
-that engine, all of them in [`tools/engine.py`](tools/engine.py) and the folder beside it, and a newer engine they do not
-fit stops the build. GitHub signs a statement of what each file was made from:
+The APK is built and signed on GitHub from the tagged commit. External parts are pinned: the actions by commit hash and
+Mozilla's engine by checksum (`src/qaws/android/GECKOVIEW.sha256`). The four engine patches are in
+[`tools/engine.py`](tools/engine.py) and `src/qaws/android/engine`, and the build stops if a patch no longer applies. GitHub
+signs the provenance of each file:
 
 ```sh
 gh attestation verify qaws-1.9.1-arm64.apk -R foxoman/qaws
 ```
 
-## What I know is not there
+## Known limits
 
-- Android's isolated processes have no camera and no files, but they share the engine: a mistake in the part that speaks
-  with them is a mistake in the wall. It is the same wall as in Firefox and Chrome.
-- One person writes this. Nobody has been paid to attack it. If you would like to, you are welcome.
+- Isolated processes still talk to the engine in the app process. A bug in that interface could break the isolation, same as
+  in Firefox and Chrome.
+- There has been no external security audit. Reviews are welcome.

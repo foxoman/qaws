@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Packs an APK or a bundle again as small as it goes: python3 tools/pack.py APP.apk KEY.pem CERT.der
+"""Recompresses an APK or bundle for the smallest size: python3 tools/pack.py APP.apk KEY.pem CERT.der
 
-Every compressed entry deflated anew at the highest level (with libdeflate where it is there: pip install
-deflate; else zlib's), what must lie uncompressed left as it is; then aligned to 16 KB pages and signed with
-the same key. What is in it does not change by a byte. Needs the Android SDK's zipalign and apksigner; for a bundle the
-JDK's jarsigner. (What is changed of the engine is in tools/engine.py.)
+Compresses each entry with the highest level (libdeflate if installed with pip install deflate, else zlib) and leaves
+uncompressed entries as they are. Then aligns to 16 KB pages and signs with the same key. The content does not change.
+Needs zipalign and apksigner from the Android SDK, and jarsigner from the JDK for a bundle. Changes to the engine are in
+tools/engine.py.
 
 Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net"""
 import glob, os, re, secrets, struct, subprocess, sys, tempfile, zipfile, zlib
@@ -27,7 +27,7 @@ def again(src, dst):
             data, kind = raw, 0
             if i.compress_type == zipfile.ZIP_DEFLATED:
                 data, kind = pack(raw), 8
-                if i.compress_size <= len(data):          # (what was there is no larger: that)
+                if i.compress_size <= len(data):          # the original is not larger: keep it
                     with open(src, "rb") as f:
                         f.seek(i.header_offset + 26)
                         a, b = struct.unpack("<HH", f.read(4))
@@ -55,7 +55,7 @@ def pem(cert, t):
     return out
 
 def signed(a, key, cert, t):
-    """A bundle, signed as a .jar is."""
+    """A bundle is signed like a jar."""
     p12, c, word = os.path.join(t, "k.p12"), os.path.join(t, "c.aab"), secrets.token_hex(12)
     subprocess.run(["openssl", "pkcs12", "-export", "-inkey", key, "-in", pem(cert, t), "-name", "key", "-passout", "pass:" + word, "-out", p12], check=True)
     subprocess.run(["jarsigner", "-keystore", p12, "-storetype", "PKCS12", "-storepass", word, "-digestalg", "SHA-256", "-sigalg", "SHA256withRSA",
@@ -78,6 +78,6 @@ def main(apk, key, cert):
             subprocess.run([tool("apksigner"), "verify", c], check=True)
         with open(c, "rb") as f: data = f.read()
         with open(apk, "wb") as f: f.write(data)
-    print(f"Packed: {was / 1e6:.1f} MB, now {os.path.getsize(apk) / 1e6:.1f} MB")
+    print(f"Packed: {was / 1e6:.1f} MB -> {os.path.getsize(apk) / 1e6:.1f} MB")
 
 main(*sys.argv[1:4])

@@ -21,7 +21,7 @@ import java.io.FileOutputStream;
 import java.io.OutputStream;
 import org.json.JSONObject;
 
-/** Pictures made to be given away: a part of a page on the space's own colors, words of a page as a card.
+/** Images for sharing: a page area on the space colors, or selected text as a card.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 final class QawsCards {
@@ -29,7 +29,7 @@ final class QawsCards {
 
   static int hex(String s) { return 0xff000000 | (int) Long.parseLong(s.length() == 0 ? "3a6ea5" : s, 16); }
 
-  /** The part of the page drawn round: as it is, and -- "-framed" -- on the space's colors. */
+  /** Screenshot of the selected area, or with "-framed" on a background in the space colors. */
   static void part(final Qaws.Tab t, final JSONObject o) throws Exception {
     if (t.page == null || t.page.display == null) return;
     final double k = t.page.w / Math.max(1, o.getDouble("vw"));
@@ -86,7 +86,7 @@ final class QawsCards {
     return o;
   }
 
-  /** Words chosen on a page, as a card: large, with where they are from under them. */
+  /** Selected text as an image, with the source below it. */
   static void quote(final JSONObject o) {
     new Thread(() -> {
       try {
@@ -128,7 +128,7 @@ final class QawsCards {
     }).start();
   }
 
-  /** A picture of the app's own put among the device's. */
+  /** Saves an image of the app to the gallery. */
   static void save(final Activity a, final String path) {
     new Thread(() -> {
       try {

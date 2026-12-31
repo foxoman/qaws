@@ -8,9 +8,9 @@ import android.view.View;
 import android.view.ViewParent;
 import android.view.accessibility.AccessibilityEvent;
 
-/** A parent of no children. The engine tells a screen reader of what happens in a page through the view it was
- *  given, taken for one that holds others (its own is one): it stops the app when it is not. What it says is handed
- *  on to the view this one is in, as such a view would; nothing else is ever asked of it.
+/** Wrapper view for accessibility. The engine casts the parent of its view to ViewParent when it sends
+ *  accessibility events, and crashes if it is not one. This class forwards the events to the real parent and does
+ *  nothing else.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 interface QawsNest extends ViewParent {

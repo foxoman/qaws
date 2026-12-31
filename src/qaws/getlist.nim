@@ -1,5 +1,4 @@
-## What is downloaded: the list, a line of it, what a press on one does, and the small card of the last ones
-## that the sidebar's button opens.
+## Downloads: the list, its rows, the actions, and the small panel opened from the sidebar button.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -12,12 +11,12 @@ type
   FileKind = enum fkApp, fkPicture, fkFilm, fkSound, fkPaper, fkBook, fkPack, fkOther
 
 var
-  downId = 0                        # (the one whose menu is open)
+  downId = 0                        # download whose menu is open
   menuAt = 0
-  thumbs*: Table[string, string]    ## a file's small picture, by its address ("": it has none, or it is on its way)
-  downsOpen*: bool                  ## the small card is open
+  thumbs*: Table[string, string]    ## thumbnail by file URI (empty = none or still loading)
+  downsOpen*: bool                  ## the small panel is open
   cardAt = Rect()
-  cardFor = 0                       # (the tab it was opened over: gone to another, it closes)
+  cardFor = 0                       # tab it was opened on, it closes when another tab is selected
 
 proc sizeWords*(b: int64): string =
   if b < 0: "" elif b < 1024: $b & " B" elif b < 1024 * 1024: $(b div 1024) & " KB"
@@ -25,7 +24,7 @@ proc sizeWords*(b: int64): string =
   else: formatFloat(float(b) / 1073741824, ffDecimal, 2) & " GB"
 
 proc line*(key, title, detail: string; url = ""; icon0 = ""; glyph = ""; act = ""; actTip = ""; meter = -1.0; right = ""; pic: Bitmap = nil; whole = false): LineHit =
-  ## A line of a list: its picture, two lines of words, one button. `whole`: what it says is not cut, but on one line more.
+  ## List row with an image, two lines of text and one button. `whole` = wrap long text to one more line.
   let small = style(size = 0.88)
   let (detail, more) = if whole: twoLines(detail, cellRoom() - dp(if act.len > 0: 102 else: 62), small) else: (detail, "")
   let r = place(0, twoHigh() + (if more.len > 0: lineHeight(small) else: 0), fill = true)
@@ -63,7 +62,7 @@ proc line*(key, title, detail: string; url = ""; icon0 = ""; glyph = ""; act = "
   result.pressed = h.clicked and not over
   result.held = h.held
 
-# ---- a file ------------------------------------------------------------------------------------------
+# ---- file actions ----------------------------------------------------------------------------------------
 
 proc kindOf(name, mime: string): FileKind =
   let i = name.rfind('.')
@@ -83,7 +82,7 @@ proc kindOf(name, mime: string): FileKind =
 const Glyphs: array[FileKind, string] = ["tablet", "image", "film", "music", "file-text", "book-open", "archive", "file-text"]
 
 proc shownHere(d: Down): bool =
-  ## Whether the engine shows such a file itself: a picture, a paper, plain words.
+  ## True if the engine can show the file: image, PDF or text.
   let i = d.name.rfind('.')
   let e = if i < 0: "" else: d.name[i + 1 .. ^1].toLowerAscii
   e in ["png", "jpg", "jpeg", "webp", "gif", "avif", "svg", "bmp", "ico", "pdf", "txt", "md", "json", "xml", "log"] or
@@ -95,7 +94,7 @@ proc viewHere(d: Down) =
   withRow(m, n, r): r.name = d.name
 
 proc openOut(d: Down) =
-  # (an app out of the web: whose it is is asked before Android is handed it)
+  # APK from the web: confirm the source before opening the installer
   if kindOf(d.name, d.mime) == fkApp:
     asks.add Asked(kind: "confirm", at: ui.now, text: d.uri & "\t" & d.mime & "\t" & d.name.replace("\t", " "), text2: "install-app",
       j: %*{"title": tr("Install this app?"), "text": d.name & "\n" & tr("From") & " " & (if hostOf(d.url).len > 0: hostOf(d.url) else: tr("an unknown place")) & ". " &
@@ -103,11 +102,11 @@ proc openOut(d: Down) =
   else: ask("dl.open", d.uri, d.mime, d.name)
 
 proc openDown*(d: Down) =
-  ## What a press on a downloaded file does: shown in a tab where the engine can, else in the app for it.
+  ## Opens a downloaded file in a tab if the engine supports it, else in another app.
   if shownHere(d): viewHere(d) else: openOut(d)
 
 proc goOn(d: var Down) =
-  ## One that rests, or was cut, goes on where it was.
+  ## Resumes a paused or failed download.
   d.state = "going"
   d.was = d.got
   d.since = ui.now
@@ -125,7 +124,7 @@ proc thumbOf(d: Down): Bitmap =
   if p.len > 0: pictureBitmap(p, dp(36), dp(36)) else: nil
 
 proc leftWords(d: Down): string =
-  ## How long it will take yet.
+  ## Estimated time left.
   if d.speed < 1000 or d.size <= 0: return ""
   let s = int(float(d.size - d.got) / d.speed) + 1
   if s < 60: $s & " " & tr("s") elif s < 3600: $((s + 59) div 60) & " " & tr("min") else: formatFloat(float(s) / 3600, ffDecimal, 1) & " " & tr("h")
@@ -150,7 +149,7 @@ proc again(d: Down) =
   if d.url.len > 0: ask("fetch", d.url, "0")
 
 proc downLine*(i: int; key: string) =
-  ## One download, `downs[i]`: pressed, it is opened, or goes on.
+  ## Row for download `downs[i]`. A tap opens or resumes it.
   let d = downs[i]
   let going = d.state == "going"
   let act = if going and d.parts: "pause" elif going: "circle-stop" elif d.state == "paused": "play" else: "ellipsis"
@@ -177,7 +176,7 @@ proc downLine*(i: int; key: string) =
     else: menu()
 
 proc downsMenu*() =
-  ## What can be done with one.
+  ## Context menu of a download.
   var gone = -1
   popupMenu "qaws:download":
     for i in 0 ..< downs.len:
@@ -208,7 +207,7 @@ proc downsMenu*() =
     dirtyDowns = max(1, ui.now)
 
 proc downsGoing*(): tuple[n: int; share: float] =
-  ## How many are on their way, and how far they are together.
+  ## Number of active downloads and their total progress.
   for d in downs:
     if d.state == "going":
       inc result.n
@@ -216,7 +215,7 @@ proc downsGoing*(): tuple[n: int; share: float] =
   if result.n > 0: result.share /= float(result.n)
 
 proc downsButton*(key: string; r: Rect) =
-  ## The sidebar's button for them: a ring as they come, a dot when one came that was not looked at.
+  ## Sidebar button: progress ring while downloading, dot for new files.
   let (n, share) = downsGoing()
   if iconButton(key, "download", "Downloads", r, ink = (if n > 0 or downsNew: pal.accent else: pal.soft), on = downsOpen).clicked:
     downsOpen = not downsOpen
@@ -229,7 +228,7 @@ proc downsButton*(key: string; r: Rect) =
   elif downsNew: disc(float(r.x + r.w) - dpf(8), float(r.y) + dpf(8), dpf(4), pal.accent)
 
 proc drawDowns*(whole: Rect) =
-  ## The card of the last ones, by the button that opened it.
+  ## Panel with the last downloads, next to its button.
   if downsOpen and activeId() != cardFor: downsOpen = false
   if not downsOpen: return
   let w = min(dp(400), whole.w - dp(16))
@@ -237,7 +236,7 @@ proc drawDowns*(whole: Rect) =
   let most = whole.h - dp(24)
   let h = min(most, dp(58) + (if n == 0: dp(120) else: n * (twoHigh() + ui.m.gap)) + dp(62))
   let x = clamp(cardAt.x + cardAt.w div 2 - w div 2, whole.x + dp(8), whole.x + whole.w - w - dp(8))
-  # (over its button, or under it where that is near the top)
+  # above the button, or below it if there is no room
   let above = cardAt.y - h - dp(8)
   let y = if above >= whole.y + dp(8): above else: max(whole.y + dp(8), whole.y + whole.h - h - dp(12))
   let r = rect(x, y, w, h)

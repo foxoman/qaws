@@ -1,5 +1,5 @@
-// A page that is only text, shown as what it is: Markdown with its headings and a list of them, JSON as a
-// tree that folds. Nothing of the text is run or loaded but its pictures; "As It Came" shows it bare.
+// Viewer for plain text pages: Markdown with an outline, and JSON as a collapsible tree. Nothing in the text is
+// executed, only images are loaded. "As It Came" shows the original text.
 // Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 (() => {
   const pre = document.querySelector("body > pre") || document.body;
@@ -26,7 +26,7 @@
   // ---- Markdown ----
   const safe = u => { try { const x = new URL(u, location.href); return /^(https?|mailto):$/.test(x.protocol) ? x.href : ""; } catch (e) { return ""; } };
   function line(to, s) {
-    // (code, picture, link, bold, italic, struck, a bare address: whichever comes first)
+    // code, image, link, bold, italic, strikethrough or plain URL, whichever comes first
     const re = /(`+)([\s\S]*?[^`])\1(?!`)|!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)|\[((?:[^\[\]]|\[[^\]]*\]|!\[[^\]]*\]\([^)]*\))*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)|(\*\*|__)(?=\S)([\s\S]*?\S)\7|([*_])(?=\S)([\s\S]*?\S)\9(?!\w)|~~([\s\S]+?)~~|(https?:\/\/[^\s<>)]+)|\\([\\`*_{}\[\]()#+\-.!|<>~])|<br\s*\/?>/;
     while (s) {
       const m = re.exec(s);
@@ -138,7 +138,7 @@
     return el("div", "r", key, val);
   }
 
-  // ---- put in the text's place ----
+  // ---- replace the page ----
   const page = el("div", "q"), main = el("main"), bar = el("div", "bar");
   const ar = /^ar/.test(navigator.language), say = (en, a) => ar ? a : en;
   const btn = (t, f) => { const b = el("button", "", t); b.onclick = () => f(b); bar.append(b); return b; };

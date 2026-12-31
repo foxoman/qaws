@@ -1,6 +1,5 @@
-## "Bring Passwords": those kept in Chrome, Edge, Firefox or a password app, by the file each of them writes
-## (passfile.nim). How many there are is said before anything is kept; and the file, which anybody can read, is
-## deleted after it where the person leaves that on.
+## Imports passwords from the CSV file exported by Chrome, Edge, Firefox or a password manager (passfile.nim). Shows a
+## summary before saving, and can delete the CSV afterwards because it is not encrypted.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -9,15 +8,15 @@ import retroui, retroui/[system, device]
 import model, engine, state, look, acts, cards, passfile
 
 var
-  waits = false                     # (the system's files are open, or the file is being read)
+  waits = false                     # file picker open, or reading the file
   got: Bringing
-  had: seq[bool]                    # (which of them are here already, by site and name)
-  fresh, other = 0                  # (new ones; here with another password)
+  had: seq[bool]                    # already saved, by site and username
+  fresh, other = 0                  # new logins, and existing ones with a different password
   gotName = ""
-  goes = false                      # (the file can be deleted from here)
+  goes = false                      # the file can be deleted
   over = false
   wipe = true
-  into = false                      # (being kept)
+  into = false                      # saving
 
 proc shut() =
   bringOn = false
@@ -28,7 +27,7 @@ proc shut() =
   ask("bring.drop")
 
 proc counted() =
-  ## What of the file is here already.
+  ## Finds entries that are already saved.
   (fresh, other) = (0, 0)
   let now = try: parseJson(ask("logins")) except CatchableError: newJArray()
   var l: seq[tuple[site, user, pass: string]]
@@ -36,7 +35,7 @@ proc counted() =
   (fresh, other) = compared(got.list, l)
 
 proc onBrought*(event: string; j: JsonNode) =
-  ## What the device's side says of it.
+  ## Result from the Java side.
   if event == "brought":
     waits = false
     if not j{"ok"}.getBool:
@@ -65,7 +64,7 @@ proc onBrought*(event: string; j: JsonNode) =
     else: tell2(tr("Passwords kept:") & " " & $n, proc () = act(acPasswords), "Show")
 
 proc drawBring*() =
-  ## (once a frame, with the other cards)
+  ## called once per frame, with the other cards
   if not bringOn: return
   card("bring", "Bring Passwords", 480, bringOn):
     template wide(): int = cardW - dp(40)

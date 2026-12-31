@@ -1,6 +1,5 @@
-## How fast Qaws is on this device, in numbers: how it began, how soon a tab is there, how smoothly a page
-## goes by, what it holds in memory -- each with a word for whether that is good, and what would make it
-## better. Taken here, told nobody; a text of it to copy.
+## Speed report for this device: start time, tab switching, scrolling and memory, each with a rating and advice.
+## Measured locally and never sent, the text can be copied.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -11,32 +10,32 @@ import model, omni, engine, state, look, acts
 type
   Verdict = enum vNone, vGood, vFair, vSlow
   Process = tuple[name: string, mb: int]
-  Start = object                    ## one start of the app, in ms since its process began
+  Start = object                    ## one app start, in ms since the process started
     version: string
-    first: bool                     ## (the first one of a version: the engine makes itself ready anew)
+    first: bool                     ## first start of a version, slower because the engine prepares itself
     asked, answered, seen: int
 
 var
-  bornAt = high(int)                ## (`ui.now` when the app's process began)
-  windowAt, engineAt, askedAt, seenAt = 0      ## since then, in ms (0: it has not)
-  answeredAt = 0                    ## (... the first page's site answered)
-  starts: seq[Start]                ## the last ones, this one first
-  ofVersion = false                 # (the first start of this version)
-  firstTab = 0                      # (the tab the app opened with)
+  bornAt = high(int)                ## `ui.now` at process start
+  windowAt, engineAt, askedAt, seenAt = 0      ## times since then in ms (0 = not reached)
+  answeredAt = 0                    ## server response of the first page
+  starts: seq[Start]                ## last starts, newest first
+  ofVersion = false                 # first start of this version
+  firstTab = 0                      # tab opened at start
   processes: seq[Process]
-  probe = 0                         # (the test page's tab; 0: no test)
+  probe = 0                         # tab of the test page (0 = no test running)
   probeAt = 0
   probed: JsonNode
   shownFps, topFps = 0
   memoryAsked = -100_000
-  unseen = 0                        # (processes there are, that Android does not say the size of)
-  freeMb, allMb = 0                 # (the device's own memory)
-  slid: tuple[n, late, ms: int]     # (pages gone by under a finger: pictures, late ones, how long)
+  unseen = 0                        # processes whose memory Android does not report
+  freeMb, allMb = 0                 # device memory
+  slid: tuple[n, late, ms: int]     # scrolling: frames, late frames and duration
 
 proc startsFile(): string = dataDir() / "starts.json"
 
 proc keepStart() =
-  ## (this start among the last ten)
+  ## this start is already in the last ten
   try: starts = parseJson(readFile(startsFile())).to(seq[Start])
   except CatchableError: starts = @[]
   starts.insert(Start(version: Version, first: ofVersion, asked: askedAt, answered: answeredAt, seen: seenAt), 0)
@@ -45,7 +44,7 @@ proc keepStart() =
   except CatchableError: discard
 
 proc windowCame*(tab: int) =
-  ## The first frame: how long after the process began. `tab`: what will be opened.
+  ## First frame of the app. `tab` = the tab that will open.
   let since = try: parseInt(ask("clock")) except ValueError: 0
   bornAt = ui.now - since
   windowAt = since
@@ -53,7 +52,7 @@ proc windowCame*(tab: int) =
   ofVersion = prefs.lastVersion != Version
 
 proc startTold*(event: string; id: int; url: string) =
-  ## (the engine said something, while the app is still beginning)
+  ## Engine event during the start.
   if seenAt > 0: return
   let t = ui.now - bornAt
   case event
@@ -66,7 +65,7 @@ proc startTold*(event: string; id: int; url: string) =
   else: discard
 
 proc tookTold*(id, answer: int) =
-  ## (how long the first page's site took to answer: told once the page is all there)
+  ## server response time, saved when the page is complete
   if id != firstTab or askedAt == 0 or answeredAt > 0 or answer <= 0: return
   answeredAt = askedAt + answer
   if seenAt == 0 or starts.len == 0: return
@@ -109,7 +108,7 @@ proc endProbe*() =
   probe = 0
 
 proc probeTold*(id: int; title: string): bool =
-  ## Whether a title was the test page's: what it found.
+  ## True if the title is a result of the test page.
   if id == 0 or id != probe: return
   if title.startsWith("qaws-speed "):
     try: probed = parseJson(title[11 .. ^1])
@@ -130,12 +129,12 @@ proc probeBegin() =
   openTab(probe, "resource://android/assets/qaws/speed.html" & (when defined(qawsLog): "#little" else: ""), desktop = false)
   setActive(probe, true, front = true)
 
-# ---- in words ------------------------------------------------------------------------------------------
+# ---- report -----------------------------------------------------------------------------------------------
 
 proc grade(v, good, fair: float): Verdict = (if v <= 0: vNone elif v <= good: vGood elif v <= fair: vFair else: vSlow)
 
 proc rateNow(): float =
-  ## (the frames a second a page went by with)
+  ## frames per second while scrolling
   let u = if probed == nil: 0.0 else: probed{"usual"}.getFloat
   if u > 0: 1000 / u else: 0.0
 
@@ -144,7 +143,7 @@ proc lateShare(): float =
   if n > 0: float(probed{"late"}.getInt) * 100 / float(n) else: 0.0
 
 proc speedText*(): string =
-  ## The numbers as a text, for the diagnostics: nothing of what was looked at is in it.
+  ## Report as text for the diagnostics. It contains no visited pages.
   template put(name, v: string) = result.add name & ": " & v & "\n"
   result = "Speed\n"
   put("Start", "window " & $windowAt & " ms, engine " & $engineAt & ", first page asked " & $askedAt &
@@ -172,7 +171,7 @@ proc speedText*(): string =
 type Advice = tuple[text, press: string; what: int]
 
 proc advice(): seq[Advice] =
-  ## What would make it faster, as things are set now.
+  ## Advice based on the current settings.
   let drawn = gpuDescription().toLowerAscii
   if "swiftshader" in drawn or "llvmpipe" in drawn or "software" in drawn:
     result.add ("The processor draws, not the graphics chip. Try the other choice.", "", 0)
@@ -213,7 +212,7 @@ proc follow(what: int) =
 proc tile(r: Rect; name, big, unit, small: string; v: Verdict) =
   roundRect(r, dpf(16), onGround(if pal.dark: 16 else: 11))
   let st = style(size = 0.84)
-  # (a long name set a little smaller, before it is cut)
+  # smaller text for a long label before it is cut
   let ns = style(size = 0.84 * clamp(float(r.w - dp(52)) / float(max(1, textWidth(tr(name), st))), 0.8, 1.0))
   say(r.x + dp(16), r.y + dp(12), tr(name), pal.soft, ns, w = r.w - dp(50))
   let tone = case v
@@ -233,7 +232,7 @@ proc sec(ms: int): string = (if ms <= 0: "–" elif ms < 950: $ms else: formatFl
 proc secUnit(ms: int): string = (if ms < 950: "ms" else: "s")
 
 proc drawProbe*(r: Rect) =
-  ## The test as it runs: its page, scrolled by itself, and what it is under it.
+  ## Running test: the test page scrolls by itself, the status is below it.
   let l = live(probe)
   let bh = dp(64)
   if l == nil or ui.now - probeAt > (when defined(qawsLog): 240_000 else: 40_000):
@@ -244,7 +243,7 @@ proc drawProbe*(r: Rect) =
   if not l.painted: fill(rect(r.x, r.y, r.w, r.h - bh), pal.card)
   let b = rect(r.x, r.y + r.h - bh, r.w, bh)
   fill(b, pal.card)
-  # (nothing of the app's moves meanwhile: its frames would be counted in the page's)
+  # no app animations during the test, their frames would be counted too
   icon("gauge", rtl(rect(b.x + dp(16), b.y, dp(28), b.h), b).x + dp(14), b.y + bh div 2, dp(22), pal.accent)
   say(b.x + dp(58), midY(b), tr("Measuring. Please leave the screen alone for about ten seconds."), pal.ink, w = b.w - dp(170))
   let qr = rtl(rect(b.x + b.w - dp(100), b.y + dp(12), dp(88), dp(40)), b)
@@ -255,7 +254,7 @@ proc drawProbe*(r: Rect) =
   if h.clicked: endProbe()
 
 proc speedPage*(r: Rect) =
-  ## The numbers, in `r` (a page's inside).
+  ## Draws the results in `r`.
   askMemory()
   if topFps == 0: rates()
   pushFrame(r)

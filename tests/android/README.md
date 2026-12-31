@@ -1,35 +1,44 @@
-# Trying Qaws on an emulator
+# Testing on an emulator
 
 ```sh
 ABI=x86_64 DEBUG=1 sh tools/build-apk.sh
-adb install -r build/qaws-1.3.0-x86_64.apk
+adb install -r build/qaws-VERSION-x86_64.apk
 python3 tests/android/server.py 8080 &
 adb shell am start -a android.intent.action.VIEW -d http://10.0.2.2:8080/index.html \
   -n net.foxoman.qaws/org.retro.RetroActivity
-adb logcat | grep QAWS            # each command to the engine, and all it says
+adb logcat | grep QAWS            # all commands to the engine and all events from it
 ```
 
-`python3 tests/android/try.py build/qaws-VERSION-x86_64.apk` tries the main things by itself: a page, a press, two films,
-a protected one's key, isolated processes. GitHub does it with every newer engine.
+`python3 tests/android/try.py build/qaws-VERSION-x86_64.apk` runs the smoke test: page load, touch, WebGL, two video formats,
+a DRM key and isolated processes. GitHub runs it for every engine update.
 
-The test page has a text field, a list, an alert, a new window and a download. `foot.html` fixes a line to its
-foot, `scale.html` says how large it is drawn, `kept.html` asks for two things that are kept out.
+## Test pages
 
-`icons/` has a page with each kind of icon, `login.html` a form to sign in with, `copy.html` a site's own copy
-buttons, `paper.pdf` a paper (`?get=1`: sent as a file to keep), `show/` the pages of the pictures in
-the stores. The server answers for downloads as good and bad servers do:
+- `index.html`: text field, list, alert, new window and download
+- `foot.html`: fixed footer
+- `scale.html`: shows the zoom of the page
+- `kept.html`: two requests that must be blocked
+- `icons/`: one page for each favicon format
+- `login.html`: login form
+- `copy.html`: copy buttons of a site
+- `paper.pdf`: PDF, with `?get=1` it is sent as a download
+- `show/`: pages used in the store screenshots
 
-| | |
+The server has options to simulate slow or unreliable downloads:
+
+| URL | Behavior |
 |---|---|
-| `/big.bin?mb=24` | a file of that size, made as it is asked for |
-| `?slow=200` | 200 KB a second for each connection |
-| `?cut=2500` | the connection is cut after 2500 KB, once |
-| `?rest=300` | the first six connections say nothing for a minute after 300 KB |
-| `?whole=1` | no parts: the whole file or nothing |
+| `/big.bin?mb=24` | generated file of this size |
+| `?slow=200` | 200 KB/s for each connection |
+| `?cut=2500` | drops the connection once after 2500 KB |
+| `?rest=300` | the first six connections stop for a minute after 300 KB |
+| `?whole=1` | no range requests |
 
-A debug build looks for a newer Qaws at `http://10.0.2.2:8080/update.json`: put one in `site/`.
+Debug builds check `http://10.0.2.2:8080/update.json` for updates. Put a test file in `site/`.
 
-A phone, a folding phone, and back, as the app runs:
+## Phone and foldable
+
+Switch the screen while the app is running:
 
 ```sh
 adb shell "wm size 800x1600; wm density 320"

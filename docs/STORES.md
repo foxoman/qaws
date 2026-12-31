@@ -1,7 +1,7 @@
 # Qaws in the stores
 
-What each store asks, answered. The texts are in `fastlane/metadata/android` (English and Arabic), the pictures beside
-them in `images`. What the rules said on 27 December 2026; look again before you send.
+Checklist for each store. The texts are in `fastlane/metadata/android` (English and Arabic), the pictures beside
+them in `images`. Rules as of 27 December 2026, check them again before submitting.
 
 ## Google Play
 
@@ -38,7 +38,7 @@ openssl pkcs12 -export -name qaws -inkey debug-key.pem -in cert.pem -out qaws.p1
   expect the older ages.
 - **Target audience:** 18 and over. Do not add children: a browser opens any site.
 - **News, health, finance, government:** no.
-- **Data safety:** no data collected, no data shared. What the person sends to sites by browsing is not the app
+- **Data safety:** no data collected, no data shared. What the user sends to sites by browsing is not the app
   collecting it. Data is encrypted on its way: yes. A way to ask for deletion: not needed, nothing leaves the device.
   Leave *Location* out: a site asks for it, not Qaws.
 - **Foreground services:** each needs a line and a short film of the screen
@@ -46,13 +46,12 @@ openssl pkcs12 -export -name qaws -inkey debug-key.pem -in cert.pem -out qaws.p1
 
   | Type | What to write | What to film |
   |---|---|---|
-  | Media playback | Sound or video the person started in a web page goes on when they leave the app or turn the screen off. The notification pauses and stops it. | Play a sound in a page, press Home, use the notification |
-  | Data sync | A download the person started goes on when they leave the app. The notification shows how far it is; it ends with the download. | Start a large download, press Home, show the notification until it is done |
+  | Media playback | Audio or video started by the user in a web page keeps playing when they leave the app or turn the screen off. The notification pauses and stops it. | Play a sound in a page, press Home, use the notification |
+  | Data sync | A download started by the user continues when they leave the app. The notification shows the progress and is removed when the download is finished. | Start a large download, press Home, show the notification until it is done |
 
-- **Permissions:** camera, microphone and location are asked for only when a site wants them, after Qaws has asked the
-  person about that site. The camera also when the person scans a QR code: its picture is read on the device and not kept.
-  None is used in the background. The copy for Play does not ask to install packages, and does
-  not renew itself.
+- **Permissions:** camera, microphone and location are requested only when a site needs them and the user allowed it for
+  that site. The camera is also used to scan QR codes, the image is processed on the device and not saved. None of them is
+  used in the background. The Play build has no install permission and no in-app updates.
 
 ### Pictures
 
@@ -83,7 +82,7 @@ for apps from stores that take part first, and from 2027 everywhere on devices w
 registered can then only be installed by a longer way. It is done once, in the Android Developer Console or the Play
 Console, with the key's certificate: [what Google asks](https://developer.android.com/developer-verification).
 
-I have not sent Qaws to any of them yet: what they ask on the way may be more than this.
+Qaws is not submitted to any store yet, so there may be more requirements.
 
 ## Before each release
 

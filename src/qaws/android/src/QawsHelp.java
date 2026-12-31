@@ -4,16 +4,15 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.Context;
 import android.view.accessibility.AccessibilityManager;
 
-/** Screen readers and other helpers. The engine keeps a second tree of every page for them, made anew
- *  as the page changes: slow, and Android asks for it as soon as any app on the device has an
- *  accessibility service on -- a launcher's gestures, a cleaner, a game's helper. So it is kept only
- *  for what reads or works a page: TalkBack, a braille line, Switch Access, Voice Access.
+/** Accessibility. The engine maintains a second tree of each page for accessibility services, which is slow.
+ *  Android enables it for any service, also for launchers, cleaners or game tools. Qaws enables it only for
+ *  services that read or control pages: TalkBack, braille displays, Switch Access and Voice Access.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 final class QawsHelp {
   private static boolean told;
 
-  /** A page's tree is needed: as the person set it (1 always, 2 never), else when a reader is on. */
+  /** True if the accessibility tree is needed: from the setting (1 always, 2 never), else if a screen reader is on. */
   static boolean wanted(Context c) {
     int how = Qaws.config.optInt("helpers", 0);
     if (how > 0) return how == 1;
@@ -31,15 +30,15 @@ final class QawsHelp {
     return false;
   }
 
-  /** The engine heard of the reader while the setting still told it to keep out of the way: told once more, when the
-   *  setting is in force. */
+  /** The engine was notified about the screen reader while the setting still blocked it, so notify it again after
+   *  the change. */
   static void wake(final boolean on) {
     org.mozilla.geckoview.GeckoPreferenceController.setGeckoPref("accessibility.force_disabled", on ? 0 : 1,
         org.mozilla.geckoview.GeckoPreferenceController.PREF_BRANCH_USER)
         .accept(v -> Qaws.runtime.getSettings().setForceEnableAccessibility(on), x -> Qaws.trouble("reader", x));
   }
 
-  /** Put among the engine's settings; a reader turned on later is heard of at once. */
+  /** Adds the engine setting and watches for a screen reader that is turned on later. */
   static void set(final Context c) {
     try {
       if (Qaws.config.optJSONObject("prefs") != null) Qaws.config.optJSONObject("prefs").put("accessibility.force_disabled", wanted(c) ? 0 : 1);

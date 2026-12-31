@@ -1,7 +1,6 @@
-## The `qaws` command: the browser worked from a terminal on the same device -- its tabs listed, opened and
-## closed, a page read, a button pressed -- and by a program that speaks MCP. Off till the person puts it on;
-## only this device is answered, only with the key, never anything of a private space, and never a password's
-## box. (The door itself is QawsServe.java.)
+## The `qaws` command: controls the browser from a terminal on the same device (list, open and close tabs, read a page,
+## click a button) or from an MCP client. Off by default. Accepts only local connections with the key, and never gives
+## access to private spaces or password fields. The server is in QawsServe.java.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -13,8 +12,8 @@ type Reply* = proc (text: string)
 
 var
   asked = 0
-  snapWait: Reply                    # (who waits for a page's picture)
-  servedAt*: int                     ## `ui.now` a program last asked for something (0: none did)
+  snapWait: Reply                    # request waiting for a page screenshot
+  servedAt*: int                     ## `ui.now` of the last request (0 = none)
 
 const Tools* = [
   ("tabs", "The tabs open in the browser: number, title, address, space. The one on the screen is marked.", "{}"),
@@ -35,14 +34,14 @@ proc newKey*(): string =
     for x in b: result.add toHex(int(x), 2).toLowerAscii
 
 proc serveNow*() =
-  ## The door opened or shut, as the person has it.
+  ## Starts or stops the server based on the setting.
   if prefs.serve and prefs.serveKey.len == 0:
     prefs.serveKey = newKey()
     prefsChanged()
   ask("serve", if prefs.serve: prefs.serveKey else: "")
 
 proc command*(key: string): string =
-  ## What is pasted into a terminal once: the command put where the terminal finds it.
+  ## One-time setup command to paste in the terminal.
   """d=${PREFIX:-$HOME/.local}/bin; mkdir -p "$d"; cat > "$d/qaws" <<'QAWS'
 #!/bin/sh
 # qaws -- works Qaws, the browser on this device, from the terminal. Developed by Sultan Al Isaiee @foxoman
@@ -72,7 +71,7 @@ chmod +x "$d/qaws"; "$d/qaws" tabs
 """
 
 proc listed(): string =
-  ## (nothing of a private space, not even that there is one)
+  ## private spaces are hidden completely
   proc one(r: Row; space: string): string =
     if r.folder or (r.url.len == 0 and r.home.len == 0): return
     (if r.id == activeId(): "* " else: "  ") & $r.id & "\t" & r.label.multiReplace(("\t", " "), ("\n", " ")) & "\t" & (if r.url.len > 0: r.url else: r.home) & "\t" & space & "\n"
@@ -92,7 +91,7 @@ proc pageAsk(id: int; j: JsonNode; then: proc (o: JsonNode)) =
   tell(id, "tell", $j)
 
 proc run*(what: string; a: JsonNode; reply: Reply) =
-  ## One thing done; `reply` is told what came of it, at once or when the page has answered.
+  ## Runs one command and calls `reply` with the result, now or after the page answered.
   servedAt = max(1, ui.now)
   let here = activeId()
   var id = a{"tab"}.getInt
@@ -160,7 +159,7 @@ proc run*(what: string; a: JsonNode; reply: Reply) =
   else: no "no such command: " & what
 
 proc snapped*(path: string): bool =
-  ## A page's picture came: whether it was asked for here.
+  ## A page screenshot is ready. Returns true if it was requested here.
   if snapWait == nil or not path.endsWith("served.jpg"): return
   let f = snapWait
   snapWait = nil
@@ -170,7 +169,7 @@ proc snapped*(path: string): bool =
   true
 
 proc serve*(body: string; answer: Reply) =
-  ## What came through the door: a command of the terminal's, or a message of MCP's.
+  ## Handles a request: a terminal command or an MCP message.
   let j = try: parseJson(body) except CatchableError: nil
   if j == nil or j.kind != JObject:
     answer("""{"error":"not understood"}""")
@@ -179,7 +178,7 @@ proc serve*(body: string; answer: Reply) =
     run(j{"cmd"}.getStr, j, proc (t: string) = answer(t))
     return
   let id = j{"id"}
-  if id == nil or id.kind == JNull:              # (a notification: nobody waits)
+  if id == nil or id.kind == JNull:              # notification, no reply expected
     answer("")
     return
   proc say(res: JsonNode) = answer($(%*{"jsonrpc": "2.0", "id": id, "result": res}))

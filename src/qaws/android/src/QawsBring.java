@@ -15,16 +15,16 @@ import java.nio.charset.StandardCharsets;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** A file of passwords brought from another browser: picked in the system's own files, read once and straight into
- *  memory -- no copy of it is made anywhere -- and, where the person wants it, deleted when they are in.
+/** Password import: opens the system file picker, reads the CSV into memory without making a copy, and deletes the
+ *  file afterwards if the user wants that.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 public final class QawsBring extends Fragment {
-  static final int MOST = 12 << 20;             // (bytes: a hundred thousand passwords)
-  private static String text;                   // (what was read, till the app has taken it)
+  static final int MOST = 12 << 20;             // max size in bytes, enough for about 100,000 passwords
+  private static String text;                   // content until the app has read it
   private static Uri from;
 
-  /** The system's files opened. (A part of the window of its own, so that the answer comes here.) */
+  /** Opens the file picker. Uses its own fragment to receive the result. */
   static void pick(Activity a) {
     drop();
     android.app.FragmentManager m = a.getFragmentManager();
@@ -38,7 +38,7 @@ public final class QawsBring extends Fragment {
     super.onCreate(was);
     if (was != null) return;
     Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
-    // (files that say they are a table or a text; how a provider names one differs)
+    // CSV and text types, file providers use different names for them
     i.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream"});
     try { startActivityForResult(i, 1); } catch (Throwable x) { answer(null, "none"); }
   }
@@ -85,7 +85,7 @@ public final class QawsBring extends Fragment {
     return "";
   }
 
-  /** (whether the place it lies in lets it be deleted from here) */
+  /** true if the provider allows deleting the file */
   private static boolean goes(Context c, Uri u) {
     try (Cursor q = c.getContentResolver().query(u, new String[] {DocumentsContract.Document.COLUMN_FLAGS}, null, null, null)) {
       return q != null && q.moveToFirst() && (q.getInt(0) & DocumentsContract.Document.FLAG_SUPPORTS_DELETE) != 0;
@@ -100,7 +100,7 @@ public final class QawsBring extends Fragment {
 
   static synchronized void drop() { text = null; from = null; }
 
-  /** Kept, all at once; and the file let go of. */
+  /** Saves all logins and clears the text. */
   static void keep(final Context c, final JSONObject o) {
     final Uri u;
     synchronized (QawsBring.class) { u = from; from = null; }

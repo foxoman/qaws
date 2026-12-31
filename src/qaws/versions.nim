@@ -1,4 +1,4 @@
-## What a release says of itself (update.json, which tools/release.py writes), read and judged.
+## Parses and compares release info (update.json, written by tools/release.py).
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -9,9 +9,9 @@ type Newer* = object
   size*: int64
 
 func isNewer*(a, b: string): bool =
-  ## Whether version `a` comes after `b` ("1.10.0" after "1.9.2").
+  ## True if version `a` is newer than `b` ("1.10.0" > "1.9.2").
   func part(s: string; i: int): int =
-    ## (the `i`th number of it; "3-beta" is 3)
+    ## number `i` of the version, "3-beta" counts as 3
     var at = 0
     for p in s.strip(chars = {'v', ' '}).split('.'):
       if at == i:
@@ -25,8 +25,8 @@ func isNewer*(a, b: string): bool =
     if x != y: return x > y
 
 proc readNewer*(text, abi, home: string; anywhere = false): Newer =
-  ## The release `text` tells of, for a device of kind `abi`. Its package is taken only from the project's own
-  ## releases (`home`), and only with its measure: without those `url` is empty (`anywhere`: a test's own place).
+  ## Reads the release in `text` for device type `abi`. The APK URL must be in the project's own releases (`home`) and
+  ## must have a checksum, otherwise `url` is empty. `anywhere` is for tests.
   let j = parseJson(text)
   result.version = j{"version"}.getStr
   result.notes = j{"notes"}.getStr

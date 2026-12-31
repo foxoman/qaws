@@ -1,4 +1,4 @@
-## The tabs of one device seen on another: sealed, through a folder.
+## Tab sync between two devices through an encrypted file in a folder.
 import std/[os, strutils, json, times]
 import retroui, retroui/[vault, jobs]
 import ../src/qaws/[model, state, engine, devices]
@@ -15,7 +15,7 @@ let d = deviceOf(t)
 doAssert d.name == "Tablet" and d.tabs.len == 1 and d.tabs[0].title == "A page" and d.tabs[0].far == 0.5 and d.tabs[0].space == m0.spaces[0].name
 doAssert deviceOf("""{"tabs":[{"u":"javascript:alert(1)"},{"u":"file:///etc"},{"u":"https://ok.test"}]}""").tabs.len == 1
 
-# two devices, one folder
+# two devices with the same folder
 putEnv("RETRO_SECRETS_DIR", getTempDir() / "qaws-secrets-test")
 let dir = getTempDir() / "qaws-devices-test"
 removeDir(dir); createDir(dir); createDir(dir / "shared"); createDir(dir / "me")
@@ -45,5 +45,5 @@ sendTab(others[0], "https://to.test/", "To you", 0.7)
 settle()
 let again = readFile(dir / "shared" / "me1.qawstabs")
 doAssert parseJson(vaultKeyFor(again, "blue camel dune").unseal(again)){"sent"}[0]{"u"}.getStr == "https://to.test/"
-doAssert came.len == 1                    # (what came once does not come twice)
+doAssert came.len == 1                    # a received tab is not received again
 echo "test_devices: ok"

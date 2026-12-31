@@ -24,19 +24,18 @@ import org.mozilla.geckoview.GeckoWebExecutor;
 import org.mozilla.geckoview.WebRequest;
 import org.mozilla.geckoview.WebResponse;
 
-/** One file on its way to the device's Downloads. The engine's own answer is read from the file's beginning; where
- *  the server can give a file in parts, some more connections take parts from its end, until they meet. Each part
- *  must say it is of the same file (its length, its mark), else they stop and the engine's reads it all, as before.
- *  How far each part is, is kept, every few seconds: a download put to rest, cut, or ended with the app goes on
- *  where it was.
+/** A download into the Downloads folder. The engine's stream reads from the start. If the server supports ranges,
+ *  extra connections load parts from the end until they meet. Every part must match the file (length and ETag),
+ *  otherwise they stop and the engine's stream reads the whole file. The progress of each part is saved every few
+ *  seconds, so a paused or interrupted download can resume, also after a restart.
  *
- *  The other connections are plain ones with no cookie on them. A file that is given only to one who is signed
- *  in, a private space's, and one where names are looked up over HTTPS go through the engine for their parts too.
+ *  The extra connections send no cookies. If the file needs a login, the tab is private or DNS over HTTPS is on, the
+ *  parts are loaded through the engine too.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 final class QawsGet {
-  static final int MANY = 5;                       // (connections beside the engine's own)
-  static final long SMALL = 3 << 20;               // (a file under this comes sooner by one)
+  static final int MANY = 5;                       // extra connections
+  static final long SMALL = 3 << 20;               // below this size one connection is faster
   static final HashMap<Integer, QawsGet> all = new HashMap<Integer, QawsGet>();
   private static PowerManager.WakeLock lock;
 
@@ -45,18 +44,19 @@ final class QawsGet {
   String url = "", name = "", mime = "", mark = "", uri = "";
   long size = -1;
   boolean priv;
-  long piece;                                      // (how long a part is; 0: the file comes whole)
-  long[] at;                                       // (how much of each part is there)
+  long piece;                                      // part size (0 = no parts)
+  long[] at;                                       // bytes done of each part
   boolean[] taken;
   final AtomicLong got = new AtomicLong();
-  volatile boolean off, rest, plain = true;        // (called off; put to rest; plain connections will do)
-  volatile boolean proven;                         // (a part of it was given: the others may ask for theirs)
+  volatile boolean off, rest, plain = true;        // cancelled, paused, plain connections allowed
+  volatile boolean proven;                         // the server accepted a range request, so more can start
   volatile String why = "";
   int working, tries;
   ParcelFileDescriptor file;
   volatile FileChannel to;
-  private boolean over;                            // (ended: what its threads still do counts no more)
-  private final ArrayList<Object> lines = new ArrayList<Object>();   // (its connections, to hang them up)
+  private boolean over;                            // finished, ignore the remaining threads
+  private final ArrayList<Object> lines = new ArrayList<Object>();   // open connections, to close them on pause or
+                                                                     // cancel
 
   QawsGet(Context c) { this.c = c; }
 
@@ -66,9 +66,9 @@ final class QawsGet {
         "state", state, "uri", uri, "parts", at != null, "why", why));
   }
 
-  // ---- begun ----
+  // ---- start ----
 
-  /** The answer the engine was given to a link: its body is the file. */
+  /** Starts from an engine response: its body is the file. */
   static void begin(final Activity a, final WebResponse r, final String name, final String mime, final boolean priv) {
     final QawsGet g = new QawsGet(a.getApplicationContext());
     g.id = QawsFiles.next++;
@@ -99,7 +99,7 @@ final class QawsGet {
   }
 
   static String markOf(String tag, String date) {
-    // (a weak tag says the page means the same, not that its bytes are)
+    // a weak ETag does not guarantee identical bytes
     return tag != null && !tag.startsWith("W/") ? tag : date != null ? date : "";
   }
 
@@ -121,7 +121,7 @@ final class QawsGet {
     to = new FileOutputStream(file.getFileDescriptor()).getChannel();
   }
 
-  // ---- the file whole: no parts to be had ----
+  // ---- without parts ----
 
   private void whole(InputStream in) {
     try {
@@ -143,9 +143,9 @@ final class QawsGet {
     } finally { try { in.close(); } catch (Throwable x) { } }
   }
 
-  // ---- in parts ----
+  // ---- with parts ----
 
-  /** The next part nobody has: from the front for the engine's own stream, from the end for the others (-1: none). */
+  /** Next free part: from the start for the engine's stream, from the end for the others (-1 = none). */
   private synchronized int take(boolean front) {
     if (off || rest) return -1;
     if (front) {
@@ -166,12 +166,12 @@ final class QawsGet {
       while (true) {
         i = take(true);
         if (i < 0) {
-          // (the next part is another's: theirs from here on -- once it is sure that they are given any)
+          // The next part is taken by another connection. Stop here only if range requests are proven to work.
           if (off || rest || !left() || proven) return;
           Thread.sleep(15);
           continue;
         }
-        // (a stream goes on from where it is: a part begun by another is not for it)
+        // this stream cannot seek, so it cannot continue a part started by another one
         if (i * piece + at[i] != read) return;
         while (at[i] < length(i)) {
           if (off || rest) return;
@@ -186,7 +186,7 @@ final class QawsGet {
     finally {
       give(i);
       try { in.close(); } catch (Throwable x) { }
-      // (its part of the work is done, or was cut: it helps with what is left)
+      // this stream is done or was cut: help with the remaining parts
       if (!off && !rest && left()) workers(1);
     }
   }
@@ -221,7 +221,7 @@ final class QawsGet {
         part(i);
         bad = 0;
       } catch (Refused x) {
-        // (not given to a stranger, or not the same file: asked for with the engine's cookies, or not at all)
+        // rejected or a different file: use the engine with cookies, or give up
         give(i);
         if (plain) { plain = false; continue; }
         why = x.getMessage();
@@ -229,7 +229,7 @@ final class QawsGet {
       } catch (Throwable x) {
         give(i);
         why = String.valueOf(x.getMessage());
-        // (the network went: a few tries, each after a longer wait)
+        // network error: retry a few times with longer waits
         if (off || rest || ++bad > 6) return;
         try { Thread.sleep(400L << Math.min(bad, 5)); } catch (InterruptedException y) { return; }
         continue;
@@ -287,7 +287,7 @@ final class QawsGet {
 
   private void line(Object o, boolean on) { synchronized (lines) { if (on) lines.add(o); else lines.remove(o); } }
 
-  /** Its connections closed: a site that says nothing any more would hold their threads for a minute. */
+  /** Closes all connections, otherwise a silent server would block the threads for a minute. */
   private void hangUp() {
     final Object[] l;
     synchronized (lines) { l = lines.toArray(); lines.clear(); }
@@ -306,7 +306,7 @@ final class QawsGet {
     if (first) workers(MANY - 1);
   }
 
-  // ---- ended ----
+  // ---- end ----
 
   private synchronized void join(int n) { working += n; }
 
@@ -335,7 +335,7 @@ final class QawsGet {
     wake(c);
   }
 
-  // ---- put to rest, and taken up again ----
+  // ---- pause and resume ----
 
   private static File folder(Context c) { File d = new File(c.getFilesDir(), "downs"); d.mkdirs(); return d; }
   private File card() { return new File(folder(c), Integer.toHexString(uri.hashCode()) + ".json"); }
@@ -351,12 +351,12 @@ final class QawsGet {
     t.renameTo(f);
   }
 
-  /** How far it is, kept while it goes: should the app be ended, it goes on from there. */
+  /** Saves the progress, so the download can resume if the app is killed. */
   private void still() {
     FileChannel t = to;
     if (t == null || at == null || uri.length() == 0) return;
     long[] far = at.clone();
-    try { t.force(false); } catch (IOException x) { return; }     // (first the bytes, then the word that they are there)
+    try { t.force(false); } catch (IOException x) { return; }     // flush the data before saving the progress
     synchronized (this) { if (!over) keep(far); }
   }
 
@@ -378,14 +378,14 @@ final class QawsGet {
       if (g.to != null) { g.end("stopped"); g.hangUp(); }
       return;
     }
-    // (one that rests: what is there of it goes)
+    // paused download removed: delete the partial file
     if (uri.length() > 0) {
       QawsFiles.delete(c, uri);
       new File(folder(c), Integer.toHexString(uri.hashCode()) + ".json").delete();
     }
   }
 
-  /** The download whose file is `uri` goes on, as number `id`: false when nothing is known of it any more. */
+  /** Resumes the download of file `uri` with the new id `id`. Returns false if there is no saved progress. */
   static boolean resume(Context c, int id, String uri) {
     File f = new File(folder(c), Integer.toHexString(uri.hashCode()) + ".json");
     if (uri.length() == 0 || !f.exists()) return false;
@@ -412,7 +412,7 @@ final class QawsGet {
     return true;
   }
 
-  /** How far it is, four times a second; and the device kept from sleeping over it. */
+  /** Reports the progress four times a second and holds a wake lock. */
   private static void watch(final QawsGet g) {
     wake(g.c);
     Qaws.ui.postDelayed(new Runnable() {

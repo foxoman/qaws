@@ -8,8 +8,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.mozilla.geckoview.Autocomplete;
 
-/** The addresses the person let Qaws keep, to fill in forms: encrypted as the passwords are (QawsLogins), in a file
- *  of their own. The engine finds the boxes that ask for one; no payment card is ever kept.
+/** Saved addresses for form autofill, encrypted like the passwords (QawsLogins) in a separate file. The engine
+ *  detects the form fields. Payment cards are never saved.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 final class QawsPlaces {
@@ -32,7 +32,7 @@ final class QawsPlaces {
     QawsLogins.save(c, FILE, kept);
   }
 
-  /** One kept, or one already there (by its guid) changed. */
+  /** Saves an address, or updates the one with the same guid. */
   static synchronized void add(Context c, JSONObject o) {
     JSONArray l = read(c);
     JSONObject at = null;
@@ -63,7 +63,7 @@ final class QawsPlaces {
         "city", a.addressLevel2, "region", a.addressLevel1, "post", a.postalCode, "country", a.country, "tel", a.tel, "mail", a.email);
   }
 
-  /** What one is known by, in a word or two. */
+  /** Short label of an address. */
   static String title(JSONObject o) {
     String n = o.optString("name"), w = o.optString("street");
     if (w.length() == 0) w = o.optString("city");
@@ -79,7 +79,7 @@ final class QawsPlaces {
     return l.toArray(new Autocomplete.Address[0]);
   }
 
-  /** Every country, by its name in `lang`, the device's own first: [[code, name]...]. */
+  /** All countries with their names in `lang`, the device's country first: [[code, name]...]. */
   static String countries(String lang) {
     Locale in = Locale.forLanguageTag(lang.length() == 0 ? "en" : lang);
     ArrayList<String[]> l = new ArrayList<String[]>();

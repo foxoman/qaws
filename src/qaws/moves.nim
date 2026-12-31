@@ -1,5 +1,4 @@
-## One space as a file -- given to somebody, taken to another device -- and lists of links, taken in and
-## given out. What a file holds is shown before it is made, and before it is taken in.
+## Exports and imports a space as a file, and lists of links. Both show a preview first.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -10,18 +9,18 @@ import model, omni, state, look, acts
 
 type
   SpaceFile* = object
-    ## What a space's file holds.
+    ## Content of a space file.
     ok*: bool
     space*: Space
     favs*: seq[Row]
     styles*: seq[Style]
     routes*: seq[Route]
-    photo*: string                   ## (its icon's picture)
+    photo*: string                   ## icon image
 
 var
-  giving = -1                        # the space being given away
+  giving = -1                        # space being exported
   giveToday, giveStyles = true
-  givePrivate = false                # (addresses that may let others in, too)
+  givePrivate = false                # include private links too
   taking = false
   took: SpaceFile
   ownJar = true
@@ -30,8 +29,7 @@ var
   shareIt = false
 
 proc telling*(url: string): bool =
-  ## An address that may let whoever has it in, or tells of a place only the person can reach: with a key, a
-  ## ticket or a password in it, or of the person's own network.
+  ## True if a URL looks private: it contains a key, token or password, or it points to a local network address.
   let i = url.find("://")
   if i < 0: return false
   let h = hostOf(url)
@@ -55,7 +53,7 @@ proc telling*(url: string): bool =
       if k[0] == w or k[0].endsWith("_" & w) or k[0].endsWith("-" & w) or k[0].startsWith(w & "_") or k[0] == "access" & w or k[0] == "api" & w: return true
 
 proc spaceText*(m: Model; i: int; today = true; styles = true; tellingToo = false; photo = ""): string =
-  ## Space `i` as a file's text. A photo of the person's own as its icon goes with it.
+  ## Exports space `i` as text, including its photo icon.
   let s = m.spaces[i]
   proc rows(l: seq[Row]): JsonNode =
     result = newJArray()
@@ -72,7 +70,7 @@ proc spaceText*(m: Model; i: int; today = true; styles = true; tellingToo = fals
       if u.len > 0: j["url"] = %u
       if r.glyph.len > 0 and not r.glyph.startsWith("photo:"): j["glyph"] = %r.glyph
       if r.feed.len > 0 and (tellingToo or not telling(r.feed)): j["feed"] = %r.feed
-      if r.folder and r.feed.len > 0: skip = r.depth       # (what it holds comes by itself)
+      if r.folder and r.feed.len > 0: skip = r.depth       # live folder: its items are loaded from the feed
       result.add j
   var favs = newJArray()
   var hosts: HashSet[string]
@@ -88,7 +86,7 @@ proc spaceText*(m: Model; i: int; today = true; styles = true; tellingToo = fals
   var st = newJArray()
   if styles:
     for x in m.styles:
-      # (a script is not sent along: who takes the file in did not write it)
+      # do not export scripts, the receiver could not check them
       if siteOf(x.site) in hosts:
         st.add %*{"site": x.site, "dark": x.dark, "hue": x.hue, "gray": x.gray, "font": x.font, "size": x.size, "hidden": x.hidden, "css": x.css, "flat": x.flat}
   var ro = newJArray()
@@ -98,7 +96,7 @@ proc spaceText*(m: Model; i: int; today = true; styles = true; tellingToo = fals
        "source": s.source, "tone": s.tone, "keeps": s.keeps, "pinned": p, "today": t, "favorites": fl, "styles": st, "routes": ro})
 
 proc spaceOf*(text: string): SpaceFile =
-  ## A space's file read. Only pages are taken from it, whatever else it says.
+  ## Parses a space file. Only http and https pages are accepted.
   try:
     let j = parseJson(text)
     if j{"qaws-space"}.getInt != 1: return
@@ -115,7 +113,7 @@ proc spaceOf*(text: string): SpaceFile =
           r.url = u
           r.home = u
         if flat: (r.depth = 0; r.home = ""; if r.folder: continue)
-        r.depth = min(r.depth, had)              # (never deeper than one more than what it stands in)
+        r.depth = min(r.depth, had)              # at most one level deeper than the parent
         had = if r.folder: r.depth + 1 else: r.depth
         result.add r
         if result.len >= 2000: break
@@ -137,7 +135,7 @@ proc spaceOf*(text: string): SpaceFile =
   except CatchableError: result.ok = false
 
 proc putIn*(m: var Model; f: SpaceFile; ownJar: bool): int =
-  ## The file's space among the person's, the last of them. Its place is given back.
+  ## Adds the space to the model and returns its index.
   result = m.newSpace(f.space.name, f.space.icon, f.space.hue)
   template s: untyped = m.spaces[result]
   s.depthOfColor = f.space.depthOfColor
@@ -163,14 +161,13 @@ proc putIn*(m: var Model; f: SpaceFile; ownJar: bool): int =
     var had = false
     for y in m.styles:
       if y.site == x.site: had = true
-    if not had: m.styles.add x                 # (a style of the person's own stays as it is)
+    if not had: m.styles.add x                 # keep an existing style of the user
   for x in f.routes: m.routes.add Route(site: x.site, how: x.how, space: m.spaces[result].id)
 
-# ---- lists of links -----------------------------------------------------------------------------------
+# ---- link lists --------------------------------------------------------------------------------------------
 
 proc linksOf*(text: string): seq[tuple[title, url: string]] =
-  ## The links a plain text holds: an address a line, or anywhere in it; Markdown's [name](address) with its
-  ## name, and the line before an address when that is words only (as a shared list has them).
+  ## Finds links in plain text: one per line or inline, Markdown [name](url), and a text line before a URL as its name.
   var had: HashSet[string]
   var before = ""
   for line in text.splitLines:
@@ -190,7 +187,7 @@ proc linksOf*(text: string): seq[tuple[title, url: string]] =
         let b = l.rfind('[', last = a - 2)
         if b >= 0: title = l[b + 1 ..< a - 2]
       elif not any and a > 2:
-        # ("Name: address", "- Name - address")
+        # "Name: url" or "- Name - url"
         title = l[0 ..< a].strip(chars = {' ', '\t', '-', '*', ':', '|', '>', '\xE2', '\x80', '\x93', '\x94'})
         if title.allCharsInSet({'0'..'9', '.', ')'}): title = ""
       if title.len == 0 and a <= 2 and not any: title = before
@@ -200,7 +197,7 @@ proc linksOf*(text: string): seq[tuple[title, url: string]] =
     before = if any or l.len == 0 or l.len > 200: "" else: l.strip(chars = {'-', '*', '#', ' ', ':'})
 
 proc listOf*(rows: openArray[Row]; name = ""): string =
-  ## Tabs as a list to give away: their names and addresses. (`linksOf` takes it back in.)
+  ## Exports tabs as a list of names and URLs. `linksOf` can read it again.
   if name.len > 0: result = name & "\n\n"
   for r in rows:
     let u = if r.url.len > 0: r.url else: r.home
@@ -209,7 +206,7 @@ proc listOf*(rows: openArray[Row]; name = ""): string =
   result = result.strip
 
 proc bringLinks*(text, name: string): int =
-  ## A list's links in a folder of their own in this space, asleep: they load as they are gone to.
+  ## Adds the links to a new folder in this space. They load when selected.
   let l = linksOf(text)
   if l.len == 0: return 0
   if l.len > 1:
@@ -223,7 +220,7 @@ proc bringLinks*(text, name: string): int =
   changed()
   l.len
 
-# ---- shown ----------------------------------------------------------------------------------------------
+# ---- dialogs -----------------------------------------------------------------------------------------------
 
 proc giveSpace*(i: int) =
   giving = i
@@ -232,7 +229,7 @@ proc giveSpace*(i: int) =
   givePrivate = false
 
 proc takeSpace*(text: string): bool =
-  ## A file that was opened is a space's: what it holds is shown first.
+  ## A space file was opened: show the preview.
   took = spaceOf(text)
   if not took.ok: return false
   taking = true

@@ -1,7 +1,7 @@
-• Copy, Ask and Share in a page work with every press
-• Saved passwords wait in a small bar and no longer stop your typing
-• Every site has its icon, and a space can wear a photo of yours
-• Faster downloads with pause; files and their folder open
-• The page you left is there at once
-• Speed test, search in settings, full backup
-• Clearer split pages, a new start page, pull down to reload
+• Fixed copy, share and ask for selected text
+• Saved logins in a small bar above the keyboard
+• Favicons for all sites, photos as space icons
+• Faster downloads with pause and resume
+• The last page is shown right after the start
+• Speed test, settings search, full backup
+• Better split view, new start page, pull to refresh

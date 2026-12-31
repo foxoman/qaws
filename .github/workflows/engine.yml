@@ -1,16 +1,15 @@
-# Firefox's engine, kept new. Mozilla gives a newer one every few weeks, and most close holes in its safety.
+# Keeps the Firefox engine up to date. Mozilla releases a new version every few weeks, usually with security fixes.
 #
-# Each night this looks whether there is one. If so: Qaws is built with it and tried on an emulator, and what is needed
-# to release it -- the engine's version and fingerprints, Qaws's version one more, a line in the changelog -- waits as a
-# pull request. Merging it is all there is to do: the Build workflow then makes the release, and every Qaws finds it.
-# If the engine is so new that what tools/engine.py changes in it is not there any more, the build stops and an issue
-# says so: then somebody has to look.
+# Runs every night. If there is a new version, it builds Qaws with it, tests it on an emulator and opens a pull request
+# with the new engine version and checksums, the next Qaws version and a changelog entry. After I merge it, the Build
+# workflow makes the release. If a patch in tools/engine.py no longer applies, the build stops and an issue is created.
 #
-# GitHub lets a workflow open a pull request only where that is allowed (once, for the repository):
-#   gh api -X PUT repos/OWNER/REPO/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=true
-# Without it the branch is there all the same, and an issue has the link that opens the pull request.
+# Workflows can open pull requests only after this one-time setting:
+#   gh api -X PUT repos/OWNER/REPO/actions/permissions/workflow -f default_workflow_permissions=read -F
+#   can_approve_pull_request_reviews=true
+# Without it the branch is still pushed, and an issue has the link to open the pull request.
 #
-# By hand: Actions > Engine > Run workflow.
+# Manual run: Actions > Engine > Run workflow.
 #
 # Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 name: Engine
@@ -27,8 +26,8 @@ concurrency:
   group: engine
 
 env:
-  KIT: v0.99.59                       # the kit it is built with (as in build.yml)
-  RETRO_ANDROID_TOOLCHAIN: clang      # ... and with the Android files it carries
+  KIT: v0.99.59                       # version of the UI kit, same as in build.yml
+  RETRO_ANDROID_TOOLCHAIN: clang      # use the Android files from the kit
 
 jobs:
   look:
@@ -42,9 +41,9 @@ jobs:
       - id: look
         run: |
           read -r version state <<< "$(python3 tools/engine.py --newest)"
-          echo "the newest is $version: $state"
+          echo "newest engine: $version ($state)"
           if [ "$state" = new ] && git ls-remote --exit-code --heads "https://github.com/$GITHUB_REPOSITORY" "engine/$version" >/dev/null; then
-            echo "it waits already"
+            echo "update already pending"
             state=waits
           fi
           if [ "$state" = new ]; then echo "new=$version" >> "$GITHUB_OUTPUT"; fi
@@ -73,7 +72,7 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: The engine written down, and the version that has it
+      - name: Update engine and version
         working-directory: qaws
         run: |
           python3 tools/engine.py --take "$ENGINE"
@@ -83,10 +82,10 @@ jobs:
           git -c user.name="Sultan Al Isaiee" -c user.email=sultan@foxoman.net commit -qm "Engine: GeckoView $ENGINE"
           git format-patch -1 --stdout > "$RUNNER_TEMP/engine.patch"
 
-      - name: clang with lld, all the kit needs for Android's C
+      - name: Install clang and lld
         run: sh retroui/tools/apt.sh clang lld llvm
 
-      - name: The rules, and the build
+      - name: Unit tests and build
         id: build
         continue-on-error: true
         run: |
@@ -95,7 +94,7 @@ jobs:
           export RETROAPK=$PWD/../retroui/build/retroapk
           ABI=x86_64 DEBUG=1 sh tools/build-apk.sh
 
-      - name: Tried on an emulator
+      - name: Emulator test
         id: try
         if: steps.build.outcome == 'success'
         continue-on-error: true
@@ -124,7 +123,7 @@ jobs:
       build: ${{ steps.build.outcome }}
       try: ${{ steps.try.outcome }}
 
-  # (what may write to the repository runs nothing of the engine's, the kit's or the build's)
+  # the only job with write access, it runs nothing from the engine, the kit or the build
   offer:
     needs: [look, take]
     runs-on: ubuntu-latest
@@ -143,17 +142,17 @@ jobs:
         with:
           name: engine
           path: ${{ runner.temp }}
-      - name: Offered
+      - name: Open pull request
         run: |
           run="https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           title="Engine: GeckoView $ENGINE"
           say() {
             if [ "$BUILT" != success ]; then
-              echo "Mozilla has a newer engine, and Qaws does not build with it yet: see the run. If a change of ours is not found in it any more, look at \`tools/engine.py\`."
+              echo "Mozilla released a new engine, but Qaws does not build with it yet. See the run for details. If a patch no longer applies, check \`tools/engine.py\`."
             elif [ "$TRIED" = success ]; then
-              echo "Qaws was built with it and tried on an emulator: a page opens and answers, films play, its processes are isolated. Merge this and the release is made by itself."
+              echo "The build and the emulator test passed: pages load and react, video plays, processes are isolated. Merging this creates the release."
             else
-              echo "Qaws was built with it, but the trial on an emulator did not go through: see the run, and try it on a device before you merge."
+              echo "The build passed, but the emulator test failed. See the run, and test it on a device before merging."
             fi
             echo; echo "$run"
           }

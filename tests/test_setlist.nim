@@ -1,11 +1,11 @@
-## Every setting the search knows is on its page, by the name it is looked for with -- and every one on a page
-## can be found.  nim r tests/test_setlist.nim
+## Every setting in the search list exists on its page, and every setting on a page is in the search list. nim r
+## tests/test_setlist.nim
 import std/[strutils, sequtils, os]
 
 let dir = currentSourcePath().parentDir / ".." / "src" / "qaws"
 
 proc strings(line: string): seq[string] =
-  ## The words in quotes in `line`, a comment's left out.
+  ## String literals in `line`, without comments.
   var i = 0
   while i < line.len:
     if line[i] == '#': return
@@ -19,8 +19,8 @@ proc strings(line: string): seq[string] =
       result.add s
     inc i
 
-# the pages, as the panel draws them: `of 0:` to the last, each to the next one
-var pages: array[6, seq[string]]     # (their lines)
+# settings pages in the panel code: from `of 0:` to the last one
+var pages: array[6, seq[string]]     # their lines
 block:
   var on = -1
   var inside = false
@@ -33,7 +33,7 @@ block:
     elif on >= 0: pages[on].add l
 for i, p in pages: doAssert p.len > 5, "page " & $i & " is not where it was"
 
-# what the search knows
+# entries of the search list
 var known: seq[(int, string)]
 block:
   var inside = false
@@ -57,7 +57,7 @@ for (tab, title) in known:
     echo "not on page ", tab, ": ", title
     inc bad
 
-# (and the other way round: the first words of each row that is a setting)
+# the other way: the first string of each setting row
 const Rows = ["told sw(", "if sw(", "told pick(", "if pick(", "told choose(", "if choose(", "told slide(", "if slide("]
 for tab, p in pages:
   for l in p:

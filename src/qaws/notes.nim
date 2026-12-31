@@ -1,5 +1,5 @@
-## Notes: beside the page they are about, or in its place; formatted, with boxes to tick, words and
-## pictures taken from pages. What is written is kept as it is written.
+## Notes panel: docked or full page, formatted text, checklists, text and images from pages. Saved automatically while
+## typing.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -8,29 +8,29 @@ import retroui, retroui/[jobs, system, device, picture, richedit, systemfiles, f
 import model, omni, engine, state, look, acts, keeping
 
 const
-  Box = "\xE2\x98\x90"                ## U+2610, an empty box: a paragraph that begins with one is a thing to do
-  Tick = "\xE2\x98\x91"               ## U+2611, and one that is done
-  Gap = "\xE2\x80\x83"                ## U+2003 after it: a font that has no box borrows one wider than it says
+  Box = "\xE2\x98\x90"                ## U+2610 empty checkbox, marks a to-do line
+  Tick = "\xE2\x98\x91"               ## U+2611 checked box
+  Gap = "\xE2\x80\x83"                ## U+2003 after the box, because the fallback font draws it wider than it reports
 
 var
-  doc: RichDoc                        ## the open note's text
-  docOf = 0                           ## (whose it is)
+  doc: RichDoc                        ## text of the open note
+  docOf = 0                           ## id of that note
   dirtyAt = 0
   title = ""
   find = ""
-  picOf = -1                          ## (the picture its menu is for)
-  menuOf = 0                          ## (the note its menu is for)
+  picOf = -1                          ## image whose menu is open
+  menuOf = 0                          ## note whose menu is open
   downAt = (x: 0, y: 0, on: false, had: false)
   saveOpen, pickOpen = false
   savePath, pickPath = ""
   swept = false
-  noteField: Id                       ## (the text's own id: the keys go back to it from a tool)
+  noteField: Id                       ## id of the text field, to restore the focus after a toolbar button
 
 proc folder(): string = dataDir() / "notes"
 
 proc dress(d: var RichDoc) =
-  ## The text a little larger than the app's own, and a thing's box larger again: something to tap.
-  # (sizes are not kept: `bare` takes them off)
+  ## Slightly larger text than the app, and larger checkboxes that are easy to tap.
+  # sizes are not saved, `bare` removes them
   for p in d.paras.mitems:
     let has = p.runs.len > 0 and (p.runs[0].text.startsWith(Box) or p.runs[0].text.startsWith(Tick))
     if has and p.runs[0].text.len > Box.len:
@@ -49,7 +49,7 @@ proc bare(d: RichDoc): RichDoc =
     for r in p.runs.mitems: r.style.size = 0
 
 proc flush() =
-  ## The open note's text into the model.
+  ## Saves the text of the open note to the model.
   if dirtyAt == 0: return
   dirtyAt = 0
   let i = noteOf(docOf)
@@ -80,7 +80,7 @@ proc load(id: int) =
   title = if i >= 0: m.notes[i].title else: ""
 
 proc nameOf(n: Note): string =
-  ## What a list calls it: its title, its first line, the page it is about.
+  ## Name in the list: title, first line, or linked page.
   if n.title.strip.len > 0: return n.title
   for l in n.text.splitLines:
     let t = l.strip(chars = {' ', '>', '-', '\t'}).multiReplace((Box, ""), (Tick, ""), (Gap, "")).strip
@@ -88,7 +88,7 @@ proc nameOf(n: Note): string =
   if n.site.len > 0: n.site else: tr("New Note")
 
 proc gist(n: Note): string =
-  ## Its first words after what `nameOf` took.
+  ## Preview text after the part used by `nameOf`.
   var named = n.title.strip.len > 0
   for l in n.text.splitLines:
     let t = l.strip(chars = {' ', '>', '-', '\t'})
@@ -99,13 +99,13 @@ proc gist(n: Note): string =
     result.add (if result.len > 0: "  " else: "") & t.replace(Gap, " ")
     if result.len > 140: return
 
-# ---- what comes into a note ------------------------------------------------------------------------
+# ---- adding content ----------------------------------------------------------------------------------------
 
 proc plain(text: string; kind = pkNormal; link = ""): RichPara =
   RichPara(kind: kind, runs: @[RichRun(text: text, style: RichStyle(link: link))])
 
 proc append(d: var RichDoc; l: seq[RichPara]) =
-  # (after what is there; an empty line at the end is written on, not left)
+  # append at the end, reuse an empty last line
   while d.paras.len > 0 and d.paras[^1].paraText.strip.len == 0: discard d.paras.pop()
   if d.paras.len > 0: d.paras.add plain("")
   for p in l: d.paras.add p
@@ -114,7 +114,7 @@ proc append(d: var RichDoc; l: seq[RichPara]) =
   richSelect(d, e, e)
 
 proc takeIn() =
-  ## Words and pictures that came from a page, into their notes.
+  ## Adds text and images captured from pages to their notes.
   if noteAdds.len == 0: return
   let l = noteAdds
   noteAdds.setLen(0)
@@ -166,7 +166,7 @@ proc dropNote(id: int) =
   tell2("Note deleted", proc () = (m.notes.insert(n, min(i, m.notes.len)); changed()))
 
 proc sweep() =
-  ## Pictures of notes that are gone, taken away (as the app begins: a deleted note could come back till then).
+  ## Deletes images of deleted notes. Runs at start, because a deleted note can be restored until then.
   swept = true
   if tabsFrom.how notin {kpGood, kpNone}: return
   try:
@@ -177,7 +177,7 @@ proc sweep() =
         if f in n.pics: has = true
       if not has: gone.add f
     if gone.len == 0: return
-    # (one may go back to a day it was in)
+    # a daily copy may still use it
     let days = modelFile()
     discard job(proc (): bool {.gcsafe.} =
       try:
@@ -189,10 +189,10 @@ proc sweep() =
       true)
   except CatchableError: discard
 
-# ---- a thing to do -----------------------------------------------------------------------------------
+# ---- checklists --------------------------------------------------------------------------------------------
 
 proc boxed(d: RichDoc; p: int): int =
-  ## 0: paragraph `p` is no thing to do, 1: to be done, 2: done.
+  ## State of paragraph `p`: 0 normal, 1 to-do, 2 done.
   let t = d.paras[p].paraText
   if t.startsWith(Box): 1 elif t.startsWith(Tick): 2 else: 0
 
@@ -206,7 +206,7 @@ proc strikeAll(d: var RichDoc; p: int; on: bool) =
   richSelect(d, a, b)
 
 proc setBox(d: var RichDoc; p, to: int) =
-  ## Paragraph `p` made a thing to do (1), done (2), or an ordinary line again (0).
+  ## Sets paragraph `p` to normal (0), to-do (1) or done (2).
   let was = boxed(d, p)
   if was == to: return
   let c = d.richCaret
@@ -225,15 +225,15 @@ proc setBox(d: var RichDoc; p, to: int) =
   richSelect(d, e, e)
 
 proc begun(d: var RichDoc; paras0: int) =
-  ## After a key: what the line begins with makes it a list ("- "), a thing to do ("[] "), a heading
-  ## ("# "), a quote ("> "); Enter in a list of things to do begins the next one.
+  ## Markdown shortcuts while typing: "- " list, "[] " to-do, "# " heading, "> " quote. Enter in a checklist starts a
+  ## new item.
   let c = d.richCaret
   let p = c.para
   if d.paras.len == paras0 + 1 and p > 0 and boxed(d, p - 1) > 0 and boxed(d, p) == 0:
     let was = d.paras[p - 1].paraText
     let rest = was.multiReplace((Box, ""), (Tick, ""), (Gap, "")).strip
     if rest.len == 0 and d.paras[p].paraText.len == 0:
-      # (Enter on an empty one: the list ends)
+      # Enter on an empty item ends the list
       richReplace(d, RichPos(para: p - 1, off: 0), RichPos(para: p, off: 0), "")
     else:
       richReplace(d, RichPos(para: p, off: 0), RichPos(para: p, off: 0), Box & Gap)
@@ -269,10 +269,10 @@ proc begun(d: var RichDoc; paras0: int) =
     richSelect(d, e, e)
   else: discard
 
-# ---- the list ----------------------------------------------------------------------------------------
+# ---- list --------------------------------------------------------------------------------------------------
 
 proc cell(n: Note; on: bool): (bool, bool) =
-  ## A note in the list: (pressed, its menu asked for).
+  ## Note row. Returns (tapped, menu requested).
   let y2 = max(dp(36), dp(14) + FontH)
   let r = place(0, max(dp(66), y2 + lineHeight(style(size = 0.88)) + dp(11)), fill = true)
   let id = idOf("note")
@@ -300,7 +300,7 @@ proc cell(n: Note; on: bool): (bool, bool) =
   (h.clicked, h.held or (h.hover and ui.rpressed))
 
 proc list(r: Rect) =
-  ## Every note: about this page first, then the pinned, then the newest.
+  ## All notes: for this page first, then pinned, then newest.
   pushFrame(r)
   var seek = ""
   row([-1, 0]):
@@ -352,10 +352,10 @@ proc list(r: Rect) =
     if go > 0: openNotes(go)
   discard popFrame()
 
-# ---- a note being written ------------------------------------------------------------------------------
+# ---- editor ------------------------------------------------------------------------------------------------
 
 proc pictures(i: int; w: int) =
-  ## Its pictures in a row, each pressed for what can be done with it.
+  ## Row of images, tap one for its menu.
   let h = dp(84)
   let all0 = place(0, h, fill = true)
   let r = rect(all0.x + dp(8), all0.y, all0.w - dp(8), h)
@@ -379,7 +379,7 @@ proc pictures(i: int; w: int) =
   popClip()
 
 proc tools(r: Rect; i: int) =
-  ## The row of what makes text a heading, a list, a thing to do -- above the keyboard.
+  ## Formatting toolbar above the keyboard.
   let b = dp(38)
   let all = 9
   let step = min(b + dp(4), (r.w - b) div (all - 1))
@@ -409,7 +409,7 @@ proc tools(r: Rect; i: int) =
   tool("nbold", "bold", "Bold", s.bold): richBold(doc)
   tool("nlist", "list", "List", k == pkBullet): richList(doc, pkBullet)
   tool("npaste", "clipboard", "Paste", false):
-    # (what was copied in a page or another app: one press, no menu to call up first)
+    # paste button, no context menu needed
     let t = getClipboardText().replace("\r", "")
     if t.len > 0: richInsert(doc, t) else: tell2("Nothing is copied yet")
   tool("nlink", (if s.link.len > 0: "external-link" else: "link"), (if s.link.len > 0: "Open This Link" else: "Link"), s.link.len > 0):
@@ -426,7 +426,7 @@ proc tools(r: Rect; i: int) =
   discard i
 
 proc write(r: Rect; i: int) =
-  ## Note `i` open in `r`.
+  ## Editor for note `i` in `r`.
   let id = m.notes[i].id
   load(id)
   let bar = dp(50)
@@ -434,12 +434,12 @@ proc write(r: Rect; i: int) =
   let gapWas = ui.m.gap
   ui.m.gap = dp(4)
   let flat = ControlStyle(face: paint(pal.card, pal.card), selected: paint(pal.card, pal.card), border: pal.card, ink: pal.ink, radius: 8)
-  # what it is called
+  # title
   let hint = if m.notes[i].site.len > 0: m.notes[i].site else: tr("Title")
   styled(fieldStyle, flat):
     aboveKeys:
       if edit(title, w = r.w, h = dp(44), hint = hint, style = style(bold = true, size = 1.3)): touched()
-  # the page it is about
+  # linked page
   if m.notes[i].url.len > 0:
     let q = place(0, dp(32), fill = true)
     let words = shown(m.notes[i].url)
@@ -454,14 +454,14 @@ proc write(r: Rect; i: int) =
       m.notes[i].site = ""
       changed()
     elif h.clicked and not samePage(rowUrl(activeId()), m.notes[i].url):
-      # (its tab when it is open, else a new one)
+      # go to its open tab, or open a new one
       var to = 0
       for s in m.spaces:
         for t in s.today & s.pinned:
           if to == 0 and samePage(t.url, m.notes[i].url): to = t.id
       if to > 0: show(to) else: newTab(m.notes[i].url)
   if m.notes[i].pics.len > 0: pictures(i, r.w)
-  # its text
+  # text
   let er = rect(r.x, layoutY(), r.w, max(dp(60), r.y + r.h - bar - layoutY()))
   let paras0 = doc.paras.len
   let t0 = ui.theme
@@ -477,14 +477,14 @@ proc write(r: Rect; i: int) =
   var did = false
   aboveKeys: did = richEdit(doc, er.h, key = "qaws:note", placeholder = tr("Write here"))
   ui.theme = t0
-  # (no box round it: the sheet itself is written on)
+  # no border, the whole sheet is the editor
   roundFrame(inset(er, -1), dpf(12), dpf(3), pal.card)
   noteField = if richFocused(doc): ui.focus else: noteField
   if did:
     touched()
     begun(doc, paras0)
     dress(doc)
-  # (a tap on a thing's box: done, or to be done again)
+  # tap on a checkbox toggles it
   if downAt.on and not ui.mouseDown:
     let tap = abs(ui.mx - downAt.x) + abs(ui.my - downAt.y) < dp(12)
     downAt.on = false
@@ -494,7 +494,7 @@ proc write(r: Rect; i: int) =
       dress(doc)
       touched()
       if not downAt.had:
-        # (a box ticked is not writing: no keyboard for it)
+        # toggling a checkbox must not open the keyboard
         ui.focus = Id(0)
         ui.takesText = false
         ui.editsText = false
@@ -505,7 +505,7 @@ proc write(r: Rect; i: int) =
   if dirtyAt > 0 and ui.now - dirtyAt > 600: flush()
 
 proc head(r: Rect; i: int; large: bool) =
-  ## The column's own row: back to the list, larger, what can be done with the note, away.
+  ## Header of the panel: back, expand, menu, close.
   let b = dp(38)
   var x = r.x
   var e = r.x + r.w
@@ -534,13 +534,13 @@ proc head(r: Rect; i: int; large: bool) =
   say(x + dp(6), midY(rect(x, r.y, dp(10), b), st), words, pal.ink, st, w = max(dp(10), e - x - dp(10)))
 
 proc notesColumn*(r: Rect; large: bool) =
-  ## The notes in `r`: their list, or the open note; `large`: both, side by side.
+  ## Draws the notes in `r`: list or editor. `large` = both side by side.
   if not swept: sweep()
   roundRect(r, dpf(12), pal.card)
   var i = if noteId > 0: noteOf(noteId) else: -1
   if noteId > 0 and i < 0: noteId = 0
   let a = rect(r.x + dp(12), r.y + dp(8), r.w - dp(24), r.h - dp(16))
-  # (the column, or anything in it, pressed: what is typed is the app's)
+  # panel was touched: take the keyboard focus from the page
   if ui.pressed and mouseIn(r): takeKeys()
   head(rect(a.x, a.y, a.w, dp(38)), i, large)
   let body = rect(a.x, a.y + dp(46), a.w, a.h - dp(46))
@@ -561,17 +561,17 @@ proc notesColumn*(r: Rect; large: bool) =
   else: list(body)
 
 proc notesGone*() =
-  ## (the notes away: what was written is kept)
+  ## panel closed: save the note
   flush()
 
-# ---- its menus ------------------------------------------------------------------------------------------
+# ---- menus -------------------------------------------------------------------------------------------------
 
 proc textOf(n: Note): string =
   let t = nameOf(n)
   t & "\n" & (if n.url.len > 0: n.url & "\n" else: "") & "\n" & n.text.replace(Gap, " ")
 
 proc noteMenus*() =
-  ## What can be done with a note, with a picture in it, what can be put in it; what came from pages taken in.
+  ## Menus for notes and images, and handling of content sent from pages.
   takeIn()
   popupMenu "qaws:note":
     let i = noteOf(menuOf)

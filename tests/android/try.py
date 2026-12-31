@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Qaws tried on a device or an emulator, by itself:  python3 tests/android/try.py build/qaws-VERSION-x86_64.apk
+"""Smoke test on a device or emulator: python3 tests/android/try.py build/qaws-VERSION-x86_64.apk
 
-For a build with DEBUG=1, which says what it does in Android's log. A page is opened and must be drawn; it answers a
-press; it draws in 3D (WebGL); a film plays (VP9 and H.264, through the device's decoder); a key for a protected one can be asked for; the pages
-are in isolated processes; none fell over. Says what did not, and ends with 1. Needs adb and, for the films, ffmpeg.
+Needs a build with DEBUG=1, which writes to the Android log. Checks that a page is drawn, reacts to a tap, renders WebGL
+and plays VP9 and H.264 with the device's decoder, that a DRM key can be requested, that pages run in isolated processes
+and that nothing crashed. Prints the failed checks and exits with 1. Needs adb, and ffmpeg for the videos.
 
 Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net"""
 import http.server, os, re, shutil, subprocess, sys, tempfile, threading, time
 
 ID, PORT = "net.foxoman.qaws", 8399
-SLOW = float(os.environ.get("SLOW", "1"))                       # (an emulator with no KVM: SLOW=6)
+SLOW = float(os.environ.get("SLOW", "1"))                       # emulator without KVM: SLOW=6
 told, asked = [], threading.Event()
 
 PAGE = b"""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Try</title>
@@ -94,4 +94,4 @@ l = log()
 must("FATAL EXCEPTION" not in l and "QAWS < gone" not in l and "signal " not in l, "nothing fell over")
 if bad:
     print("\n".join([x for x in l.splitlines() if re.search(r"QAWS < (gone|trouble|error)|FATAL|Error|\tat ", x) and "settings" not in x][-60:]))
-    sys.exit("did not: " + ", ".join(bad))
+    sys.exit("failed: " + ", ".join(bad))

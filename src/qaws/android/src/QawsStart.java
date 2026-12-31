@@ -6,15 +6,14 @@ import android.content.ContentValues;
 import android.database.Cursor;
 import android.net.Uri;
 
-/** Begins the engine as the app's process begins -- Android makes a process's providers before anything
- *  else of it --: Firefox's libraries load on their own thread while the window is made, and the first page
- *  asks the network sooner. It provides nothing.
+/** Starts the engine with the app process. Content providers are created before everything else, so the engine
+ *  libraries load on their own thread while the window is created. It does not provide any content.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 public final class QawsStart extends ContentProvider {
   @Override public boolean onCreate() {
     try {
-      // (only for someone who opens Qaws: not when another app reads a file it was given)
+      // only if the user opens the app, not when another app reads a shared file
       ActivityManager.RunningAppProcessInfo now = new ActivityManager.RunningAppProcessInfo();
       ActivityManager.getMyMemoryState(now);
       if (now.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) Qaws.early(getContext().getApplicationContext() == null ? getContext() : getContext().getApplicationContext());

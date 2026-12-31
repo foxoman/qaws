@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""What a release holds, from what was built:  python3 tools/release.py DIST
+"""Collects the files of a release: python3 tools/release.py DIST
 
-DIST gets the APK, the bundle for Google Play when it was built, the library with its functions' names (to read a
-crash report with), and update.json -- what Qaws on a device reads to know of a newer one: the version, what is
-new in a few lines, where the package is, how large it is and its SHA-256.
+Copies to DIST: the APK, the Google Play bundle if it was built, the native library with symbols for reading crash
+reports, and update.json, which the app downloads to find a new version (version, what is new, APK URL, size and
+SHA-256).
 
-  --check   only that the version is the same everywhere it is written, and the changelog begins with it
+--check   only checks that the version is the same in all files and at the top of the changelog
 
 Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net"""
 import hashlib, json, os, re, shutil, sys, zipfile
@@ -19,13 +19,13 @@ version = re.search(r'^  Version\* = "(.*)"', state, re.M).group(1)
 home = re.search(r'^  Home\* = "(.*)"', state, re.M).group(1)
 
 def notes():
-    """This version's part of the changelog."""
+    """Changelog section of this version."""
     m = re.search(r"^## %s\b[^\n]*\n(.*?)(?=^## |\Z)" % re.escape(version), text("CHANGELOG.md"), re.M | re.S)
-    if not m: sys.exit("CHANGELOG.md has nothing on " + version)
+    if not m: sys.exit("CHANGELOG.md has no entry for " + version)
     return m.group(1).strip()
 
 def told(n):
-    """... its headings alone, for the card on the device: what is in them is on the release's page."""
+    """Only its headings, shown in the app. The full text is on the release page."""
     h = [l.strip() for l in n.splitlines() if l and l[0] not in "-# \t"]
     s = ""
     for l in h:
@@ -38,7 +38,7 @@ def check():
     for f, r in other.items():
         v = re.search(r, text(*f.split("/")), re.M).group(1)
         if v != version: sys.exit("%s says %s, state.nim %s" % (f, v, version))
-    if not told(notes()): sys.exit("the changelog's part has no headings to tell of")
+    if not told(notes()): sys.exit("the changelog entry has no headings")
     print("version", version)
 
 def main():
@@ -66,8 +66,8 @@ def main():
         json.dump({"version": version, "notes": told(n), "page": "%s/releases/tag/v%s" % (home, version), "files": files}, f, ensure_ascii=False, indent=1)
     a = files["arm64-v8a"]
     with open(os.path.join(dist, "notes.md"), "w", encoding="utf-8") as f:
-        f.write(n + "\n\n---\n\n**Install:** `qaws-%s-arm64.apk` (%.0f MB), on Android 8 or newer. It installs over the Qaws you have; one that is "
-                "1.3.0 or newer finds this by itself.\nThe `.aab` is for Google Play, not to install.\n\nSHA-256 of the APK: `%s`\n" % (version, a["size"] / 1e6, a["sha256"]))
+        f.write(n + "\n\n---\n\n**Install:** download `qaws-%s-arm64.apk` (%.0f MB) for Android 8 or newer. It updates an existing installation, "
+                "and Qaws 1.3.0 or newer also finds it by itself.\nThe `.aab` file is only for Google Play.\n\nSHA-256 of the APK: `%s`\n" % (version, a["size"] / 1e6, a["sha256"]))
     for f in sorted(os.listdir(dist)): print("%12d  %s" % (os.path.getsize(os.path.join(dist, f)), f))
 
 main()

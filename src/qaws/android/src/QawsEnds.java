@@ -13,15 +13,14 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
-/** Why Qaws, or a process of its pages, ended before: Android keeps the last few times with the reason (11 and newer).
- *  Read only when the diagnostics are copied, and sent to nobody: a fault that comes once a week on one device is found
- *  by what was written down as it came.
+/** Exit reasons of the app and its page processes from Android (11 and newer). Read only for the diagnostics and
+ *  never sent. It helps to find rare crashes that I cannot reproduce.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 final class QawsEnds {
   private static final long Week = 7L * 86400_000;
 
-  /** Did it end by itself, not because the person or an update ended it? */
+  /** True if it was a crash or a kill, not a normal exit or an update. */
   private static boolean bad(ApplicationExitInfo x) {
     int why = x.getReason();
     return fell(x) || why == ApplicationExitInfo.REASON_CRASH || why == ApplicationExitInfo.REASON_CRASH_NATIVE
@@ -29,7 +28,7 @@ final class QawsEnds {
         || why == ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE;
   }
 
-  /** (a fault in the native code is written down by the app's own hand first, which then ends it with the signal's number) */
+  /** The native crash handler of the app exits with the signal number as status, so Android reports a normal exit. */
   private static boolean fell(ApplicationExitInfo x) {
     int s = x.getStatus();
     return x.getReason() == ApplicationExitInfo.REASON_EXIT_SELF && (s >= 4 && s <= 8 || s == 11);
@@ -59,7 +58,7 @@ final class QawsEnds {
     return ((ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE)).getHistoricalProcessExitReasons(c.getPackageName(), 0, 0);
   }
 
-  /** How many times the app itself fell in the last week. */
+  /** Number of app crashes in the last week. */
   static String count(Context c) {
     if (Build.VERSION.SDK_INT < 30) return "";
     int n = 0;
@@ -70,7 +69,7 @@ final class QawsEnds {
     return String.valueOf(n);
   }
 
-  /** The last ends, a line each, the newest first; what the newest fall left behind under them. */
+  /** Last exits, one per line, newest first, followed by the trace of the newest crash. */
   static String list(Context c) {
     if (Build.VERSION.SDK_INT < 30) return "Android tells this from version 11 on";
     StringBuilder b = new StringBuilder();
@@ -81,7 +80,7 @@ final class QawsEnds {
       for (ApplicationExitInfo x : all(c)) {
         boolean own = x.getProcessName().equals(c.getPackageName());
         if (fell == null && bad(x)) fell = x;
-        // (a page's process that Android took back is nothing out of the way: a few of them say enough)
+        // page processes killed for memory are normal, list only a few
         if (++n > 12 && !(own && bad(x))) continue;
         if (n > 40) break;
         String p = own ? "Qaws" : x.getProcessName().replace(c.getPackageName(), "").replaceAll("^:", "").replaceAll("(?:_disable_art_image_)?:org\\.mozilla.*", "");
@@ -97,7 +96,7 @@ final class QawsEnds {
     return b.toString().trim();
   }
 
-  /** What was going on in it then: the main thread where it did not answer, the names in the record of a crash. */
+  /** Trace: main thread for an ANR, or function names from a crash tombstone. */
   private static String trace(ApplicationExitInfo x) throws Exception {
     InputStream in = x.getTraceInputStream();
     if (in == null) return "";
@@ -115,7 +114,7 @@ final class QawsEnds {
           n++;
         }
       } else {
-        // (a record in Android's own form: its readable words, those that name a place in the code)
+        // the tombstone is a protobuf, so extract the readable strings that look like code locations
         byte[] a = new byte[65536];
         ByteArrayOutputStream o = new ByteArrayOutputStream();
         for (int k; (k = in.read(a)) > 0 && o.size() < 400_000; ) o.write(a, 0, k);

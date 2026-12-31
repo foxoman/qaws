@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The stores' pictures that are not the app itself: the icon without its round corners (a store rounds it) and the
-wide one over the page. What they show of the app is a picture of it.
+"""Store graphics: the icon without rounded corners, because stores round it themselves, and the feature graphic with a
+screenshot of the app.
 
-  pip install cairocffi pillow && python3 tools/storeart.py TABLET.png
+pip install cairocffi pillow && python3 tools/storeart.py TABLET.png
 
 Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net"""
 import math, os, sys
@@ -12,10 +12,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "fastlane", "metadata", "android", "en-US", "images")
 sys.argv, shot = sys.argv[:1], sys.argv[1]
 src = open(os.path.join(HERE, "appicon.py"), encoding="utf-8").read().split('make("icon.png"')[0]
-exec(compile(src.replace("__file__", repr(os.path.join(HERE, "appicon.py"))), "appicon.py", "exec"))      # (its `mark`)
+exec(compile(src.replace("__file__", repr(os.path.join(HERE, "appicon.py"))), "appicon.py", "exec"))      # import `mark` from appicon.py
 
 def picture(s):
-    """A cairo surface as a picture."""
+    """Converts a cairo surface to a PIL image."""
     return Image.frombuffer("RGBA", (s.get_width(), s.get_height()), bytes(s.get_data()), "raw", "BGRa", s.get_stride(), 1).copy()
 
 def ground(w, h):
@@ -30,11 +30,11 @@ s, c = ground(512, 512)
 mark(c, 256, 256, 330)
 picture(s).save(os.path.join(OUT, "icon.png"))
 
-W, H, K = 1024, 500, 2                       # (made twice as large, then down: clean edges)
+W, H, K = 1024, 500, 2                       # draw at 2x and scale down for smooth edges
 s, c = ground(W * K, H * K)
 mark(c, 112 * K, 150 * K, 104 * K)
 im = picture(s)
-# the app, its corner toward the middle
+# screenshot, with its corner toward the center
 a = Image.open(shot).convert("RGB")
 h = 430 * K; a = a.resize((a.width * h // a.height, h), Image.LANCZOS)
 m = Image.new("L", a.size, 0); ImageDraw.Draw(m).rounded_rectangle((0, 0, a.width - 1, a.height - 1), 16 * K, fill=255)

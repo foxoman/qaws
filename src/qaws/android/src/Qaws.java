@@ -36,31 +36,31 @@ import org.mozilla.geckoview.WebRequestError;
 import org.mozilla.geckoview.WebResponse;
 import org.retro.RetroGlue;
 
-/** Qaws' engine: Mozilla's GeckoView (Firefox's) for the browser's tabs. One GeckoRuntime; a
- *  GeckoSession a tab, its picture drawn into a surface under the app's own (QawsPage), its events
- *  told to the app as small JSON texts (`post`), the app's commands taken by `call`.
+/** GeckoView backend. One GeckoRuntime for the app and one GeckoSession per tab, drawn on a surface below the app
+ *  UI (QawsPage). Events go to the app as JSON (`post`), commands from the app arrive in `call`.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 public final class Qaws {
   private Qaws() { }
 
-  static final String EXT = "{5d1f0b52-6c1a-4b6e-9a3e-71c0a0a5b7e1}";   // (the built-in extension)
+  static final String EXT = "{5d1f0b52-6c1a-4b6e-9a3e-71c0a0a5b7e1}";   // built-in extension
   static final Handler ui = new Handler(Looper.getMainLooper());
   static final HashMap<String, Tab> tabs = new HashMap<String, Tab>();
   static Activity act;
-  static Context app;                              // (the app's, there before its window is)
+  static Context app;                              // application context, available before the window
   static GeckoRuntime runtime;
   static WebExtension own;
-  static WebExtension.Port back;                  // (its background page)
-  static JSONObject config = new JSONObject();    // (what the app set: speed, privacy, words)
-  static final HashMap<String, String> kept = new HashMap<String, String>();  // (rules, block, inject)
+  static WebExtension.Port back;                  // port to its background script
+  static JSONObject config = new JSONObject();    // settings from the app: speed, privacy, texts
+  static final HashMap<String, String> kept = new HashMap<String, String>();  // background script data: rules, block
+                                                                              // list, scripts
   static final HashMap<Integer, Asked> asked = new HashMap<Integer, Asked>();
   static int nextAsk = 1, nextWindow = 1;
 
-  /** Something the engine waits for the app to answer. */
+  /** Engine callback that waits for an answer from the app. */
   interface Asked { void answer(JSONObject a) throws Exception; }
 
-  /** A tab: its session, the surface it is drawn on, what is known of it. */
+  /** A tab: session, surface and state. */
   static final class Tab {
     String key = "";
     GeckoSession session;
@@ -70,18 +70,19 @@ public final class Qaws {
     GeckoSession.SelectionActionDelegate.Selection selection;
     org.mozilla.geckoview.MediaSession media;
     String profile = "", ua = "", url = "", find = "", title = "";
-    String local;                         // (a file of the device's it shows, whose bytes it was given)
-    String picture = "", pictured = "";   // (the file the page is kept in as it looks: "" for none; which page that is)
+    String local;                         // local file shown in the tab, loaded as data
+    String picture = "", pictured = "";   // snapshot file (empty = none), and the page it shows
     boolean priv, desktop, js = true, tracking = true, active, popup, full, painted;
-    boolean failed;                       // (what it shows is the app's word for why the page did not come)
-    boolean held, lost;                   // (it is not told that it lost the keyboard; it did, and does not know yet)
-    float zoom = 1f, atX, atY;            // (atX, atY: where it was last pressed)
+    boolean failed;                       // the tab shows an error page
+    boolean held, lost;                   // focus loss is hidden from the page for now, and whether it really lost the
+                                          // focus
+    float zoom = 1f, atX, atY;            // atX, atY: last touch position
     long atTime;
     final ArrayList<JSONObject> waiting = new ArrayList<JSONObject>();
-    final ArrayList<GeckoSession.PermissionDelegate.ContentPermission> perms = new ArrayList<GeckoSession.PermissionDelegate.ContentPermission>();   // (what its site may, as last told)
+    final ArrayList<GeckoSession.PermissionDelegate.ContentPermission> perms = new ArrayList<GeckoSession.PermissionDelegate.ContentPermission>();   // last reported permissions of the site
   }
 
-  // ---- told to the app ----------------------------------------------------------------------------
+  // ---- events to the app --------------------------------------------------------------------------
 
   static JSONObject j(Object... kv) {
     JSONObject o = new JSONObject();
@@ -97,7 +98,7 @@ public final class Qaws {
     post("trouble", j("where", where, "what", String.valueOf(x)));
   }
 
-  /** `a` waits for the app's answer: its number, told with what is asked. */
+  /** Stores callback `a` and returns its id, which is sent with the prompt. */
   static int ask(Asked a) {
     synchronized (asked) {
       int id = nextAsk++;
@@ -108,14 +109,14 @@ public final class Qaws {
 
   static boolean cfg(String name, boolean or) { return config.optBoolean(name, or); }
 
-  // ---- the runtime --------------------------------------------------------------------------------
+  // ---- runtime ------------------------------------------------------------------------------------
 
-  /** Speed's settings, given to the engine before it starts (its own configuration file). */
+  /** Writes the speed settings to the GeckoView config file, which is read at engine start. */
   static String startFile(Context c) {
     try {
       JSONObject prefs = config.optJSONObject("prefs");
       if (prefs == null || prefs.length() == 0) return null;
-      // (its crash reporter off: Qaws sends Mozilla nothing, and it would be a process of its own -- manifest.txt)
+      // crash reporter off: Qaws sends nothing to Mozilla, and it would be one more process (manifest.txt)
       StringBuilder b = new StringBuilder("env:\n  MOZ_CRASHREPORTER_DISABLE: \"1\"\nprefs:\n");
       Iterator<String> it = prefs.keys();
       while (it.hasNext()) {
@@ -152,10 +153,10 @@ public final class Qaws {
     return m == 0 ? GeckoRuntimeSettings.ALLOW_ALL : m == 1 ? GeckoRuntimeSettings.HTTPS_ONLY_PRIVATE : GeckoRuntimeSettings.HTTPS_ONLY;
   }
 
-  static boolean met;                              // (the app's window has come for the engine)
-  static String begunWith = "";                    // (the settings it was made with, as text)
+  static boolean met;                              // the activity is connected to the engine
+  static String begunWith = "";                    // settings used for the start, as text
 
-  /** What the engine was told last, kept: the next start has it before the app's own part is there. */
+  /** Saves the last settings, so the next start can use them before the app code runs. */
   static File keptConfig(Context c) { return new File(c.getFilesDir(), "engine.json"); }
 
   static String read(File f) {
@@ -181,13 +182,13 @@ public final class Qaws {
     }}).start();
   }
 
-  /** The engine begun as the app's process is (QawsStart), with what it was told the last time: its own
-   *  threads load it while the app's window is made -- not after it. */
+  /** Starts the engine together with the process (QawsStart) with the saved settings, so its threads load it while
+   *  the window is created. */
   static void early(Context c) {
     File mark = new File(c.getFilesDir(), "early");
-    // (the last time it did not come to its end: this once in the old order)
+    // the last start failed: use the slower order once
     if (mark.exists()) { mark.delete(); return; }
-    // (kept by an older Qaws, which told its engine other things: this once in the old order too)
+    // settings saved by another version: use the slower order once
     try {
       if (keptConfig(c).lastModified() < c.getPackageManager().getPackageInfo(c.getPackageName(), 0).lastUpdateTime) return;
     } catch (Throwable x) { return; }
@@ -201,15 +202,14 @@ public final class Qaws {
     } catch (Throwable x) { trouble("early start", x); }
   }
 
-  // ---- how finely pages are drawn ----
-  // The screen's own points, 160 of them an inch for each of a page's; where the screen has become another since
-  // the engine began, that one's; and for "Smoother" in the settings 85 of 100 of them each way -- a quarter less
-  // to draw --, the page's surface as much smaller and spread over its place by the screen's own hardware.
+  // ---- render resolution ---- CSS pixels are 160 per inch, scaled to the density of the current screen. A foldable
+  // can change it while the engine runs. The "Smoother" setting renders 85% in both directions, about 25% fewer pixels,
+  // and the display hardware scales the surface up.
   static int dpi, dpiFirst;
 
   static String points(Context a) {
     if (dpiFirst == 0) dpi = dpiFirst = a.getResources().getConfiguration().densityDpi;
-    // (not with a screen reader: it is told where things are in the screen's own points)
+    // not with a screen reader, because it needs real screen coordinates
     android.view.accessibility.AccessibilityManager m = (android.view.accessibility.AccessibilityManager) a.getSystemService(Context.ACCESSIBILITY_SERVICE);
     QawsPage.less = cfg("less", false) && !(m != null && m.isTouchExplorationEnabled()) ? 0.85f : 1f;
     return QawsPage.less == 1f && dpi == dpiFirst ? "-1.0" : String.valueOf(dpi / 160f * QawsPage.less);
@@ -217,7 +217,7 @@ public final class Qaws {
 
   private static String pointsNow = "";
 
-  /** (the pages with it, where they are: the engine asks how fine the screen is once for a page) */
+  /** scale it for each page, because the engine reads the density only once */
   static void points() {
     float was = QawsPage.less;
     String p = points(app);
@@ -228,13 +228,13 @@ public final class Qaws {
     if (was != QawsPage.less) for (Tab t : tabs.values()) if (t.page != null) t.page.fit();
   }
 
-  /** The app's window is there: the engine made, if it is not yet; then all that needs the window. */
+  /** The activity is ready: create the runtime if needed, then everything that needs a window. */
   static void start(Activity a) {
     if (met) return;
     met = true;
     act = a;
-    // (the keyboard is asked for by a box, never by the system: a page has the keys, and Android on a large
-    // screen opened the keyboard for it each time one came back to Qaws)
+    // Only text fields open the keyboard. On large screens Android opened it every time the app came back, because a
+    // page has the focus.
     a.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         | android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED);
     String now = config.toString();
@@ -244,10 +244,10 @@ public final class Qaws {
     keep(a.getApplicationContext(), now);
     ui.postDelayed(new Runnable() { public void run() { new File(act.getFilesDir(), "early").delete(); } }, had ? 4000 : 0);
     QawsScreen.smooth(a, cfg("smooth", true));
-    // (a phone shut or unfolded, a screen set larger: its size and how fine it is, told when Android has them)
+    // foldable or display size change: send the new size and density
     app.registerComponentCallbacks(new android.content.ComponentCallbacks() {
       @Override public void onConfigurationChanged(android.content.res.Configuration c) {
-        // (as it is handed over: the window's own resources may still be the old ones)
+        // use the new configuration, the resources of the activity can still have the old values
         if (c.densityDpi == dpi || c.densityDpi <= 0) return;
         dpi = c.densityDpi;
         post("shape", j());
@@ -255,7 +255,7 @@ public final class Qaws {
       }
       @Override public void onLowMemory() { }
     });
-    // (left for another app, or for the list of them: how its pages look is taken while they are still on the screen)
+    // app loses the focus: take the page snapshots while they are still visible
     a.getApplication().registerActivityLifecycleCallbacks(new android.app.Application.ActivityLifecycleCallbacks() {
       @Override public void onActivityPaused(Activity x) {
         if (x == act) for (Tab t : tabs.values()) if (t.page != null && t.active) t.page.leave(null);
@@ -270,8 +270,8 @@ public final class Qaws {
     post("ready", j("version", org.mozilla.geckoview.BuildConfig.MOZILLA_VERSION));
   }
 
-  /** The engine keeps its own scripts ready made, and goes by its version for whether they still hold; Qaws's build
-   *  mends one of them (tools/engine.py), so those kept from before this Qaws was installed are thrown away. */
+  /** The engine caches compiled scripts by its version number. My build changes one of them (tools/engine.py), so
+   *  delete the cache after an app update. */
   private static void freshScripts(Context a) {
     long since = new File(a.getPackageCodePath()).lastModified();
     File[] homes = new File(a.getFilesDir(), "mozilla").listFiles();
@@ -279,7 +279,7 @@ public final class Qaws {
     for (File h : homes) {
       File[] kept = new File(h, "startupCache").listFiles();
       if (kept == null) continue;
-      for (File f : kept) if (f.getName().startsWith("s") && f.lastModified() < since) f.delete();     // (scriptCache, startupCache)
+      for (File f : kept) if (f.getName().startsWith("s") && f.lastModified() < since) f.delete();     // scriptCache, startupCache
     }
   }
 
@@ -288,21 +288,23 @@ public final class Qaws {
     QawsHelp.set(a);
     GeckoRuntimeSettings.Builder b = new GeckoRuntimeSettings.Builder()
         .aboutConfigEnabled(true)
-        .extensionsWebAPIEnabled(true)            // (addons.mozilla.org's own Install button works)
-        // (a process for the add-ons, some 45 MB, once there is one: Qaws's own small part needs none)
+        .extensionsWebAPIEnabled(true)            // install button on addons.mozilla.org
+        // Separate add-on process (about 45 MB), only if an add-on is installed. The built-in extension does not need
+        // it.
         .extensionsProcessEnabled(cfg("addons", true))
         .javaScriptEnabled(cfg("js", true))
         .webFontsEnabled(cfg("webfonts", true))
         .enterpriseRootsEnabled(cfg("roots", false))
-        .remoteDebuggingEnabled(false)            // (its far end is not in Qaws's engine: tools/engine.py)
+        .remoteDebuggingEnabled(false)            // the developer tools server is not in this engine build:
+                                                  // tools/engine.py
         .consoleOutput(false)
         .forceUserScalableEnabled(cfg("alwayszoom", true))
         .globalPrivacyControlEnabled(cfg("gpc", true))
         .loginAutofillEnabled(cfg("logins", true))
         .lowMemoryDetection(true)
-        // Pages run in Android's isolated processes: one that a page has broken into reaches nothing of the
-        // device, nor of Qaws. They start from a process that has the engine loaded already (Android 10 on), and
-        // so share its memory. What films need comes to them through this process (tools/engine.py).
+        // Pages run in isolated processes, so a compromised page has no access to the device or to the app's data. They
+        // are forked from an app zygote with the engine already loaded (Android 10 and newer), which shares memory.
+        // Video decoding goes through the app process (tools/engine.py).
         .isolatedProcessEnabled(cfg("isolated", true))
         .appZygoteProcessEnabled(cfg("isolated", true))
         .preferredColorScheme(scheme())
@@ -331,8 +333,8 @@ public final class Qaws {
     String file = startFile(a);
     if (file != null) b.configFilePath(file);
     GeckoRuntimeSettings settings = b.build();
-    // (the sites one signs in to have a process of their own, the rest share a few: an ad's frame does not start
-    // a process while its page loads)
+    // Only sites with a login get their own process, the others share a few. Otherwise every ad frame would start one
+    // during page load.
     settings.setWebContentIsolationStrategy(cfg("isolate", false) ? GeckoRuntimeSettings.STRATEGY_ISOLATE_EVERYTHING
                                                                   : GeckoRuntimeSettings.STRATEGY_ISOLATE_HIGH_VALUE);
     freshScripts(a);
@@ -382,9 +384,8 @@ public final class Qaws {
     runtime.warmUp();
   }
 
-  // ---- the list of what is kept out, not in the way of a start ----
-  // (the engine keeps the rules itself: told of them as they were the last time, it would only look them all up
-  // while the first page waits for it. Then it is asked later)
+  // ---- block list, loaded after the start ---- The engine keeps the rules between runs. Sending them again at start
+  // would delay the first page, so they are only checked later.
   private static android.content.SharedPreferences mine() { return app.getSharedPreferences("qaws", 0); }
 
   private static String withVersion(String text) {
@@ -405,7 +406,7 @@ public final class Qaws {
     if (back == null || own == null || own.metaData == null || own.metaData.baseUrl == null) return;
     String s;
     synchronized (kept) { s = kept.get("block"); }
-    if (s != null && asRuled(s)) tellBack(s);                        // (are they still there?)
+    if (s != null && asRuled(s)) tellBack(s);                        // check if they are still set
     if (s == null || !s.contains("\"on\":true")) return;
     String id = own.metaData.baseUrl.replace("moz-extension://", "").replace("/", "");
     GeckoPreferenceController.getGeckoPref("extensions.dnr.lastStoreUpdateTag." + id).accept(p -> {
@@ -419,10 +420,10 @@ public final class Qaws {
     try { back.postMessage(new JSONObject(text)); } catch (Throwable x) { trouble("rules", x); }
   }
 
-  // ---- a tab ----------------------------------------------------------------------------------------
+  // ---- tabs ---------------------------------------------------------------------------------------
 
-  /** Whether the site of `url` is told this is a computer: as the person set it for that site, else
-   *  as for all of them. (A few refuse a tablet that says it is a computer: Netflix.) */
+  /** Returns true for a desktop user agent: the site setting, else the global one. Some sites, like Netflix, reject
+   *  a tablet that claims to be a desktop. */
   static boolean asComputer(String url) {
     if (url != null && url.startsWith("http")) {
       if (listed("tablet", url)) return false;
@@ -444,7 +445,7 @@ public final class Qaws {
     return false;
   }
 
-  /** The browser the site of `url` is told this is, as that one's own line; "" for this one's (names.nim). */
+  /** User agent string for the site of `url` (empty = Qaws), see names.nim. */
   static String seenAs(String url) {
     JSONObject n = config.optJSONObject("names");
     if (n == null || url == null || !url.startsWith("http")) return "";
@@ -462,7 +463,7 @@ public final class Qaws {
     return best;
   }
 
-  /** The tab's name for the site it goes to, before it goes there. */
+  /** Sets the user agent of the tab before it loads `url`. */
   static void name(Tab t, String url) {
     if (t.session == null || url == null || !url.startsWith("http")) return;
     String as = seenAs(url);
@@ -484,8 +485,8 @@ public final class Qaws {
         .suspendMediaWhenInactive(false)
         .fullAccessibilityTree(false)
         .userAgentMode(t.desktop ? GeckoSessionSettings.USER_AGENT_MODE_DESKTOP : GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
-        // (a page as wide as it is laid out, in a split too: a tablet's is a laptop's already, so a
-        // desktop's page needs only the desktop's name, not a width of its own)
+        // Only the user agent changes. The viewport keeps the real width, because a tablet is already as wide as a
+        // laptop.
         .viewportMode(GeckoSessionSettings.VIEWPORT_MODE_MOBILE);
     if (t.profile.length() > 0) b.contextId(t.profile);
     if (t.ua.length() > 0) b.userAgentOverride(t.ua);
@@ -495,8 +496,8 @@ public final class Qaws {
     return s;
   }
 
-  /** A window the engine asks for -- a page's, an extension's popup --: a tab of the same profile,
-   *  its session given back unopened (the engine opens it, `window.opener` kept). */
+  /** New window requested by the engine (window.open or an extension popup). Returns an unopened session with the
+   *  same profile, the engine opens it and keeps `window.opener`. */
   static Tab window(Tab from, String url, String why) {
     Tab t = new Tab();
     t.key = (why.equals("popup") ? "x" : "w") + (nextWindow++);
@@ -516,7 +517,7 @@ public final class Qaws {
 
   private static android.view.accessibility.AccessibilityManager readers;
 
-  /** Told as a screen reader, or another helper that reads the screen, is turned on. */
+  /** Called when a screen reader or a similar service is turned on. */
   static android.view.accessibility.AccessibilityManager readers() {
     if (readers == null) {
       readers = (android.view.accessibility.AccessibilityManager) app.getSystemService(Context.ACCESSIBILITY_SERVICE);
@@ -528,11 +529,11 @@ public final class Qaws {
     return readers;
   }
 
-  /** Its surface made and given to the app's layout. */
+  /** Creates the surface view and adds it to the layout. */
   static void show(Tab t) {
     if (t.page != null || act == null) return;
     t.page = new QawsPage(act, t);
-    t.session.getTextInput().setView(t.page);     // (the on-screen keyboard types into this view)
+    t.session.getTextInput().setView(t.page);     // view for keyboard input
     t.page.take(t.session.acquireDisplay());
     RetroGlue.view(act, "qaws:" + t.key, t.page);
   }
@@ -578,12 +579,12 @@ public final class Qaws {
     if (!back && url.length() > 0) load(t, url);
   }
 
-  static boolean loaded;                           // (a page was asked for since the app began)
+  static boolean loaded;                           // a page was requested since the start
 
   static void load(final Tab t, final String url) {
     name(t, url);
     if (url.startsWith("content:")) {
-      // (the engine reads a PDF of the device's itself; what else it can show it is handed)
+      // The engine can open a local PDF by itself, other file types are passed as data.
       final String[] kind = {QawsFiles.shown(act, url)};
       if (kind[0].length() > 0) {
         new Thread(() -> {
@@ -599,13 +600,13 @@ public final class Qaws {
       }
     }
     GeckoSession.Loader l = new GeckoSession.Loader().uri(url);
-    // (a link from another app, or a new tab, as the app begins: the add-ons begin once it is there)
+    // started from a link or with a new tab: load the add-ons after the page
     if (!loaded) l.appLinkLaunchType(GeckoSession.APP_LINK_LAUNCH_TYPE_COLD);
     loaded = true;
     t.session.load(l);
   }
 
-  /** The address a page goes by: a file's own, not its bytes. */
+  /** URL for the UI: the file URL instead of the data. */
   static String named(Tab t, String url) {
     if (url == null) return "";
     if (!url.startsWith("data:")) {
@@ -615,7 +616,7 @@ public final class Qaws {
     return t.local != null ? t.local : url.length() > 4096 ? url.substring(0, 4096) : url;
   }
 
-  /** Let go of, its history and its place kept. */
+  /** Closes the session and keeps its history and scroll position. */
   static void sleep(Tab t) {
     if (t.session == null) return;
     try {
@@ -635,8 +636,8 @@ public final class Qaws {
     t.selection = null;
   }
 
-  /** A closed page's ties to Qaws undone: the engine keeps a little of each page it closes until the app ends, and
-   *  with these its view, its tab and all it was told would stay as well. */
+  /** Removes all delegates of a closed session. The engine keeps a small part of each closed session until the app
+   *  ends, and these references would keep the view and the tab in memory too. */
   private static void quiet(Tab t) {
     GeckoSession s = t.session;
     s.getTextInput().setView(null);
@@ -655,7 +656,7 @@ public final class Qaws {
     s.setTranslationsSessionDelegate(null);
   }
 
-  /** The page's own script (assets/qaws/content.js): its icon, its color, what it found. */
+  /** Messages from the content script (assets/qaws/content.js): favicon, color, results. */
   static void attach(final Tab t) {
     if (own == null || t.session == null) return;
     t.session.getWebExtensionController().setMessageDelegate(own, new WebExtension.MessageDelegate() {
@@ -683,7 +684,7 @@ public final class Qaws {
     try { t.port.postMessage(o); } catch (Throwable x) { trouble("page script", x); }
   }
 
-  /** An address of the device's or of the engine's own, not of the web's: none that a page gives is gone to. */
+  /** True for local and internal URLs. Pages may not open them. */
   static boolean inner(String url) {
     if (url == null) return false;
     String l = url.trim().toLowerCase(java.util.Locale.ROOT);
@@ -694,15 +695,15 @@ public final class Qaws {
 
   private static boolean ofWeb(String url) { return url != null && (url.startsWith("http:") || url.startsWith("https:")); }
 
-  /** ... an address a page of the web's has given: "" for one of those. */
+  /** Returns `url` if a web page may open it, else empty. */
   static String given(String url, String by) { return url == null || (inner(url) && ofWeb(by)) ? "" : url; }
 
   static String esc(String s) {
     return s.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;").replace("'", "&#39;");
   }
 
-  /** The page shown for one that could not be: the app's words for why, Try again, and -- a
-   *  certificate that cannot be trusted, a site with no https -- going on all the same. */
+  /** Error page with the reason and a retry button. For a bad certificate or a missing https it has an option to
+   *  continue. */
   static String errorPage(String url, WebRequestError e) {
     JSONObject words = config.optJSONObject("errors");
     if (words == null) words = new JSONObject();
@@ -765,15 +766,15 @@ public final class Qaws {
       @Override public void onCanGoForward(GeckoSession g, boolean can) { post("fwd?", j("k", t.key, "can", can)); }
       @Override public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession g, LoadRequest r) {
         String l = r.uri == null ? "" : r.uri.toLowerCase();
-        // (a file the engine opens itself, a PDF sent as one to keep, is asked for without a name)
+        // no name given: the engine opens a downloaded PDF this way
         if (l.length() == 0) return GeckoResult.fromValue(AllowOrDeny.ALLOW);
         if (l.startsWith("http:") || l.startsWith("https:") || l.startsWith("about:") || l.startsWith("data:") ||
             l.startsWith("blob:") || l.startsWith("moz-extension:") || l.startsWith("resource:") ||
             l.startsWith("file:") || l.startsWith("content:") || l.startsWith("javascript:") || l.startsWith("view-source:")) {
-          // (the engine keeps the web from the device's files and its own pages; so does this. An add-on's page may
-          // stand in for one it blocks)
+          // Block links from web pages to local files and internal pages, the engine does this too. An add-on page can
+          // replace a page it blocked.
           if (!r.isDirectNavigation && ofWeb(r.triggerUri) && inner(r.uri) && !l.startsWith("javascript:") && !l.startsWith("moz-extension:")) return GeckoResult.fromValue(AllowOrDeny.DENY);
-          // (a link out of a pinned tab's site: the app may show it in a peek instead)
+          // link that leaves the site of a pinned tab: the app can open it in a peek
           if (r.target != TARGET_WINDOW_NEW && r.hasUserGesture && !r.isRedirect && !r.isDirectNavigation &&
               t.page != null && t.page.holdOut.length() > 0 && !sameSite(r.uri, t.page.holdOut)) {
             post("leaves", j("k", t.key, "url", r.uri));
@@ -782,12 +783,12 @@ public final class Qaws {
           if (r.target != TARGET_WINDOW_NEW) name(t, r.uri);
           return GeckoResult.fromValue(AllowOrDeny.ALLOW);
         }
-        post("other", j("k", t.key, "url", r.uri, "tapped", r.hasUserGesture));   // (mail, phone, maps, a store)
+        post("other", j("k", t.key, "url", r.uri, "tapped", r.hasUserGesture));   // mailto, tel, maps, store
         return GeckoResult.fromValue(AllowOrDeny.DENY);
       }
       @Override public GeckoResult<GeckoSession> onNewSession(GeckoSession g, String url) {
         try { return GeckoResult.fromValue(window(t, url, "window").session); } catch (Throwable x) { trouble("window", x); }
-        return null;                                   // (no window: the page is told so)
+        return null;                                   // no window: the page gets null
       }
       @Override public GeckoResult<String> onLoadError(GeckoSession g, String url, WebRequestError e) {
         t.failed = true;
@@ -813,13 +814,13 @@ public final class Qaws {
         post("secure", j("k", t.key, "ok", i.isSecure, "none", t.failed, "excused", i.isException, "host", i.host == null ? "" : i.host, "by", by));
       }
       @Override public void onSessionStateChange(GeckoSession g, GeckoSession.SessionState st) {
-        // (a file's bytes would be in it: that one is read again)
+        // do not save the state of a file tab, it would contain the whole file. It is read again.
         t.state = t.local != null ? null : st;
       }
     });
     s.setContentDelegate(new GeckoSession.ContentDelegate() {
       @Override public void onTitleChange(GeckoSession g, String title) {
-        // (the words of a page that could not come are not its name: the tab keeps the one it has)
+        // keep the old title, not the one of the error page
         if (!t.failed) {
           post("title", j("k", t.key, "title", title == null ? "" : title));
           t.title = title == null ? "" : title;
@@ -833,8 +834,7 @@ public final class Qaws {
         return r;
       }
       @Override public void onFullScreen(GeckoSession g, boolean full) { t.full = full; post("full", j("k", t.key, "on", full)); }
-      // (the first says that the engine draws into the surface -- an empty page, too: black, until there is one;
-      // the second that something of the page is there)
+      // onFirstComposite comes first, also for an empty page (black). onFirstContentfulPaint means real content.
       @Override public void onFirstComposite(GeckoSession g) { post("composite", j("k", t.key)); }
       @Override public void onFirstContentfulPaint(GeckoSession g) { painted(t); }
       @Override public void onPaintStatusReset(GeckoSession g) { post("unpaint", j("k", t.key)); }
@@ -842,7 +842,7 @@ public final class Qaws {
       @Override public void onPreviewImage(GeckoSession g, String url) { post("preview", j("k", t.key, "url", url)); }
       @Override public void onPointerIconChange(GeckoSession g, android.view.PointerIcon icon) { QawsPad.icon(t, icon); }
       @Override public void onContextMenu(GeckoSession g, int x, int y, ContextElement e) {
-        // (Gecko says where in the page's own points: the press itself is known in the screen's)
+        // The engine reports CSS pixels, so use the touch position from the view.
         if (android.os.SystemClock.uptimeMillis() - t.atTime < 5000) { x = (int) t.atX; y = (int) t.atY; }
         else { x = Math.round(x / QawsPage.less); y = Math.round(y / QawsPage.less); }
         post("menu", j("k", t.key, "x", x, "y", y, "link", given(e.linkUri, e.baseUri),
@@ -910,7 +910,7 @@ public final class Qaws {
     } catch (Throwable e) { return true; }
   }
 
-  /** The pages a tab has been at, ten each way of the one it shows: {"at": which, "l": [[number, title, address]...]}. */
+  /** Back and forward list, up to ten entries each way: {"at": index, "l": [[number, title, url]...]}. */
   static String past(Tab t) {
     if (t == null || t.state == null) return "";
     try {
@@ -930,7 +930,7 @@ public final class Qaws {
     post("gone", j("k", t.key, "how", how));
   }
 
-  // ---- settings while it runs -----------------------------------------------------------------------
+  // ---- settings at runtime ------------------------------------------------------------------------
 
   static void apply() {
     if (runtime == null) return;
@@ -966,19 +966,19 @@ public final class Qaws {
       else if (v instanceof Integer) l.add(GeckoPreferenceController.SetGeckoPreference.setIntPref(k, (Integer) v, at));
       else if (v instanceof String) l.add(GeckoPreferenceController.SetGeckoPreference.setStringPref(k, (String) v, at));
     }
-    // (kept in the engine's own profile: told again only when one of them, or the engine, has changed)
+    // Saved in the engine profile, so send them only if they or the engine version changed.
     final String mark = p.toString() + org.mozilla.geckoview.BuildConfig.MOZ_APP_BUILDID;
     final android.content.SharedPreferences kept = app.getSharedPreferences("qaws", 0);
     if (mark.equals(kept.getString("prefs", ""))) return;
     if (l.size() > 0) GeckoPreferenceController.setGeckoPrefs(l).accept(r -> kept.edit().putString("prefs", mark).apply(), x -> trouble("speed settings", x));
   }
 
-  // ---- the app's commands ---------------------------------------------------------------------------
+  // ---- commands from the app ----------------------------------------------------------------------
 
   static String num(String[] a, int i) { return a.length > i ? a[i] : ""; }
 
-  /** What the app asks (src/qaws/engine.nim). An answer at once is what is already known; the rest
-   *  comes as events. Everything of the engine's runs on the main thread. */
+  /** Commands from the app (src/qaws/engine.nim). The return value is only for data that is already known,
+   *  everything else comes as an event. Engine calls run on the main thread. */
   public static String call(final Activity a, final String what, final String[] args) {
     final String key = num(args, 0), arg = num(args, 1), arg2 = num(args, 2);
     if (what.equals("state")) {
@@ -999,7 +999,7 @@ public final class Qaws {
       android.content.pm.ShortcutManager m = a.getSystemService(android.content.pm.ShortcutManager.class);
       return m != null && m.isRequestPinShortcutSupported() ? "1" : "";
     }
-    // (opened again from the list of recent apps: Android gives it the link it was once opened with)
+    // opened from the recent apps list: Android sends the original intent again
     if (what.equals("again")) return a.getIntent() != null && (a.getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0 ? "1" : "";
     if (what.equals("rest")) {
       ui.removeCallbacks(rest);
@@ -1013,7 +1013,7 @@ public final class Qaws {
       return "1";
     }
     if (what.equals("battery")) {
-      // (asked off the app's thread: Android takes some milliseconds over it)
+      // on a worker thread, because this call takes a few milliseconds
       new Thread(() -> {
         try {
           android.os.BatteryManager m = (android.os.BatteryManager) a.getApplicationContext().getSystemService(Context.BATTERY_SERVICE);
@@ -1026,7 +1026,7 @@ public final class Qaws {
     if (what.equals("hears")) return QawsVoice.here(a) ? "1" : "";
     if (what.equals("wallpaper")) return QawsScreen.wallpaper(a);
     if (what.equals("small")) {
-      // (asked as the window's size changes -- a phone unfolded has another screen, with rates of its own)
+      // again on a size change, because a foldable's second screen can have other refresh rates
       ui.post(new Runnable() { public void run() { if (met) QawsScreen.smooth(a, cfg("smooth", true)); }});
       return QawsScreen.small(a) ? "1" : "";
     }
@@ -1042,14 +1042,14 @@ public final class Qaws {
     return "1";
   }
 
-  /** Away for a while with nothing playing: the engine told, as the system tells an app it may end, to let go
-   *  of what it only keeps to be quick -- pictures unpacked, pages gone back from. Back before that: nothing. */
+  /** In the background for a while without media: send a memory pressure event, so the engine drops decoded images
+   *  and cached pages. Cancelled if the user comes back earlier. */
   static final Runnable rest = new Runnable() { public void run() {
     QawsPage.lessThan(0);
     try { if (act != null) act.getApplication().onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE); } catch (Throwable x) { }
   }};
 
-  /** What is no tab's: a picture made of a part of a page or of words, the voice, the command's other end. */
+  /** Commands without a tab: images, voice, user scripts, the `qaws` command. */
   static void extra(Activity a, String what, String key, String arg) throws Exception {
     switch (what) {
       case "part": {
@@ -1080,13 +1080,13 @@ public final class Qaws {
       case "turn": QawsScreen.turn(a, key); return;
       case "bars": QawsScreen.bars(a, key.equals("0")); return;
       case "source": {
-        // (the page's own text, as it came)
+        // article text as received
         final Tab q = tabs.get(key);
         if (q != null) load(q, "view-source:" + q.url);
         return;
       }
       case "warm": {
-        // (the way to a site opened -- its name looked up, its handshake done -- before it is gone to)
+        // preconnect: DNS lookup and TLS handshake
         if (runtime == null || !key.startsWith("http") || key.equals(warmed)) return;
         warmed = key;
         if (warmer == null) warmer = new org.mozilla.geckoview.GeckoWebExecutor(runtime);
@@ -1104,9 +1104,9 @@ public final class Qaws {
         synchronized (kept) { kept.put(what, key); }
         if (!what.equals("block") || !asRuled(key)) tellBack(key);
         return;
-      case "hosts": tellBack(key); return;                 // (the whole list: asked for, handed on, not kept)
+      case "hosts": tellBack(key); return;                 // full block list: passed on, not kept in memory
       case "foot": {
-        // (the phone's bar over the page's foot: how high it is, how much of it is down now)
+        // bottom bar of the phone: height and hidden part
         Tab f = tabs.get(key);
         if (f != null && f.page != null) f.page.foot(Integer.parseInt(arg), Integer.parseInt(arg2));
         return;
@@ -1120,7 +1120,7 @@ public final class Qaws {
       case "dl.cancel": QawsGet.cancel(Integer.parseInt(key), a.getApplicationContext(), arg); return;
       case "dl.pause": QawsGet.pause(Integer.parseInt(key)); return;
       case "dl.resume":
-        // (nothing kept of it: from its beginning)
+        // nothing saved: load from the start
         if (!QawsGet.resume(a.getApplicationContext(), Integer.parseInt(key), arg)) { post("downlost", j("id", Integer.parseInt(key))); QawsFiles.fetch(a, runtime, arg2, false); }
         return;
       case "dl.open": QawsFiles.open(a, key, arg, arg2); return;
@@ -1188,7 +1188,7 @@ public final class Qaws {
         s.setActive(on);
         final QawsPage page = t.page;
         if (page != null && on) page.inSight(true);
-        // (left: its picture taken first, while its surface is there)
+        // tab hidden: take the snapshot while the surface still exists
         else if (page != null) page.leave(() -> { if (!t.active) page.inSight(false); });
         s.setFocused(arg2.equals("1"));
         s.setPriorityHint(on ? GeckoSession.PRIORITY_HIGH : GeckoSession.PRIORITY_DEFAULT);
@@ -1197,7 +1197,7 @@ public final class Qaws {
       }
       case "set": {
         GeckoSessionSettings g = s.getSettings();
-        if (arg.equals("desktop") || arg.equals("name")) {                          // (the site's own setting has changed)
+        if (arg.equals("desktop") || arg.equals("name")) {                          // the user agent for this site changed
           name(t, t.url);
           s.reload(GeckoSession.LOAD_FLAGS_BYPASS_CACHE);
         } else if (arg.equals("js")) { t.js = arg2.equals("1"); g.setAllowJavascript(t.js); s.reload(); }
@@ -1239,14 +1239,14 @@ public final class Qaws {
       case "media": QawsMedia.command(t, arg, arg2); return;
       case "over": if (t.page != null) t.page.over(arg.equals("1")); return;
       case "pop":
-        // (a video alone in its page, for the small window -- or back: the page script's)
+        // fullscreen the video inside its page for picture in picture, or end it (content script)
         tell(t, j("t", "pop", "on", arg.equals("1"), "auto", arg2.equals("1")));
         return;
       default: trouble("command", new Exception("unknown: " + what));
     }
   }
 
-  /** What each of the app's processes holds, in MB (its own, and its share of what they all use). */
+  /** Memory per process in MB (PSS). */
   static void memory(final Activity a) {
     new Thread(new Runnable() { public void run() {
       try {
@@ -1272,7 +1272,7 @@ public final class Qaws {
           else if (n.startsWith("gpu")) n = "Drawing";
           else if (n.startsWith("media") || n.startsWith("rdd") || n.startsWith("utility")) n = "Sound and Video";
           else if (n.startsWith("socket")) n = "Network";
-          // (a page's process is shut off from the app's own: Android does not say how large it is)
+          // Android does not report the size of isolated processes to the app
           out.put(j("name", n, "mb", kb / 1024));
         }
         android.app.ActivityManager.MemoryInfo all = new android.app.ActivityManager.MemoryInfo();

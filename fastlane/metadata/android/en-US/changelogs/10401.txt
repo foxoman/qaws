@@ -1,7 +1,5 @@
-Faster, from numbers taken on a tablet.
-
-• The first page is asked for sooner as Qaws opens
-• A tab that is awake is there at once
-• Tabs stay awake longer where the device has the memory for it
-• Less memory: only the last tabs keep their picture ready
-• The speed page tells more: the last ten starts, when a site answered, how pages scroll under your finger
+• Faster start and first page
+• Awake tabs open without delay
+• Tabs stay awake longer on devices with more memory
+• Lower memory use
+• More details in the speed report

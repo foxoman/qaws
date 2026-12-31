@@ -1,5 +1,5 @@
-## A photo of the person's as the icon of a space, a favorite or a tab: chosen with the system's own picker, cut to
-## a square, kept small beside the rest (`spaces/`, named by what it is for), and in a backup too.
+## Photos as icons for spaces, favorites and tabs. Chosen with the system picker, cropped to a square, saved in a small
+## size in `spaces/` and included in backups.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -10,11 +10,11 @@ import model, state, look, acts, engine
 var
   pickOpen = false
   pickPath = ""
-  pickFor = 0                       # (the space's or the tab's number)
-  making* = 0                       ## what a photo is being made ready for (0: none)
+  pickFor = 0                       # id of the space or tab
+  making* = 0                       ## id of the icon being processed (0 = none)
 
 proc pickPhoto*(id: int) =
-  ## A photo asked for, to be the icon of space or tab `id`.
+  ## Opens the photo picker for space or tab `id`.
   pickFor = id
   pickPath = ""
   pickOpen = true
@@ -30,7 +30,7 @@ proc wear(id: int; name: string) =
     changed()
 
 proc photoMade*(j: JsonNode) =
-  ## (the device made it small: `iconmade`)
+  ## resized by the Java side, event `iconmade`
   making = 0
   if j{"ok"}.getBool: wear(j{"id"}.getStr.parseInt, j{"out"}.getStr.extractFilename)
   else: tell2("That photo could not be read")
@@ -58,7 +58,7 @@ proc photoDialogs*() =
   if not pickOpen: pickPath = ""
 
 proc sweepPhotos*() =
-  ## Photos no icon wears any more, taken away (as the app begins: a change can be undone till then).
+  ## Deletes unused photos. Runs at start, because a change can be undone until then.
   var worn: HashSet[string]
   for s in m.spaces:
     worn.incl s.icon

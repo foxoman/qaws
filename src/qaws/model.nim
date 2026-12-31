@@ -1,8 +1,8 @@
-## Qaws' model: spaces, favorites, pinned tabs in folders, today's tabs, splits, the archive -- plain
-## values, no drawing and no engine in it (tests/test_model.nim runs it alone) -- and how it is kept.
+## Data model: spaces, favorites, pinned tabs and folders, today's tabs, splits and the archive, plus how it is saved.
+## Plain values only, no UI and no engine code, so tests/test_model.nim can run it alone.
 ##
-## A section is one flat list in reading order, a row's `depth` how deep in folders it is: moving,
-## folding and drawing walk it once, and nothing points at anything else but by its id.
+## A section is one flat list in display order and `depth` is the folder level of a row. Moving, folding and drawing are
+## a single pass, and rows refer to each other only by id.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -10,97 +10,97 @@ import std/[strbasics, algorithm, json, os, strutils, times, sequtils, sets]
 from retroui/wholefile import writeWhole
 
 type
-  RowId* = int                  ## a row's own number, never used twice
+  RowId* = int                  ## unique row id, never reused
   Section* = enum
-    scFavorites              ## tiles at the top, one set for each profile
-    scPinned                 ## kept until the person closes them, in folders
-    scToday                  ## archived by themselves after a while
+    scFavorites              ## tiles at the top, one set per profile
+    scPinned                 ## stay until the user closes them, can be in folders
+    scToday                  ## archived automatically after a while
   Row* = object
-    ## A tab, or a folder.
+    ## A tab or a folder.
     id*: RowId
     folder*: bool
-    open*: bool              ## (a folder) shown open
+    open*: bool              ## folder: expanded
     depth*: int
-    name*: string            ## the person's own name for it ("": the page's title)
-    title*: string           ## the page's
-    home*: string            ## (pinned) the address it is pinned at
-    url*: string             ## the page it shows now
-    icon*: string            ## the address of the site's icon
-    used*: int64             ## when it was last looked at (seconds)
-    zoom*: int               ## in percent (0: 100)
-    glyph*: string           ## the person's own icon for it: one of the app's, or an emoji
-    feed*: string            ## (a folder) a live one: the address its newest pages come from
-    fed*: int64              ## ... when they last did
+    name*: string            ## custom name set by the user (empty = page title)
+    title*: string           ## page title
+    home*: string            ## pinned tab: its home URL
+    url*: string             ## current URL
+    icon*: string            ## favicon URL
+    used*: int64             ## last used, unix seconds
+    zoom*: int               ## percent (0 = 100)
+    glyph*: string           ## custom icon: an app glyph or an emoji
+    feed*: string            ## live folder: feed URL
+    fed*: int64              ## live folder: last refresh
     desktop*: bool
-    awake*: bool             ## never put to sleep by itself
-    mark*: string            ## (of a live folder) what became of it: open, draft, merged, closed
+    awake*: bool             ## never put to sleep automatically
+    mark*: string            ## live folder item status: open, draft, merged, closed
   Split* = object
-    ## Tabs shown side by side: two to four.
+    ## Two to four tabs shown side by side.
     id*: RowId
     panes*: seq[RowId]
-    parts*: seq[float]       ## each one's share of the room
-    down*: bool              ## one over another
+    parts*: seq[float]       ## size ratio of each pane
+    down*: bool              ## stacked vertically
   Space* = object
     id*: RowId
-    name*, icon*: string     ## its icon: an emoji or a glyph's name
-    hue*: int                ## its color, 0 to 359 (-1: gray)
-    depthOfColor*: int       ## how much of it, 0 to 100
-    more*: seq[int]          ## one or two more colors: the window runs from one to the next
-    source*: int             ## its color is: 0 as the settings say, 1 its own, 2 the page's, 3 the wallpaper's, 4 none
-    tone*: int               ## 0 light or dark as the settings say, 1 always light, 2 always dark
-    profile*: string         ## its cookies and sign-ins ("": the first profile's)
+    name*, icon*: string     ## icon: emoji or glyph name
+    hue*: int                ## color hue 0 to 359 (-1 = gray)
+    depthOfColor*: int       ## color strength 0 to 100
+    more*: seq[int]          ## one or two extra hues for a gradient
+    source*: int             ## color source: 0 app setting, 1 own, 2 page, 3 wallpaper, 4 none
+    tone*: int               ## 0 app setting, 1 always light, 2 always dark
+    profile*: string         ## cookie profile (empty = default)
     pinned*, today*: seq[Row]
-    active*: RowId              ## the tab shown (0: none)
-    folded*: bool            ## its pinned tabs folded away
-    private*: bool           ## nothing of it kept
-    keeps*: int = -1         ## hours a tab of today's stays here (-1: as the settings say, 0: always)
+    active*: RowId              ## active tab (0 = none)
+    folded*: bool            ## pinned section collapsed
+    private*: bool           ## nothing is saved
+    keeps*: int = -1         ## hours before today's tabs are archived (-1 = app setting, 0 = never)
   Archived* = object
     row*: Row
     space*: RowId
     at*: int64
-    auto*: bool              ## by itself (else the person closed it)
+    auto*: bool              ## archived automatically (false = closed by the user)
   Fav* = object
     row*: Row
     profile*: string
   Route* = object
-    ## Where links go: those of a site, or whose address has something in it, to a space -- or another way.
-    site*: string            ## "example.com", "example.com/team", or a part of an address
+    ## Link routing rule: which space (or window) opens links that match a site or a URL pattern.
+    site*: string            ## "example.com", "example.com/team" or part of a URL
     space*: RowId
-    how*: int                ## `site` is: 0 a site or the beginning of an address, 1 anywhere in it, 2 all of it
-    to*: int                 ## 0 to `space`, 1 the space used last, 2 the quick window, 3 a new tab here
+    how*: int                ## match type for `site`: 0 site or URL prefix, 1 contains, 2 exact
+    to*: int                 ## target: 0 `space`, 1 last used space, 2 quick window, 3 new tab here
     off*: bool
   Style* = object
-    ## A site's own style (Arc's Boosts).
+    ## Per-site style, like Arc's Boosts.
     site*: string
     on*: bool
-    dark*: bool              ## its colors turned dark
-    hue*: int                ## a tint over it (-1: none)
-    gray*: int               ## its color taken away, 0 to 100
+    dark*: bool              ## force dark colors
+    hue*: int                ## tint hue (-1 = none)
+    gray*: int               ## desaturation 0 to 100
     font*: string
-    size*: int               ## its text's size in percent (0: its own)
-    hidden*: seq[string]     ## parts taken off the page
+    size*: int               ## text size in percent (0 = site default)
+    hidden*: seq[string]     ## hidden elements (selectors)
     css*, js*: string
-    flat*: bool              ## no shadows in what it draws on a canvas (slow in this engine)
+    flat*: bool              ## no canvas shadows (they are slow in this engine)
   Note* = object
     id*: RowId
-    title*, text*: string    ## its words alone: what is searched, shown in a list, shared
-    html*: string            ## ... and as they look ("": `text` is all there is)
-    url*, site*: string      ## the page it is about ("": none), and that page's title
-    pics*: seq[string]       ## its pictures' files
+    title*, text*: string    ## plain text, used for search, the list and sharing
+    html*: string            ## formatted text (empty = plain text only)
+    url*, site*: string      ## linked page URL (empty = none) and its title
+    pics*: seq[string]       ## image files
     pinned*: bool
     at*: int64
   Easel* = object
-    ## A sheet drawn on (what is on it is kept in a file of its own).
+    ## A drawing. Its content is stored in a separate file.
     id*: RowId
     title*: string
     at*: int64
   Later* = object
-    ## A page to be read later, kept whole on the device (its article in a file of its own).
+    ## Reading list entry. The saved article is in a separate file.
     id*: RowId
     url*, title*, site*: string
     words*: int
     at*: int64
-    space*: RowId            ## the space it was kept in
+    space*: RowId            ## space it was saved in
     seen*, rtl*: bool
   Model* = object
     spaces*: seq[Space]
@@ -112,7 +112,7 @@ type
     notes*: seq[Note]
     easels*: seq[Easel]
     later*: seq[Later]
-    at*: int                 ## the space shown
+    at*: int                 ## index of the current space
     nextId*: RowId
 
 const
@@ -130,21 +130,21 @@ proc newSpace*(m: var Model; name, icon: string; hue: int; profile = ""): int {.
   m.spaces.high
 
 proc start*(): Model =
-  ## The model of a first run: one space.
+  ## Model for the first run: one space.
   result = Model()
   discard result.newSpace("Home", "home", HuesOfSpaces[0])
 
 template cur*(m: Model): untyped = m.spaces[m.at]
 
 func ofPrivate*(f: Fav): bool =
-  ## A favorite of a private space (its sign-ins are "private" and the space's number): kept no more than its tabs.
+  ## True for favorites of a private space (profile "private" + space id). They are not saved.
   const mark = "private"
   f.profile.len > mark.len and f.profile.startsWith(mark) and f.profile[mark.len] in Digits
 
-# ---- finding --------------------------------------------------------------------------------------
+# ---- lookup ---------------------------------------------------------------------------------------
 
 type Where* = object
-  ## Where a row is (`space` its space's index, for a favorite the one shown; `i` -1: nowhere).
+  ## Position of a row. `space` is the space index (current one for favorites), `i` is -1 if not found.
   section*: Section
   space*, i*: int
 
@@ -168,7 +168,7 @@ proc row*(m: var Model; w: Where): var Row =
 proc has*(m: Model; id: RowId): bool = m.find(id).i >= 0
 
 template withRow*(m: var Model; id: RowId; r, body: untyped) =
-  ## `body` with the row `id` as `r`, when it is there.
+  ## Runs `body` with row `id` as `r` if it exists.
   block:
     let where0 = m.find(id)
     if where0.i >= 0:
@@ -177,7 +177,7 @@ template withRow*(m: var Model; id: RowId; r, body: untyped) =
       body
 
 proc label*(r: Row): string =
-  ## What a row is called: the person's name, the page's title, its site.
+  ## Display name of a row: custom name, page title, then site.
   if r.name.len > 0: r.name
   elif r.title.len > 0: r.title
   else:
@@ -189,12 +189,12 @@ proc label*(r: Row): string =
     if u.startsWith("www."): u[4 .. ^1] else: u
 
 proc blockEnd*(rows: openArray[Row]; i: int): int =
-  ## The first row after row `i` and what is in it.
+  ## Index after row `i` and its children.
   result = i + 1
   while result < rows.len and rows[result].depth > rows[i].depth: inc result
 
 proc hidden*(rows: openArray[Row]; i: int): bool =
-  ## Row `i` is in a folder that is closed.
+  ## True if row `i` is inside a collapsed folder.
   var d = rows[i].depth
   var k = i - 1
   while k >= 0 and d > 0:
@@ -206,7 +206,7 @@ proc hidden*(rows: openArray[Row]; i: int): bool =
 # ---- tabs -----------------------------------------------------------------------------------------
 
 proc addTab*(m: var Model; url: string; title = ""; space = -1; front = true; under: RowId = 0): RowId =
-  ## A tab of today's, first in the list -- or right after `under`, the one it came from.
+  ## Adds a new tab to today, at the top or right after its opener `under`.
   result = m.newId
   let s = if space in 0 .. m.spaces.high: space else: m.at
   var at = 0
@@ -217,13 +217,13 @@ proc addTab*(m: var Model; url: string; title = ""; space = -1; front = true; un
   if front: m.spaces[s].active = result
 
 proc splitOf*(m: Model; id: RowId): int =
-  ## The split tab `id` is in, its index (-1: none).
+  ## Index of the split that contains tab `id` (-1 = none).
   for i in 0 ..< m.splits.len:
     if id in m.splits[i].panes: return i
   -1
 
 proc leaveSplit*(m: var Model; id: RowId) =
-  ## Tab `id` out of its split; one tab left is no split.
+  ## Removes tab `id` from its split. A split with one tab left is deleted.
   let s = m.splitOf(id)
   if s < 0: return
   let k = m.splits[s].panes.find(id)
@@ -235,7 +235,7 @@ proc leaveSplit*(m: var Model; id: RowId) =
     for p in m.splits[s].parts.mitems: p = p / (1.0 - part)
 
 proc take(m: var Model; w: Where): seq[Row] =
-  ## The row at `w` -- with what is in it -- out of its list.
+  ## Removes the row at `w` with its children and returns them.
   case w.section
   of scFavorites:
     result = @[m.favs[w.i].row]
@@ -249,7 +249,7 @@ proc take(m: var Model; w: Where): seq[Row] =
     else: m.spaces[w.space].today.delete(w.i .. e - 1)
 
 proc order*(m: Model; space: int): seq[RowId] =
-  ## The tabs of a space as they are seen, top to bottom (Ctrl+Tab's order).
+  ## Tabs of a space in display order, used by Ctrl+Tab.
   let p = m.spaces[space].profile
   for f in m.favs:
     if f.profile == p: result.add f.row.id
@@ -260,7 +260,7 @@ proc order*(m: Model; space: int): seq[RowId] =
     if not r.folder: result.add r.id
 
 proc nextAfter(m: Model; space: int; gone: RowId): RowId =
-  ## The tab shown once `gone` closes: the next of today's, else the one before, else none.
+  ## Tab to activate after `gone` closes: next in today, else previous, else none.
   let t = m.spaces[space].today
   for i in 0 ..< t.len:
     if t[i].id == gone:
@@ -273,7 +273,7 @@ proc keepArchived(m: var Model; r: sink Row; space: RowId; auto: bool) =
   if r.folder or r.url.len == 0 or r.url.startsWith("about:"): return
   m.archive.insert(Archived(row: r, space: space, at: nowSec(), auto: auto), 0)
   if m.archive.len > ArchiveMost:
-    # (the oldest of the space with the most: a busy space does not push out a quiet one's)
+    # Trim the oldest from the space with the most entries, so a busy space does not push out the others.
     var n: seq[(RowId, int)]
     for a in m.archive:
       block one:
@@ -289,8 +289,8 @@ proc keepArchived(m: var Model; r: sink Row; space: RowId; auto: bool) =
         break
 
 proc close*(m: var Model; id: RowId; auto = false): bool {.discardable.} =
-  ## Tab `id` closed: one of today's goes to the archive; a pinned one, a favorite, stays where it
-  ## is, let go of (its home comes back when it is next opened). True when its row is gone.
+  ## Closes tab `id`. A today tab goes to the archive. A pinned tab or favorite keeps its row and is only unloaded, and
+  ## it opens at its home URL next time. Returns true if the row was removed.
   let w = m.find(id)
   if w.i < 0: return
   let sp = m.splitOf(id)
@@ -313,7 +313,7 @@ proc close*(m: var Model; id: RowId; auto = false): bool {.discardable.} =
     if r.home.len > 0: r.url = r.home
 
 proc drop*(m: var Model; id: RowId) =
-  ## A row -- a pinned tab, a favorite, a folder with what is in it -- taken away for good.
+  ## Deletes a pinned tab, favorite or folder with its children.
   let w = m.find(id)
   if w.i < 0: return
   let sid = m.spaces[w.space].id
@@ -324,13 +324,13 @@ proc drop*(m: var Model; id: RowId) =
     m.keepArchived(r, sid, false)
 
 proc move*(m: var Model; id: RowId; to: Section; space, at: int; depth = 0) =
-  ## Row `id`, with what is in it, before row `at` of a section (its length: at the end). A tab pinned
-  ## keeps the page it shows as its home; one brought back to today's has none.
+  ## Moves row `id` with its children before row `at` of a section (its length = end). A tab that gets pinned uses its
+  ## current page as home, a tab moved back to today has no home.
   let w = m.find(id)
   if w.i < 0 or space notin 0 .. m.spaces.high: return
   if to == scFavorites and m.row(w).folder: return
   var at = at
-  # (a folder is not put in itself)
+  # a folder cannot go into itself
   if w.section == to and to != scFavorites and w.space == space:
     let l = if to == scPinned: m.spaces[space].pinned else: m.spaces[space].today
     let e = blockEnd(l, w.i)
@@ -358,7 +358,7 @@ proc move*(m: var Model; id: RowId; to: Section; space, at: int; depth = 0) =
     m.spaces[space].pinned.insert(rows, at)
   of scToday:
     if rows[0].folder:
-      # (today's has no folders: what was in it, alone)
+      # today has no folders, so only the tabs inside are moved
       var flat: seq[Row]
       for r in rows:
         if not r.folder: flat.add r
@@ -372,7 +372,7 @@ proc addFolder*(m: var Model; space: int; name: string; at = 0; depth = 0): RowI
   m.spaces[space].pinned.insert(Row(id: result, folder: true, open: true, name: name, depth: depth), clamp(at, 0, l))
 
 proc join*(m: var Model; a, b: RowId; before = false; down = false): bool {.discardable.} =
-  ## Tab `b` beside tab `a` (to its left: `before`); up to four in one split.
+  ## Puts tab `b` next to tab `a` (on the left with `before`), up to four in one split.
   if a == b or not m.has(a) or not m.has(b): return
   m.leaveSplit(b)
   var s = m.splitOf(a)
@@ -385,15 +385,15 @@ proc join*(m: var Model; a, b: RowId; before = false; down = false): bool {.disc
   let n = m.splits[s].panes.len
   m.splits[s].parts.setLen(n)
   for p in m.splits[s].parts.mitems: p = 1.0 / float(n)
-  # (today's tabs of one split stay side by side in the list)
+  # keep split tabs next to each other in the list
   let (wa, wb) = (m.find(a), m.find(b))
   if wa.section == scToday and wb.section == scToday and wa.space == wb.space:
     m.move(b, scToday, wa.space, if before: wa.i else: wa.i + 1)
   true
 
 proc sweep*(m: var Model; after: int64; awake: HashSet[RowId]): seq[RowId] {.discardable.} =
-  ## Today's tabs not looked at for `after` seconds put in the archive (0: never), but those playing, shown
-  ## or kept awake. A space may have a time of its own. The ones that went.
+  ## Archives today's tabs that were not used for `after` seconds (0 = never). Skips tabs that are playing, visible or
+  ## kept awake. A space can override the time. Returns the archived tabs.
   let t = nowSec()
   for s in 0 ..< m.spaces.len:
     let most = if m.spaces[s].keeps >= 0: int64(m.spaces[s].keeps) * 3600 else: after
@@ -406,13 +406,13 @@ proc sweep*(m: var Model; after: int64; awake: HashSet[RowId]): seq[RowId] {.dis
     result.add gone
 
 proc clearToday*(m: var Model; space: int): seq[RowId] =
-  ## All of today's tabs closed but the one shown.
+  ## Closes all of today's tabs except the active one.
   for r in m.spaces[space].today:
     if r.id != m.spaces[space].active: result.add r.id
   for id in result: m.close(id)
 
 proc restore*(m: var Model; i: int): RowId =
-  ## The archive's `i` back among today's tabs of its space, shown.
+  ## Restores archive entry `i` to today's tabs of its space and activates it.
   if i notin 0 .. m.archive.high: return 0
   let a = m.archive[i]
   m.archive.delete(i)
@@ -426,12 +426,12 @@ proc restore*(m: var Model; i: int): RowId =
     r.name = a.row.name
 
 proc restoreRow*(m: var Model; id: RowId): RowId =
-  ## Tab `id` back from the archive, wherever it stands in it by now; 0: it is not there.
+  ## Restores tab `id` from the archive by id. Returns 0 if it is not there.
   for i in 0 ..< m.archive.len:
     if m.archive[i].row.id == id: return m.restore(i)
 
 proc dropSpace*(m: var Model; i: int): seq[RowId] =
-  ## A space taken away with its tabs (the last one stays); the ids it had.
+  ## Deletes a space with its tabs, the last space cannot be deleted. Returns the removed ids.
   if m.spaces.len < 2 or i notin 0 .. m.spaces.high: return
   for r in m.spaces[i].pinned & m.spaces[i].today:
     m.leaveSplit(r.id)
@@ -457,7 +457,7 @@ proc moveSpace*(m: var Model; a, b: int) =
     if m.spaces[i].id == shown: m.at = i
 
 proc spaceFor*(m: Model; host: string): int =
-  ## The space the person wants a site's links in (-1: none said).
+  ## Space the user chose for links of a site (-1 = not set).
   for r in m.routes:
     if r.site.len > 0 and r.how == 0 and r.to == 0 and not r.off and (host == r.site or host.endsWith("." & r.site)):
       for i in 0 ..< m.spaces.len:
@@ -465,7 +465,7 @@ proc spaceFor*(m: Model; host: string): int =
   -1
 
 proc bareUrl*(url: string): string =
-  ## (an address as rules are written: no "https://", no "www.", small letters in the site's name)
+  ## Normalize a URL for the rules: no "https://", no "www.", lower case host.
   let i = url.find("://")
   result = if i >= 0: url[i + 3 .. ^1] else: url
   let e = result.find({'/', '?', '#'})
@@ -479,7 +479,7 @@ proc fitsRule*(r: Route; url: string): bool =
   of 1: r.site.strip.toLowerAscii in url.toLowerAscii
   of 2: u.strip(leading = false, chars = {'/'}) == p.strip(leading = false, chars = {'/'})
   else:
-    # (a site and what is under it, "example.com/team" only that part -- "/team", not "/teams")
+    # Prefix match on whole path parts: "example.com/team" matches "/team" but not "/teams".
     let host = p.split('/', 1)[0]
     let at = u.split({'/', '?', '#'}, 1)[0]
     if at != host and not at.endsWith("." & host): return
@@ -489,7 +489,7 @@ proc fitsRule*(r: Route; url: string): bool =
     rest.startsWith(path) and (rest.len == path.len or rest[path.len] in {'/', '?', '#'})
 
 proc ruleFor*(m: Model; url: string): int =
-  ## The first rule a link follows (-1: none). One whose space is gone is passed over.
+  ## First rule that matches a link (-1 = none). Rules for a deleted space are skipped.
   for i, r in m.routes:
     if not r.fitsRule(url): continue
     if r.to == 0:
@@ -500,12 +500,12 @@ proc ruleFor*(m: Model; url: string): int =
     return i
   -1
 
-# ---- a live folder -------------------------------------------------------------------------------
+# ---- live folders ---------------------------------------------------------------------------------
 
 type FeedItem* = tuple[title, url: string]
 
 proc plain(s: string): string =
-  ## A feed's words without its marks.
+  ## Feed text without HTML tags.
   var t = s.strip
   if t.startsWith("<![CDATA["):
     t = t[9 .. ^1]
@@ -522,12 +522,12 @@ proc plain(s: string): string =
                                ("&#160;", " "), ("&amp;", "&")).splitWhitespace.join(" ")
 
 proc feedOf*(text: string; most = 12): seq[FeedItem] =
-  ## The newest pages an RSS or an Atom feed tells of.
+  ## Newest items of an RSS or Atom feed.
   let low = text.toLowerAscii
   let word = if low.contains("<entry"): "entry" else: "item"
   var at = 0
   template part(b, name: string): string =
-    # (what stands between <name ...> and </name>)
+    # text between <name ...> and </name>
     var got = ""
     let l = b.toLowerAscii
     var i = l.find("<" & name)
@@ -549,7 +549,7 @@ proc feedOf*(text: string; most = 12): seq[FeedItem] =
     let b = text[a ..< z]
     var url = part(b, "link").plain
     if url.len == 0:
-      # (Atom's: <link rel="alternate" href="...">)
+      # Atom link: <link rel="alternate" href="...">
       let l = b.toLowerAscii
       var i = l.find("<link")
       while i >= 0:
@@ -571,8 +571,7 @@ proc feedOf*(text: string; most = 12): seq[FeedItem] =
 type ForgeItem* = tuple[title, url, mark: string]
 
 proc forgeAt*(url: string): string =
-  ## A project's page at GitHub or GitLab -- its requests, its issues -- as the address its list is had from
-  ## ("": it is none).
+  ## Converts a GitHub or GitLab issues / pull requests page to its API URL (empty = not one).
   let u = bareUrl(url)
   let p = u.split({'?', '#'}, 1)[0].strip(chars = {'/'}).split('/')
   template bad(s: string): bool = s.len == 0 or not s.allCharsInSet({'a'..'z', 'A'..'Z', '0'..'9', '-', '_', '.'})
@@ -593,13 +592,13 @@ proc forgeAt*(url: string): string =
     if name.len >= 2: return "https://gitlab.com/api/v4/projects/" & name.join("%2F") & "/" & what & "?state=opened&order_by=updated_at&per_page=20"
 
 proc forgeOf*(text: string; most = 15): seq[ForgeItem] =
-  ## The requests or issues told of, and how each stands: open, draft, merged, closed.
+  ## Issues or pull requests with their status: open, draft, merged, closed.
   try:
     let j = parseJson(text)
     for x in j.getElems:
       let u = if x.hasKey("html_url"): x{"html_url"}.getStr else: x{"web_url"}.getStr
       if not u.startsWith("https://") or result.len >= most: continue
-      # (GitHub counts a request among the issues, too)
+      # the GitHub issues API also returns pull requests
       if "/issues?" notin u and x.hasKey("pull_request"): continue
       let st = x{"state"}.getStr
       let mark = if x{"merged_at"}.getStr.len > 0 or st == "merged": "merged" elif x{"draft"}.getBool: "draft" elif st in ["open", "opened"]: "open" else: "closed"
@@ -608,7 +607,7 @@ proc forgeOf*(text: string; most = 15): seq[ForgeItem] =
   except CatchableError: discard
 
 proc countIn*(title: string): int =
-  ## How many are unread, as a page says it in its title: "(3) Inbox", "Inbox (12) - me", "[2] Chat" (0: it does not).
+  ## Unread count from a page title: "(3) Inbox", "Inbox (12) - me", "[2] Chat" (0 = none).
   for i, c in title:
     if c notin {'(', '['} or (i > 0 and title[i - 1] != ' '): continue
     var n = 0
@@ -616,12 +615,12 @@ proc countIn*(title: string): int =
     while k < title.len and title[k] in {'0'..'9'} and k - i < 5: (n = n * 10 + ord(title[k]) - 48; inc k)
     if k < title.len and title[k] == '+': inc k
     if k > i + 1 and k < title.len and title[k] in {')', ']'} and n > 0 and n < 10_000:
-      # (a year is no count: "Dune (2021)")
+      # skip years like "Dune (2021)"
       if n in 1900 .. 2099 and i > 0: return 0
       return n
 
 proc feedIn*(html, base: string): string =
-  ## The feed a page names for itself ("" for none): <link type="application/rss+xml" href=...>.
+  ## Feed URL declared by a page: <link type="application/rss+xml" href=...> (empty = none).
   let low = html.toLowerAscii
   var i = low.find("<link")
   while i >= 0:
@@ -644,7 +643,7 @@ proc feedIn*(html, base: string): string =
     i = low.find("<link", e)
 
 proc fill*(m: var Model; folder: RowId; items: openArray[FeedItem]): seq[RowId] {.discardable.} =
-  ## A live folder's pages are now these: the ones still told of keep their rows; those gone from it.
+  ## Updates the items of a live folder. Existing items keep their rows, old ones are removed.
   let w = m.find(folder)
   if w.i < 0 or w.section != scPinned: return
   let depth = m.spaces[w.space].pinned[w.i].depth
@@ -672,8 +671,7 @@ proc fill*(m: var Model; folder: RowId; items: openArray[FeedItem]): seq[RowId] 
   if m.spaces[w.space].active in result: m.spaces[w.space].active = 0
 
 proc tidy*(m: var Model; space: int): tuple[same: seq[RowId]] =
-  ## Today's tabs put by their sites, each site's together, the site used last first; what stands twice
-  ## (the same page) told, to be closed.
+  ## Groups today's tabs by site, last used site first. Returns the duplicates so they can be closed.
   var l = m.spaces[space].today
   var sites: seq[(string, int64)]
   proc site(r: Row): string =
@@ -697,13 +695,12 @@ proc tidy*(m: var Model; space: int): tuple[same: seq[RowId]] =
   l = l.sortedByIt(last(site(it)))
   m.spaces[space].today = l
 
-# ---- kept -----------------------------------------------------------------------------------------
+# ---- saving ---------------------------------------------------------------------------------------
 
-# (written straight into the text: a tree of nodes first cost eight times as much, twice a second while tabs
-# load, and all of it was thrown away)
+# Writes JSON text directly. Building a JsonNode tree first was 8x slower and ran twice a second while tabs load.
 
 func put(o: var string; s: string) =
-  ## `s` in quotes; the stretches with nothing to escape -- nearly all of it -- are copied whole.
+  ## Quotes `s`. Runs without special characters are copied in one go.
   o.add '"'
   var a = 0
   for i in 0 ..< s.len:
@@ -740,7 +737,7 @@ template key[T](o: var string; name: static string; v: T) =
   o.put v
 
 func put(o: var string; r: Row) =
-  ## (what is as it is by itself is left out)
+  ## default values are not written
   o.add '{'
   o.key "id", r.id
   if r.folder: o.key "folder", true
@@ -761,10 +758,10 @@ func put(o: var string; r: Row) =
   if r.mark.len > 0: o.key "mark", r.mark
   o.add '}'
 
-# (numbers that cannot be are none: a sum with one of them would run over)
+# clamp bad numbers, otherwise a later sum can overflow
 func numbered(j: JsonNode): int = (let n = j.getInt; if n in 1 .. 1 shl 40: n else: 0)
 func dated*(j: JsonNode): int64 = clamp(j.getBiggestInt, 0, 1'i64 shl 40)
-  ## A time in seconds, as it is kept.
+  ## Reads a saved time in seconds.
 
 proc rowOf(j: JsonNode): Row =
   Row(id: numbered(j{"id"}), folder: j{"folder"}.getBool, open: j{"open"}.getBool, depth: clamp(j{"depth"}.getInt, 0, 5),
@@ -777,10 +774,10 @@ proc rowsOf(j: JsonNode): seq[Row] =
   if j != nil and j.kind == JArray:
     for x in j.getElems: result.add rowOf(x)
 
-var lastLong = 4096              # (how long the text was: the next one is given that room at once)
+var lastLong = 4096              # length of the last output, used to preallocate the next one
 
 proc toText*(m: Model): string =
-  ## The whole model as JSON -- what a private space holds left out.
+  ## Saves the model as JSON, without private spaces.
   result = newStringOfCap(lastLong + lastLong div 8)
   template o: untyped = result
   template list(name: static string; body: untyped) =
@@ -903,12 +900,12 @@ proc toText*(m: Model): string =
   lastLong = result.len
 
 proc fromText*(text: string): Model =
-  ## The model kept; a part that cannot be right is left out, never the rest with it.
+  ## Loads the model from JSON. Invalid parts are skipped, the rest still loads.
   let j = parseJson(text)
   result = Model(nextId: numbered(j{"next"}))
   var seen: HashSet[RowId]
   template fresh(r: var Row): bool =
-    # (an id twice, or none: a new one)
+    # missing or duplicate id: assign a new one
     if r.id <= 0 or r.id in seen: r.id = result.newId
     seen.incl r.id
     result.nextId = max(result.nextId, r.id)
@@ -933,7 +930,7 @@ proc fromText*(text: string): Model =
     var r = rowOf(f{"row"})
     discard fresh(r)
     let x = Fav(row: r, profile: f{"profile"}.getStr)
-    # (one of a private space, as versions before 1.8 kept them, goes)
+    # remove private favorites saved by versions before 1.8
     if not x.ofPrivate: result.favs.add x
   for s in j{"splits"}.getElems:
     var x = Split(id: numbered(s{"id"}), down: s{"down"}.getBool)
@@ -972,17 +969,17 @@ proc fromText*(text: string): Model =
     if s.active notin seen: s.active = 0
 
 proc keep*(path, text: string) =
-  ## A file of no great worth, written whole or not at all. (What is the person's: `keeping.nim`.)
+  ## Atomic write for files that can be recreated. User data goes through `keeping.nim`.
   createDir(path.parentDir)
   writeWhole(path, text, sync = false)
 
-# ---- from another browser -------------------------------------------------------------------------
+# ---- import ---------------------------------------------------------------------------------------
 
 proc unescape(s: string): string =
   s.multiReplace(("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&#x27;", "'"), ("&amp;", "&"))
 
 proc fromBookmarks*(m: var Model; html: string; space: int): int =
-  ## A bookmarks file (every browser writes one: nested <DL>s) as pinned tabs in folders; how many.
+  ## Imports a bookmarks HTML file (nested <DL> lists) as pinned tabs in folders. Returns the count.
   var depth = -1
   var i = 0
   var out0: seq[Row]
@@ -1011,7 +1008,7 @@ proc fromBookmarks*(m: var Model; html: string; space: int): int =
       if u.startsWith("http://") or u.startsWith("https://"):
         out0.add Row(url: u, home: u, title: words(), depth: clamp(depth, 0, 5))
         inc result
-  # (a folder with nothing in it is not brought)
+  # skip empty folders
   var k = out0.high
   while k >= 0:
     if out0[k].folder and blockEnd(out0, k) == k + 1: out0.delete(k)
@@ -1020,11 +1017,11 @@ proc fromBookmarks*(m: var Model; html: string; space: int): int =
   m.spaces[space].pinned.add out0
 
 proc fromArc*(m: var Model; text: string): int =
-  ## Arc's own sidebar (its StorableSidebar.json): its spaces with their colors, pinned tabs in
-  ## folders, today's tabs and its favorites. How many tabs came.
+  ## Imports Arc's StorableSidebar.json: spaces with colors, pinned tabs in folders, today's tabs and favorites. Returns
+  ## the number of tabs.
   let j = parseJson(text)
   proc pairs2(n: JsonNode): seq[(string, JsonNode)] =
-    # (its lists are flat: an id, its object, an id...)
+    # Arc stores flat lists: id, object, id, object...
     if n == nil or n.kind != JArray: return
     var id = ""
     for x in n:
@@ -1089,7 +1086,7 @@ proc fromArc*(m: var Model; text: string): int =
   brought
 
 proc toBookmarks*(m: Model): string =
-  ## Every space's pinned tabs as a bookmarks file other browsers read.
+  ## Exports the pinned tabs of all spaces as a bookmarks HTML file.
   proc esc(s: string): string = s.multiReplace(("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"), ("\"", "&quot;"))
   result = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n" &
            "<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n"

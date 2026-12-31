@@ -1,4 +1,4 @@
-## A site on the list of what is kept out, however the list writes it.  nim r -d:retroFonts=none tests/test_lists.nim
+## Block list lookup for all supported list formats. nim r -d:retroFonts=none tests/test_lists.nim
 import ../src/qaws/state
 
 doAssert listHas(StartHosts, "content.ad") and not listHas(StartHosts, "ontent.ad") and not listHas(StartHosts, "nim-lang.org")

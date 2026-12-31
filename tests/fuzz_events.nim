@@ -1,6 +1,6 @@
-## The engine and the pages telling nonsense: every event there is, its fields missing, of another kind, huge, below zero,
-## empty -- some each frame, while the app is drawn and pressed. Nothing of it may end Qaws, or write what cannot be read
-## again. Part of qaws.nim when that is built with `-d:qawsFuzz`:
+## Event fuzzer: sends every engine event with missing, wrong, huge, negative or empty fields while the UI is drawn and
+## clicked. The app must not crash and must not save data that it cannot load again. Included in qaws.nim with
+## `-d:qawsFuzz`:
 ##
 ##   nim c -d:release -d:useMalloc -d:qawsFuzz -d:retroCheck -o:build/fuzz src/qaws.nim
 ##   QAWS_FUZZ=1 QAWS_DATA=/tmp/fuzz RETRO_SNAPSHOT=/tmp/fuzz.png RETRO_SCRIPT="wait:20" build/fuzz
@@ -89,7 +89,7 @@ proc someTab(): string =
   if ids.len == 0 or fuzz.rand(9) == 0: "t" & $fuzz.rand(9999) else: lives[ids[fuzz.rand(ids.high)]].key
 
 proc fitting(event, key: string): JsonNode =
-  ## A value as it is meant, mostly.
+  ## A mostly valid value.
   case key
   of "k", "key": %someTab()
   of "kind": %Kinds[fuzz.rand(Kinds.high)]
@@ -113,12 +113,12 @@ proc fitting(event, key: string): JsonNode =
   else: %oddText()
 
 proc fuzzStep() =
-  ## (some each frame; none without QAWS_FUZZ: files that are hurt can be tried alone)
+  ## a few per frame, none without QAWS_FUZZ, so broken files can be tested alone
   if not existsEnv("QAWS_FUZZ"): return
   if fuzzed == 0 and getEnv("QAWS_FUZZ_LOG").len > 0: discard open(fuzzLog, getEnv("QAWS_FUZZ_LOG"), fmWrite)
   for i in 0 .. fuzz.rand(6):
     let (event, keys) = Events[fuzz.rand(Events.high)]
-    # (what would end the run, or leave the test: not told)
+    # skip events that would close the app or leave the test
     var j = newJObject()
     for k in keys.split(' '):
       if k.len == 0: continue

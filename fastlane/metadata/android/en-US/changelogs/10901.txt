@@ -1,5 +1,5 @@
-• A page that keeps asking can be stopped
-• Large text: icons, buttons and rows grow with it, nothing runs together
-• What a site may do, on its card: location, notifications, cookies
-• Fixed: some dates, colors and very long addresses in a page could stop Qaws
-• The diagnostics say why Qaws stopped, if it did (Android 11 and newer)
+• Button to stop pages that keep opening dialogs
+• The whole UI scales with large system text
+• Site permissions on the site card: location, notifications, cookies
+• Fixed crashes with invalid dates and colors, and a freeze with very long URLs
+• Crash reason in the diagnostics (Android 11 and newer)

@@ -1,5 +1,5 @@
-## What can be done, by whatever asked for it -- a press, a key, the command bar, a page, an add-on:
-## tabs opened and closed, spaces, splits, the peek, the reader; and what the engine says taken in.
+## App actions, shared by buttons, shortcuts, the command bar, pages and add-ons: opening and closing tabs, spaces,
+## splits, peek, reader. Also handles the events from the engine.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -9,13 +9,13 @@ import model, omni, answers, engine, state, look, devices
 
 type
   Peek* = object
-    ## A page looked at over the others.
+    ## Peek: a page shown over the others.
     open*: bool
-    id*: int                 ## its tab's (a number under 0: no row's)
+    id*: int                 ## tab id, negative because it has no row yet
     url*, title*, icon*: string
     from0*: int              ## the tab it was opened from
     whole*: bool
-    quick*: bool             ## a link of another app's (Arc's Little Arc)
+    quick*: bool             ## link from another app, like Arc's Little Arc
     at*: int
   MenuOn* = object
     id*, x*, y*, kind*: int
@@ -27,110 +27,111 @@ type
     text*: string
     can*: seq[string]
     editable*: bool
-    goes*: bool                    ## the page says they are no longer chosen, but their buttons are being pressed
+    goes*: bool                    ## the page cleared the selection, but its toolbar is being pressed
   Offer* = object
-    ## A kept sign-in that fits the field being written in: offered in a small bar over the page's foot. It asks
-    ## for nothing -- the page keeps the keyboard, and what is typed is typed.
+    ## A saved login that matches the focused field, offered in a small bar at the bottom of the page. It does not take
+    ## the keyboard focus.
     on*: bool
-    id*, tab*: int                 ## what the engine is answered by; whose page it is
+    id*, tab*: int                 ## prompt id for the answer, and the tab it belongs to
     users*: seq[string]
-    places*: bool                  ## (they are addresses)
-    at*, goneAt*: int              ## since when; when the engine took it back (0: it has not)
+    places*: bool                  ## addresses instead of logins
+    at*, goneAt*: int              ## shown at, and dismissed by the engine at (0 = not yet)
   ReaderPage* = object
     title*, by*, site*, html*, url*: string
     words*: int
     rtl*, busy*: bool
 
-const PullFar* = 88                 ## how far down a page is drawn to load again (design pixels)
+const PullFar* = 88                 ## pull to refresh distance in design pixels
 
 var
-  pictured*: HashSet[int]          ## tabs whose kept picture is a newer one than was read
+  pictured*: HashSet[int]          ## tabs with a newer snapshot than the one loaded
   pulledAt* = -10_000
   peeked*: Peek
-  pageMenu*: MenuOn                ## the page's menu asked for (a link's, a picture's)
-  sel*: Sel                        ## words chosen in a page
-  selBar*: Rect                    ## ... and where their buttons are
-  loginsChanged*: bool             ## the kept sign-ins are not as they were read
+  pageMenu*: MenuOn                ## context menu request for a link or an image
+  sel*: Sel                        ## text selected on a page
+  selBar*: Rect                    ## position of the selection toolbar
+  loginsChanged*: bool             ## saved logins changed, reload the list
   offer*: Offer
-  offerBar*: Rect                  ## where the offer is ("" while none is shown)
-  offerShut*: seq[int]             ## tabs whose offer was closed: none more till another page is there
+  offerBar*: Rect                  ## position of the login bar (empty = hidden)
+  offerShut*: seq[int]             ## tabs where the user closed the login bar, until the next page
   reader*: ReaderPage
-  extPopup*: tuple[id: int, ext: string, at: int]     ## an add-on's popup (id under 0; 0: none)
-  pip*: tuple[id: int, w, h: int]  ## the tab whose video is in the small window, and its shape (id 0: none)
+  extPopup*: tuple[id: int, ext: string, at: int]     ## add-on popup (negative id, 0 = none)
+  pip*: tuple[id: int, w, h: int]  ## tab whose video is in picture in picture, with its size (id 0 = none)
   pipR*: Rect
-  popAsked*: tuple[id, at: int]    ## a tab asked for its video, not yet answered: kept on the screen till then
+  popAsked*: tuple[id, at: int]    ## tab asked to start picture in picture, kept visible until it answers
   finding*: bool
   findText*: string
-  barOpen*: bool                   ## the command bar
+  barOpen*: bool                   ## command bar
   barText*: string
-  barFor*: int                     ## it changes this tab's address (0: a new tab)
+  barFor*: int                     ## edits the URL of this tab (0 = new tab)
   barFresh*: bool
   welcomeAt*: int
-  styleFor*: string                ## the site whose own style is being made ("": none)
+  styleFor*: string                ## site whose style is being edited (empty = none)
   zapping*: bool
-  noteId*: int                     ## the note open (0: their list)
-  noteSide*: bool                  ## the notes are beside the page
-  noteFocus*: bool                 ## the note opened now is to be written in at once
-  notePicture*: string             ## (that picture's file, come)
-  noteSnap*: int                   ## a picture of the page was asked for, for this note
-  noteAdds*: seq[tuple[id: int; text, url, title: string]]    ## words of a page's to go into a note (0: a new one)
-  spaceEdit*: int = -1             ## the space whose name and color are being changed
-  onTold*: proc (event: string; id: int; j: JsonNode): bool   ## (what the speed test listens to; true: that was all)
-  onOpenDown*: proc (d: Down)      ## a downloaded file opened (getlist.nim)
-  toastUndo*: proc ()              ## what "Undo" does, while its toast shows
+  noteId*: int                     ## open note (0 = list)
+  noteSide*: bool                  ## notes are docked next to the page
+  noteFocus*: bool                 ## focus the editor of the opened note
+  notePicture*: string             ## image file for the note, once it is ready
+  noteSnap*: int                   ## note waiting for a page screenshot
+  noteAdds*: seq[tuple[id: int; text, url, title: string]]    ## page text to add to a note (0 = new note)
+  spaceEdit*: int = -1             ## space being edited
+  onTold*: proc (event: string; id: int; j: JsonNode): bool   ## event hook for the speed test, returns true if it
+                                                              ## handled the event
+  onOpenDown*: proc (d: Down)      ## opens a downloaded file (getlist.nim)
+  toastUndo*: proc ()              ## Undo action of the current toast
   toastText*: string
   toastTill*: int
   toastDo*: string
   langs*: seq[(string, string)]
-  nextOdd = 0                      ## (numbers for tabs that are no row's: under 0)
+  nextOdd = 0                      ## next negative id, for tabs without a row
   quickLinks*: seq[string]
-  closedStack*: seq[int]           ## (the archive's newest are the last closed)
-  emptied: Table[int, int]         ## a window a tab opened that showed nothing itself, and that tab: it goes as the window has its page
-  openers: Table[int, int]         ## the tab each one came out of: closed, it is shown again
+  closedStack*: seq[int]           ## last closed tabs, these are also the newest in the archive
+  emptied: Table[int, int]         ## empty opener tabs, closed once the window they opened has its page
+  openers: Table[int, int]         ## opener of each tab, activated again when the tab closes
   textFor*: int
-  sideFloat*: bool                 ## the sidebar over the page, while it is away
-  narrowNow*: bool                 ## no room for the sidebar beside the page
-  phoneNow*: bool                  ## a phone's window: one page as wide as it, a bar at the thumb
-  bookNow*: bool                   ## a folding phone held as a book: a half for the page, a half beside it
-  deskNow*: bool                   ## ... half open on a table: the page above, what is pressed below
-  railNow*: bool                   ## the sidebar's icons stand beside the page
-  sheetAt*: Rect                   ## where the sidebar lies over the page now
-  pageFoot*: int                   ## how much of the page's foot the phone's bar covers now
-  footNow*: int                    ## how high the phone's bar stands in the window now, over a page or under one
-  onShape*: proc () {.nimcall.}   ## the screen is another one, or set larger or smaller
-  charge: Battery                  ## (the battery, as last told; `chargeCame`: it is to be looked at)
+  sideFloat*: bool                 ## the hidden sidebar is open over the page
+  narrowNow*: bool                 ## window too narrow for a docked sidebar
+  phoneNow*: bool                  ## phone layout: full width page and a bottom bar
+  bookNow*: bool                   ## foldable half open like a book: page on one half, panel on the other
+  deskNow*: bool                   ## foldable half open on a table: page on top, controls below
+  railNow*: bool                   ## the icon rail is visible
+  sheetAt*: Rect                   ## position of the floating sidebar
+  pageFoot*: int                   ## height of the page area covered by the phone's bottom bar
+  footNow*: int                    ## visible height of the phone's bottom bar
+  onShape*: proc () {.nimcall.}   ## screen changed: rotation, folding or text size
+  charge: Battery                  ## last known battery state, `chargeCame` = new value to handle
   chargeCame: bool
-  noteCame: bool                   ## (the notes were beside the page, until there was no room)
-  siteCard*: bool                  ## the site's own card (its lock, its settings)
-  spaceCame*: int                  ## (`ui.now` the space on the screen was gone to)
-  pull*: tuple[id, by: int; go: bool]   ## the page drawn down at its top, how far (the screen's pixels); far enough
+  noteCame: bool                   ## notes were docked before the window got too narrow
+  siteCard*: bool                  ## site card (lock icon and site settings)
+  spaceCame*: int                  ## `ui.now` of the last space switch
+  pull*: tuple[id, by: int; go: bool]   ## pull to refresh: distance in pixels, and true once it is far enough
 
 proc odd(): int =
   dec nextOdd
   nextOdd
 
-var busyAsks: seq[tuple[id, at: int]]        # (pages whose script goes on and on: asked whether it is to stop)
+var busyAsks: seq[tuple[id, at: int]]        # pages with a script that hangs, waiting for the user to stop it or not
 
 proc busyTend*() =
-  ## (nothing said for a while: it goes on)
+  ## no answer for a while: let it continue
   while busyAsks.len > 0 and ui.now - busyAsks[0].at > 7000:
     answer(busyAsks[0].id, %*{"ok": false})
     busyAsks.delete(0)
   if busyAsks.len > 0: wakeIn(7100)
 
 proc tell2*(text: string; undo: proc () = nil; name = "Undo") =
-  ## Said at the foot of the window for a while, with what can be done about it.
+  ## Shows a toast with an optional action button.
   toastText = tr(text)
   toastUndo = undo
   toastDo = name
-  # (long enough to be read: the longer the words, the longer)
+  # longer text stays longer
   toastTill = ui.now + (if undo != nil: 6000 else: 3200) + clamp(toastText.len - 40, 0, 80) * 40
   ui.redraw = true
 
 proc activeId*(): int = m.cur.active
 
 proc panes*(): seq[int] =
-  ## The tabs on the screen: the active one's split, or it alone.
+  ## Visible tabs: the active tab or its split.
   let a = activeId()
   if a == 0: return
   let s = m.splitOf(a)
@@ -153,14 +154,14 @@ proc spaceOf(id: int): int =
   if w.i < 0 or w.section == scFavorites: m.at else: w.space
 
 proc zoomOf*(id: int): int =
-  ## How large the page of tab `id` is to be: as its site is, or as the tab itself in a private space.
+  ## Zoom of tab `id`: from its site, or from the tab itself in a private space.
   let h = hostOf(rowUrl(id))
   if h.len > 0 and not privateRow(id): return siteZoom(h)
   result = 100
   withRow(m, id, r): (if r.zoom > 0: result = r.zoom)
 
 proc undress(id: int) =
-  ## The picture kept of tab `id`'s page over its place, read off the frame.
+  ## Draws the snapshot of tab `id` in its place. It is loaded on a worker thread.
   if not prefs.pictures: return
   let f = pictureFile(id)
   var j: Job[Bitmap]
@@ -171,11 +172,11 @@ proc undress(id: int) =
       j = nil)
 
 proc pictureFor(id: int; private: bool): string =
-  ## (where the engine's side keeps how the page of tab `id` looks)
+  ## Snapshot file that the Java side writes for tab `id`.
   if prefs.pictures and not private: pictureFile(id) else: ""
 
 proc wake*(id: int) =
-  ## Tab `id` opened in the engine, or woken where it was.
+  ## Opens tab `id` in the engine, or restores it if it was asleep.
   let l = live(id)
   if l != nil and l.started and not l.asleep: return
   let s = m.spaces[spaceOf(id)]
@@ -189,7 +190,7 @@ proc wake*(id: int) =
     if not s.private: undress(id)
 
 proc bring(id: int; there = false) =
-  ## Tab `id` woken if it sleeps, its picture over it till it is there. `there`: it is on the screen already.
+  ## Wakes tab `id` if needed and shows its snapshot until the page is ready. `there` = already visible.
   let up = live(id)
   if up != nil and up.started and not up.asleep:
     lookAt(id, there)
@@ -199,32 +200,32 @@ proc bring(id: int; there = false) =
     lookAt(id, false)
 
 proc keepsPicture(id: int) =
-  ## (a tab the engine made itself: its page is kept as it looks too)
+  ## tab created by the engine: enable snapshots for it too
   let f = pictureFor(id, privateRow(id))
   if f.len > 0: tell(id, "picture", f)
 
 proc picturesTold*() =
-  ## (the setting changed: the tabs that are open told whether theirs is kept)
+  ## setting changed: update all open tabs
   for id in lives.keys: tell(id, "picture", pictureFor(id, privateRow(id)))
 
 proc endPip*() =
-  ## The video back in its page.
+  ## Ends picture in picture, the video goes back to its page.
   if pip.id == 0: return
   layOver(pip.id, false)
   tell(pip.id, "pop", "0")
   pip = (0, 0, 0)
   ui.redraw = true
 
-# ---- the tabs as they were gone to ------------------------------------------------------------------
+# ---- tab history (last used order) -------------------------------------------------------------------
 
-type Shown = tuple[id, space: int]      # (a tab gone to, and the space it was gone to in)
+type Shown = tuple[id, space: int]      # a visited tab and the space it was visited in
 
 var
-  recentTabs: seq[Shown]           # (the tabs gone to, the last one first)
-  trail: seq[Shown]                  # (... in the order they were, for back and forward through them)
+  recentTabs: seq[Shown]           # visited tabs, newest first
+  trail: seq[Shown]                  # visit order for back and forward between tabs
   trailAt = -1
   trailing = false
-  whySlept*: Table[int, string]    ## why a tab was put to sleep, for the list of what is awake
+  whySlept*: Table[int, string]    ## reason a tab was put to sleep, shown in What Is Awake
 
 proc noteShown(id, space: int) =
   let x: Shown = (id, space)
@@ -240,7 +241,7 @@ proc noteShown(id, space: int) =
   trailAt = trail.high
 
 proc elsewhere(x: Shown): bool =
-  ## A tab gone to that is gone, or another space's own affair: one of its tabs, or a favorite as it was opened there.
+  ## True if a visited tab is gone or belongs to another space (its own tab, or a favorite opened there).
   let w = m.find(x.id)
   if w.i < 0: return true
   if w.section != scFavorites: return hiddenHere(w.space)
@@ -249,7 +250,7 @@ proc elsewhere(x: Shown): bool =
   prefs.ownPast
 
 proc recentNow*(most: int): seq[int] =
-  ## The tabs last used, the one on the screen first; after a start, by when they were last looked at.
+  ## Tabs by last use, the active one first. After a restart it uses the saved times.
   if activeId() > 0: result.add activeId()
   for x in recentTabs:
     if x.id notin result and result.len < most and not elsewhere(x): result.add x.id
@@ -261,7 +262,7 @@ proc recentNow*(most: int): seq[int] =
     if hiddenHere(k): continue
     for r in s.today: more(r)
     for r in s.pinned: more(r)
-  # (a favorite does not say in which space it was used)
+  # favorites do not store the space they were used in
   if not prefs.ownPast or m.spaces.len < 2:
     for f in m.favs: more(f.row)
   l.sort()
@@ -269,10 +270,10 @@ proc recentNow*(most: int): seq[int] =
     if result.len < most: result.add id
 
 proc sheltered*(i: int): bool
-  ## (below: a private space that is locked)
+  ## defined below: locked private space
 
 proc show*(id: int) =
-  ## Tab `id` on the screen.
+  ## Activates tab `id`.
   if id <= 0: return
   let onScreen = onTop == pnNone and id in panes()
   let w = m.find(id)
@@ -280,11 +281,11 @@ proc show*(id: int) =
   if w.section != scFavorites and sheltered(w.space): return
   let was = activeId()
   if was > 0 and was != id:
-    # (looked at until now: the one a start opened on, too)
+    # update the last used time of the tab we leave, including the first one after start
     withRow(m, was, r): r.used = nowSec()
     if recentTabs.len == 0: noteShown(was, m.cur.id)
   noteShown(id, if w.section == scFavorites: m.cur.id else: m.spaces[w.space].id)
-  # (a video that plays goes on in the small window as its tab is left; back in its tab, it is the page's)
+  # start picture in picture when leaving a playing tab, end it when coming back
   let l = live(was)
   if was > 0 and was != id and pip.id == 0 and popAsked.id == 0 and prefs.follow and l != nil and l.media.playing and
      not l.full and id notin panes():
@@ -302,10 +303,10 @@ proc show*(id: int) =
   changed()
 
 proc popped(id: int; w, h: int; auto: bool) =
-  ## Tab `id`'s video is alone in its page: the page drawn in the small window.
+  ## The video of tab `id` now fills its page, so show the page in the small window.
   if popAsked.id != id or not m.has(id): return
   popAsked = (0, 0)
-  if auto and id in panes():               # (its tab is on the screen again)
+  if auto and id in panes():               # the user went back to the tab
     tell(id, "pop", "0")
     return
   pip = (id, (if w > 0: w else: 16), (if h > 0: h else: 9))
@@ -313,25 +314,25 @@ proc popped(id: int; w, h: int; auto: bool) =
   ui.redraw = true
 
 proc settle*() =
-  ## (once a frame: a page that never answered is not kept working for it)
+  ## called once per frame: stop waiting for a page that never answered
   if popAsked.id == 0: return
-  const Wait = when defined(qawsLog): 60_000 else: 5000      # (an emulator is slow)
+  const Wait = when defined(qawsLog): 60_000 else: 5000      # the emulator is slow
   if ui.now - popAsked.at > Wait: popAsked = (0, 0)
   else: wakeIn(Wait - (ui.now - popAsked.at) + 1)
 
-# ---- a page begun before it is asked for ------------------------------------------------------------
+# ---- preloading ---------------------------------------------------------------------------------------
 
 var ahead: tuple[id: int; url, profile: string; at: int]
 
 proc dropAhead*() =
-  ## The page begun while an address was typed is not the one that was gone to.
+  ## Drops the preloaded page if the user went somewhere else.
   if ahead.id == 0: return
   closeTab(ahead.id)
   ahead = (0, "", "", 0)
 
 proc loadAhead*(url: string) =
-  ## `url` begun out of sight: gone to in a moment, it is there. One at a time, never for a private space, and
-  ## not where data costs or memory is short.
+  ## Preloads `url` in the background. Only one at a time, and not in private spaces, on metered networks or with low
+  ## memory.
   if ahead.id != 0:
     if ahead.url == url: return
     dropAhead()
@@ -342,7 +343,7 @@ proc loadAhead*(url: string) =
   ahead = (n, url, m.cur.profile, ui.now)
 
 proc ownAhead(id: int; url: string; s: Space): bool =
-  ## Row `id` is of the page begun already: its session is given to it, with what it said meanwhile.
+  ## Uses the preloaded session for row `id`, including the events it already sent.
   if ahead.id == 0 or ahead.url != url or ahead.profile != s.profile or s.private: return
   let l = live(ahead.id)
   if l == nil or l.gone: return
@@ -359,7 +360,7 @@ proc ownAhead(id: int; url: string; s: Space): bool =
   true
 
 proc throughTabs*(d: int) =
-  ## The tab one was in before this one (-1), or after it (1): as Back and Forward, but through the tabs.
+  ## Goes to the previous (-1) or next (1) tab in visit order.
   proc passed(x: Shown): bool = x.id == activeId() or elsewhere(x)
   var i = trailAt + d
   while i in 0 .. trail.high and passed(trail[i]): i += d
@@ -371,7 +372,7 @@ proc throughTabs*(d: int) =
   show(trail[i].id)
   trailing = false
 
-# ---- what was done to the sidebar, undone --------------------------------------------------------------
+# ---- undo for the sidebar -----------------------------------------------------------------------------
 
 type Before = object
   name: string
@@ -383,27 +384,26 @@ type Before = object
 var befores: seq[Before]
 
 proc undoPoint*(name: string) =
-  ## The sidebar as it is now kept, before `name` changes it.
+  ## Saves the sidebar state before action `name`.
   befores.add Before(name: name, spaces: m.spaces, favs: m.favs, splits: m.splits, at: m.at)
   if befores.len > 24: befores.delete(0)
 
 proc canUndoSide*(): bool = befores.len > 0
 
 proc undoSide*() =
-  ## The last thing done to the sidebar taken back: a tab moved, closed, renamed, a folder deleted. What was
-  ## opened since stays.
+  ## Undoes the last sidebar change: move, close, rename or folder delete. Tabs opened since then stay.
   if befores.len == 0:
     tell2("Nothing to undo")
     return
   let b = befores.pop
   let shown = activeId()
-  var had, there: HashSet[int]         # (the rows of then; the spaces of then)
+  var had, there: HashSet[int]         # row ids and space ids of the saved state
   for x in b.spaces:
     there.incl x.id
     for l in [x.pinned, x.today]:
       for r in l: had.incl r.id
   for f in b.favs: had.incl f.row.id
-  # (what each tab shows now is newer than what was kept; how a space looks now is as the person has it)
+  # Keep the current page of each tab and the current look of each space, they are newer than the saved state.
   var now: Table[int, Row]
   for x in m.spaces:
     for l in [x.pinned, x.today]:
@@ -417,7 +417,7 @@ proc undoSide*() =
   for x in m.spaces.mitems:
     here.incl x.id
     if x.id notin there: continue
-    var late: seq[Row]                 # (tabs opened since stay)
+    var late: seq[Row]                 # keep tabs opened since then
     for l in [x.today, x.pinned]:
       for r in l:
         if r.id notin had and not r.folder: late.add r
@@ -428,7 +428,7 @@ proc undoSide*() =
     for k in countdown(late.high, 0):
       late[k].depth = 0
       x.today.insert(late[k], 0)
-  # (a space deleted since is there again -- a private one never)
+  # restore a space deleted since then, but never a private one
   for k, y in b.spaces:
     if y.id notin here and not y.private: m.spaces.insert(y, min(k, m.spaces.len))
   m.favs = b.favs
@@ -439,7 +439,7 @@ proc undoSide*() =
   for f in m.favs.mitems: fresh(f.row)
   for x in m.spaces.mitems:
     if x.active > 0 and not m.has(x.active): x.active = 0
-  # (what was archived by it is a tab again)
+  # remove restored tabs from the archive
   for i in countdown(min(60, m.archive.high), 0):
     if m.has(m.archive[i].row.id): m.archive.delete(i)
   for k, x in m.spaces:
@@ -459,7 +459,7 @@ proc newTab*(url: string; space = -1; front = true; under = 0): int {.discardabl
     discard ownAhead(result, url, m.spaces[s])
     show(result)
   else:
-    # (behind: opened all the same, so it is there when it is wanted)
+    # background tab: load it now so it is ready
     let sp = m.spaces[s]
     openTab(result, url, profile = sp.profile, private = sp.private, desktop = computerNow(), shield = hostOf(url) notin prefs.spared,
             picture = pictureFor(result, sp.private))
@@ -467,7 +467,7 @@ proc newTab*(url: string; space = -1; front = true; under = 0): int {.discardabl
   changed()
 
 proc openHere*(url: string) =
-  ## `url` in the tab on the screen, or a new one.
+  ## Opens `url` in the active tab or in a new one.
   let a = activeId()
   if a > 0 and onTop == pnNone:
     withRow(m, a, r): r.url = url
@@ -477,12 +477,12 @@ proc openHere*(url: string) =
   else: newTab(url)
 
 proc comeBack*(id: int) =
-  ## Tab `id`, closed a moment ago, opened again in its space.
+  ## Reopens tab `id` in its space.
   let n = m.restoreRow(id)
   if n > 0: show(n)
 
 proc comeBack*(ids: seq[int]) =
-  ## ... and several, in the places they had; the space and the tab on the screen stay there.
+  ## Reopens several tabs at their old positions. The active space and tab do not change.
   let (was, space) = (activeId(), m.cur.id)
   for k in countdown(ids.high, 0): discard m.restoreRow(ids[k])
   for i in 0 ..< m.spaces.len:
@@ -492,7 +492,7 @@ proc comeBack*(ids: seq[int]) =
   changed()
 
 proc closeRow*(id: int; quiet = false; kept = true) =
-  ## Tab `id` closed (a pinned one let go of, its row kept). `kept` off: it was never a page, and is not in the archive.
+  ## Closes tab `id`. A pinned tab is only unloaded. With `kept` off it never had a page, so it is not archived.
   let w = m.find(id)
   if w.i < 0: return
   let today = w.section == scToday
@@ -504,7 +504,7 @@ proc closeRow*(id: int; quiet = false; kept = true) =
   forgetState(id)
   m.close(id)
   if not kept and m.archive.len > 0 and m.archive[0].row.id == id: m.archive.delete(0)
-  # (a tab a link or a page opened: back to where it came from)
+  # opened from a link or a page: go back to the opener
   if back > 0 and m.find(back).i >= 0 and (m.find(back).section == scFavorites or m.find(back).space == m.at): show(back)
   elif activeId() > 0: wake(activeId())
   if today and not quiet and m.archive.len > 0 and m.archive[0].row.id == id:
@@ -512,7 +512,7 @@ proc closeRow*(id: int; quiet = false; kept = true) =
   changed()
 
 proc reopen*() =
-  ## The tab closed last in this space, back.
+  ## Reopens the last closed tab of this space.
   for i in 0 ..< m.archive.len:
     if not m.archive[i].auto and inSpace(m.archive[i].space):
       show(m.restore(i))
@@ -536,7 +536,7 @@ proc dropRow*(id: int) =
   changed()
 
 proc pin*(id: int) =
-  ## Tab `id` pinned, or taken back to today's.
+  ## Pins tab `id`, or moves it back to today.
   let w = m.find(id)
   if w.i < 0: return
   undoPoint("Pin Tab")
@@ -553,15 +553,15 @@ proc favorite*(id: int) =
   else: m.move(id, scFavorites, m.at, m.favs.len)
   changed()
 
-# ---- a private space behind the device's lock -----------------------------------------------------------
+# ---- private space lock --------------------------------------------------------------------------------
 
 var
-  lockedPrivate* = true            ## (till it is opened once with the finger, the face or the code)
-  lockWants = -1                   # (the space that waits for it)
+  lockedPrivate* = true            ## locked until the user unlocks it with fingerprint, face or PIN
+  lockWants = -1                   # space waiting for the unlock
   lockAsked = false
 
 proc sheltered*(i: int): bool =
-  ## Whether space `i` cannot be shown before the person says who they are: asked for now.
+  ## Returns true and asks for the unlock if space `i` is locked.
   if i notin 0 .. m.spaces.high or not m.spaces[i].private or not prefs.lockPrivate or not lockedPrivate or not canUnlock(): return false
   lockWants = m.spaces[i].id
   if not lockAsked:
@@ -570,13 +570,13 @@ proc sheltered*(i: int): bool =
   true
 
 proc behindLock*(i: int): bool =
-  ## Space `i` is a private one, and shut now: nothing of it is shown.
+  ## True if space `i` is private and locked, so nothing of it may be shown.
   i in 0 .. m.spaces.high and m.spaces[i].private and prefs.lockPrivate and lockedPrivate and canUnlock()
 
 proc goSpace*(i: int)
 
 proc lockTend*() =
-  ## (once a frame: the answer to it)
+  ## called once per frame: handle the unlock result
   if not lockAsked: return
   case unlockAnswer()
   of laOk:
@@ -588,7 +588,7 @@ proc lockTend*() =
   else: wakeIn(200)
 
 proc lockNow*() =
-  ## The app went away: a private space is behind the lock again, and out of sight.
+  ## App went to the background: lock the private space and switch away from it.
   if not prefs.lockPrivate or not canUnlock(): return
   lockedPrivate = true
   if m.cur.private:
@@ -598,7 +598,7 @@ proc lockNow*() =
         break
 
 proc goSpace*(i: int) =
-  ## Another space on the screen, at the tab it was left at.
+  ## Switches to another space and its last active tab.
   if i notin 0 .. m.spaces.high or i == m.at: return
   if sheltered(i): return
   m.at = i
@@ -614,7 +614,7 @@ proc goSpace*(i: int) =
   changed()
 
 proc newPrivate*() =
-  ## The private space: made when it is wanted, gone with its last tab.
+  ## Opens the private space. It is created on demand and deleted with its last tab.
   for i in 0 ..< m.spaces.len:
     if m.spaces[i].private:
       goSpace(i)
@@ -652,7 +652,7 @@ proc askSplit*(a, b: int; before = false; down = false) =
   else: tell2("A split holds four tabs at most")
 
 proc splitWith*(down = false) =
-  ## The tab on the screen beside the one looked at before it.
+  ## Opens the active tab side by side with the last used one.
   let a = activeId()
   if a == 0: return
   var best = 0
@@ -672,7 +672,7 @@ proc closePeek*() =
   ui.redraw = true
 
 proc openPeek*(url: string; from0 = 0; quick = false) =
-  ## A page looked at over the others, before it is a tab -- or never one.
+  ## Opens a link in a peek.
   closePeek()
   let id = odd()
   let s = m.cur
@@ -681,12 +681,12 @@ proc openPeek*(url: string; from0 = 0; quick = false) =
   ui.redraw = true
 
 proc keepPeek*(space = -1; split = false) =
-  ## The peek made a tab, its page as it is.
+  ## Turns the peek into a normal tab.
   if not peeked.open: return
   var s = if space >= 0: space else: m.at
   let u = peeked.url
   if space < 0 and peeked.quick:
-    # (kept from another app's link: where its rule says, else in the space used last)
+    # link from another app: use the routing rule, else the last used space
     let r = m.ruleFor(u)
     if r >= 0 and m.routes[r].to == 0:
       for i in 0 ..< m.spaces.len:
@@ -696,7 +696,7 @@ proc keepPeek*(space = -1; split = false) =
   let p = peeked
   let id = m.addTab(u, t, space = s, front = not split, under = p.from0)
   if m.spaces[s].profile == m.cur.profile:
-    # (its session goes with it: nothing loads again)
+    # the session moves with it, so the page is not loaded again
     layOver(p.id, false)
     lives.del p.id
     lives[id] = l
@@ -709,7 +709,7 @@ proc keepPeek*(space = -1; split = false) =
   changed()
 
 proc spaceUsedLast*(): int =
-  ## The space whose tabs were looked at last, a private one left out.
+  ## Last used space, private spaces are skipped.
   result = m.at
   var at = 0'i64
   for i, s in m.spaces:
@@ -719,8 +719,7 @@ proc spaceUsedLast*(): int =
         if r.used > at: (at, result) = (r.used, i)
 
 proc openLink*(url: string; quick = false) =
-  ## A link from outside the pages: to the space its site is kept in, else where the person wants
-  ## other apps' links.
+  ## Opens a link from another app: routing rule first, then the link setting.
   let u = toUrl(url)
   let r = m.ruleFor(u)
   if r >= 0:
@@ -741,8 +740,7 @@ proc openLink*(url: string; quick = false) =
   else: newTab(u)
 
 proc openSite*(url: string) =
-  ## The icon of a site on the device's home screen: to its tab where one is open -- that page, else the one of the
-  ## same site last looked at --, or a new one.
+  ## Home screen shortcut: goes to an open tab with that page, else the last used tab of the same site, else a new tab.
   let host = hostOf(url)
   var best = 0
   var most = -1'i64
@@ -763,7 +761,7 @@ proc startBar*(text = ""; forTab = 0) =
   barText = text
   barFor = forTab
   if forTab > 0:
-    # (a page of answers: its words are changed, not its long address)
+    # search results page: edit the search words instead of the long URL
     let w = searched(text)
     if w.len > 0: barText = w
   sideFloat = false
@@ -771,19 +769,20 @@ proc startBar*(text = ""; forTab = 0) =
   takeKeys()
 
 var
-  sitePerms*: tuple[id: int; l: seq[tuple[what, third: string; on: bool]]]   ## what the site on that tab was allowed, or refused
+  sitePerms*: tuple[id: int; l: seq[tuple[what, third: string; on: bool]]]   ## permissions the site in that tab has or
+                                                                             ## was denied
   refusedSaid: HashSet[string]
-  easelAt*: int = -1               ## the easel open (its index)
-  easelPicture*: string            ## a picture to be put on it as it opens
-  captureAsked*: bool              ## a picture of the page was asked for, to draw on
-  liveAsk*: bool                   ## the address of a new live folder is being asked for
-  iconFor*: int                    ## the row whose icon is being chosen
+  easelAt*: int = -1               ## open drawing (index)
+  easelPicture*: string            ## image to place on it when it opens
+  captureAsked*: bool              ## waiting for a page screenshot to draw on
+  liveAsk*: bool                   ## asking for the URL of a new live folder
+  iconFor*: int                    ## row whose icon is being changed
 
-  partOn*: bool                    ## a part of the page is a picture now: what to do with it is asked
+  partOn*: bool                    ## part of the page was captured, ask what to do with it
   partFile*: string
   partSize*: (int, int)
   partAsked*: int
-  partWords*: bool                 ## (it is a picture of words chosen on the page)
+  partWords*: bool                 ## the capture is of selected text
 
 proc partPath*(): string = dataDir() / "part.png"
 
@@ -806,14 +805,14 @@ proc startReader*() =
   tell(a, "tell", """{"t":"reader"}""")
 
 proc zoomSaid(id, z: int) =
-  ## The page of tab `id` made that large, if it is not.
+  ## Applies a zoom to tab `id` if it changed.
   let l = live(id)
   if l == nil or l.zoom == z or (l.zoom == 0 and z == 100): return
   l.zoom = z
   tell(id, "set", "zoom", $(z / 100))
 
 proc zoomBy*(d: int; exact = 0) =
-  ## The page larger or smaller: its whole site, on every tab, now and the next time. (In a private space this tab alone.)
+  ## Changes the zoom of the site in all tabs and saves it. In a private space only this tab changes.
   let a = activeId()
   let z0 = zoomOf(a)
   let z = if exact > 0: exact else: clamp(((z0 + 5) div 10) * 10 + d, 30, 300)
@@ -832,12 +831,12 @@ proc zoomBy*(d: int; exact = 0) =
   changed()
 
 proc setDesktop*(id: int; on: bool) =
-  ## The site on tab `id` told this is a computer, or a tablet: now and from now on.
+  ## Switches the site of tab `id` between desktop and tablet mode and saves it.
   let h = hostOf(rowUrl(id))
   if h.len == 0: return
   let who = seenWhat(h)
   if who != SeenOwn and computer(who) != on:
-    # (told another browser: that one's, on a computer or on a phone)
+    # custom user agent: use its desktop or phone version
     prefs.seenBy.setSeen(siteOf(h), (case who
       of SeenChrome, SeenEdge: SeenChromePhone
       of SeenChromePhone: SeenChrome
@@ -856,20 +855,20 @@ proc isDesktop*(id: int): bool =
   if who in [SeenOwn, SeenWords]: asComputer(h) else: computer(who)
 
 var
-  seenOn*: bool                    ## the card that says what browser a site is told
-  renamed = 0                      # (the tab whose site was told another browser: to be loaded again)
+  seenOn*: bool                    ## the user agent card
+  renamed = 0                      # tab to reload after its user agent changed
   renamedAt = 0
 
 proc setSeen*(id, who: int) =
-  ## The site on tab `id` told that this is browser `who`, now and from now on.
+  ## Sets the user agent of the site in tab `id` to `who` and saves it.
   let h = hostOf(rowUrl(id))
   if h.len == 0: return
   prefs.seenBy.setSeen(siteOf(h), who, prefs.seen)
-  refusedSaid.incl "unliked " & siteOf(h)          # (chosen: not offered again)
+  refusedSaid.incl "unliked " & siteOf(h)          # the user decided, do not suggest it again
   prefsChanged()
   tellEngine(isDark())
   tellNames()
-  # (loaded again once the page's own side is ready for it: "named")
+  # reload when the content script is ready, event "named"
   renamed = id
   renamedAt = ui.now
   wakeIn(1600)
@@ -880,7 +879,7 @@ proc reloadNamed(late = false) =
   renamed = 0
 
 proc spare*(host: string; on: bool) =
-  ## A site's ads and trackers let be, or kept out again.
+  ## Turns ad and tracker blocking on or off for a site.
   let i = prefs.spared.find(host)
   if on and i < 0: prefs.spared.add host
   elif not on and i >= 0: prefs.spared.delete(i)
@@ -896,7 +895,7 @@ proc styleOf*(site: string): int =
   m.styles.high
 
 proc startStyle*() =
-  ## The site's own style made over its page.
+  ## Opens the style editor for the site.
   let h = hostOf(rowUrl(activeId()))
   if h.len == 0: return
   styleFor = h
@@ -920,7 +919,7 @@ proc endStyle*() =
   changed()
 
 proc openFar*(url: string; far = 0.0) =
-  ## A page that is open on another device, where it is read there.
+  ## Opens a page from another device at the same scroll position.
   let id = newTab(url)
   if far > 0.03: tell(id, "tell", $(%*{"t": "farto", "f": far}))
 
@@ -929,21 +928,21 @@ proc copyLink*(id: int) =
   tell2("Link copied")
 
 proc doPip*() =
-  ## The page's video in a small window over everything -- or back.
+  ## Picture in picture on or off.
   let a = activeId()
   if pip.id != 0: endPip()
   elif a > 0:
     popAsked = (a, ui.now)
     tell(a, "pop", "1", "0")
 
-# ---- pages kept to read later -------------------------------------------------------------------------
+# ---- reading list --------------------------------------------------------------------------------------
 
-var laterFor = 0                   ## (the tab whose article was asked for, to be kept)
+var laterFor = 0                   ## tab whose article was requested for the reading list
 
 proc laterFile*(id: int): string = dataDir() / "later" / $id & ".html"
 
 proc readLater*() =
-  ## The page on the screen kept whole, to be read any time, with no network.
+  ## Saves the current page for offline reading.
   let a = activeId()
   if a == 0 or not rowUrl(a).startsWith("http"): return
   for x in m.later:
@@ -955,7 +954,7 @@ proc readLater*() =
 
 proc keepLater(id: int; j: JsonNode) =
   let html = j{"html"}.getStr
-  # (of a private space nothing is kept but what one asks for: that goes to the space one was in before it)
+  # Private space: nothing is saved automatically. This is a manual save, so it goes to the previous space.
   let private = privateRow(id)
   let e = Later(id: m.newId, url: rowUrl(id), title: j{"title"}.getStr, site: j{"site"}.getStr, words: (if html.len < 200: 0 else: j{"words"}.getInt),
                 at: nowSec(), space: m.spaces[if private: spaceUsedLast() else: spaceOf(id)].id, rtl: j{"rtl"}.getBool)
@@ -988,18 +987,18 @@ proc dropLater*(i: int) =
   m.later.delete(i)
   changed()
 
-# ---- a page asked about ------------------------------------------------------------------------------
+# ---- ask about a page ----------------------------------------------------------------------------------
 
 const Helpers* = [("ChatGPT", "https://chatgpt.com/?q=%s"), ("Claude", "https://claude.ai/new?q=%s"), ("Perplexity", "https://www.perplexity.ai/search?q=%s"),
                   ("Google AI", "https://www.google.com/search?udm=50&q=%s"), ("Copilot", "https://copilot.microsoft.com/?q=%s")]
 
 proc askUrl*(words: string): string =
-  ## Where the assistant the person chose answers `words`.
+  ## URL of the selected assistant with `words` as the question.
   Helpers[clamp(prefs.helper, 0, Helpers.high)][1].replace("%s", encodeUrl(words, usePlus = false))
 
 proc askAbout*(words = "") =
-  ## The assistant the person uses asked about this page, or the words chosen on it, beside it. Only the
-  ## page's address and those words go to it, and only now.
+  ## Opens the selected assistant next to the page and asks about it or the selected text. Only the URL and that text
+  ## are sent, and only when the user presses it.
   let a = activeId()
   if a == 0: return
   let u = rowUrl(a)
@@ -1016,7 +1015,7 @@ proc askAbout*(words = "") =
 var feedsAsked: HashSet[int]
 
 proc refreshFeed*(folder: int; url = ""; tries = 0) =
-  ## A live folder's newest pages fetched; the address of a site is as good as its feed's.
+  ## Refreshes a live folder. A normal site URL works too, its feed is detected.
   if folder in feedsAsked and tries == 0: return
   var u = url
   withRow(m, folder, r): (if u.len == 0: u = r.feed)
@@ -1024,7 +1023,7 @@ proc refreshFeed*(folder: int; url = ""; tries = 0) =
   feedsAsked.incl folder
   var j: Job[HttpResponse]
   let at = u
-  let forge = forgeAt(u)             # (a project's page at GitHub or GitLab: its requests, its issues, and how each stands)
+  let forge = forgeAt(u)             # GitHub or GitLab project: pull requests or issues with their status
   let ask0 = if forge.len > 0: forge else: at
   j = job(proc (): HttpResponse {.gcsafe.} =
       try: httpRequest("GET", ask0, [("User-Agent", "Qaws"), ("Accept", "application/json, application/atom+xml, application/rss+xml, text/html, */*")], timeoutSec = 15) except CatchableError: HttpResponse(),
@@ -1057,7 +1056,7 @@ proc refreshFeed*(folder: int; url = ""; tries = 0) =
           r.fed = nowSec())
 
 proc newLive*(address: string) =
-  ## A live folder: the newest pages of a site, always there.
+  ## Creates a live folder for a site or feed.
   let u = toUrl(address)
   if hostOf(u).len == 0: return
   let forge = forgeAt(u)
@@ -1069,8 +1068,7 @@ proc newLive*(address: string) =
   refreshFeed(id)
 
 proc openFolder*(id: int) =
-  ## A folder's tabs opened: the first few now -- a page each at once would only be slower --, the rest as each
-  ## is gone to.
+  ## Opens all tabs of a folder. Only the first few load now, the rest load when selected.
   let w = m.find(id)
   if w.i < 0 or w.section != scPinned: return
   var n, left = 0
@@ -1083,7 +1081,7 @@ proc openFolder*(id: int) =
   changed()
 
 proc tidyTabs*() =
-  ## Today's tabs put by their sites, the ones open twice closed.
+  ## Groups today's tabs by site and closes duplicates.
   undoPoint("Tidy Today's Tabs")
   let was = m.cur.today
   let (same) = m.tidy(m.at)
@@ -1097,13 +1095,13 @@ proc tidyTabs*() =
     changed())
 
 proc noteOf*(id: int): int =
-  ## Where note `id` is in the model's list; -1: it is not there.
+  ## Index of note `id` (-1 = not found).
   for i, n in m.notes:
     if n.id == id: return i
   -1
 
 proc samePage*(a, b: string): bool =
-  ## Two addresses of one page (what follows a `#` is a place in it).
+  ## True if two URLs are the same page, ignoring the `#` part.
   proc bare(u: string): string =
     let i = u.find('#')
     result = if i < 0: u else: u[0 ..< i]
@@ -1111,14 +1109,14 @@ proc samePage*(a, b: string): bool =
   a.len > 0 and bare(a) == bare(b)
 
 proc noteHere*(): int =
-  ## The newest note about the page on the screen (its id; 0: none).
+  ## Newest note linked to the current page (0 = none).
   let u = rowUrl(activeId())
   var at = 0'i64
   for n in m.notes:
     if n.at >= at and samePage(n.url, u): (at = n.at; result = n.id)
 
 proc newNote*(): int =
-  ## An empty note, about the page on the screen (none of a private space's: its address is not kept).
+  ## New empty note linked to the current page. In a private space the URL is not saved.
   var n = Note(id: m.newId, at: nowSec())
   let a = activeId()
   if a > 0 and not privateRow(a) and rowUrl(a).startsWith("http"): (n.url = rowUrl(a); n.site = rowTitle(a))
@@ -1127,7 +1125,7 @@ proc newNote*(): int =
   n.id
 
 proc openNotes*(id = 0) =
-  ## Note `id` (0: their list) beside the page where there is room for both, else in its place.
+  ## Opens note `id` (0 = list), docked if there is room, else full page.
   if noteId > 0 and noteId != id and beforeKeep != nil: beforeKeep()
   noteId = id
   sideFloat = false
@@ -1139,8 +1137,8 @@ proc openNotes*(id = 0) =
     noteSide = true
 
 proc notesFit*(room: bool) =
-  ## The window made smaller -- a folding phone shut --, the notes beside the page take its place; made
-  ## larger again, they go back beside it. The note stays the one it was, and what is written in it.
+  ## Window got narrower (foldable closed): docked notes become a full page. When it gets wider they are docked again.
+  ## The open note and its edits are kept.
   if not room and noteSide:
     noteSide = false
     noteCame = true
@@ -1153,14 +1151,14 @@ proc notesFit*(room: bool) =
   elif onTop != pnNote: noteCame = false
 
 proc startNote*(i = -1) =
-  ## The model's note `i`, or a new one, open to be written in.
+  ## Opens note `i`, or a new one, for editing.
   if i < 0:
     openNotes(newNote())
     noteFocus = true
   elif i in 0 .. m.notes.high: openNotes(m.notes[i].id)
 
 proc toggleNotes*() =
-  ## The notes beside the page, or away: the one about this page, else the last one open, else their list.
+  ## Shows or hides docked notes: the note for this page, else the last one, else the list.
   if noteSide or onTop == pnNote:
     noteSide = false
     if onTop == pnNote: onTop = pnNone
@@ -1170,7 +1168,7 @@ proc toggleNotes*() =
     openNotes(if here > 0: here elif noteOf(noteId) >= 0: noteId else: 0)
 
 proc addToNote*(text: string) =
-  ## Words chosen on a page into a note: the one open, the one about this page, else a new one.
+  ## Adds selected page text to the open note, else the note of this page, else a new one.
   let a = activeId()
   let here = noteHere()
   let to = if (noteSide or onTop == pnNote) and noteOf(noteId) >= 0: noteId elif here > 0: here else: 0
@@ -1192,7 +1190,7 @@ proc clearTabs*() =
   changed()
 
 proc freeMemory*(but: HashSet[int]): int {.discardable.} =
-  ## Every tab out of sight that plays nothing put to sleep.
+  ## Puts all hidden tabs without media to sleep.
   var l: seq[int]
   for id, x in lives:
     if id > 0 and x.started and not x.asleep and id notin but and not x.media.playing: l.add id
@@ -1203,9 +1201,8 @@ proc freeMemory*(but: HashSet[int]): int {.discardable.} =
     inc result
 
 proc restTabs*() =
-  ## The app going away: of the tabs out of sight only the last ones looked at stay awake -- none where
-  ## memory is short, two else, all of them set to Fastest. With less to hold, Android is slower to end the
-  ## whole app, and one comes back to it as it was.
+  ## App goes to the background: keep only the last used hidden tabs awake (0 with low memory, 2 by default, all with
+  ## the Fastest setting). With less memory in use Android kills the app less often.
   if prefs.power == 2: return
   let stay = if prefs.power == 0 or deviceMemory() in 1'i64 .. 5_000_000_000'i64: 0 else: 2
   let shown = panes()
@@ -1221,7 +1218,7 @@ proc restTabs*() =
     sleepTab(awake[i][1])
     whySlept[awake[i][1]] = "Qaws was left"
 
-# ---- the actions, by name ---------------------------------------------------------------------------
+# ---- action list ---------------------------------------------------------------------------------------
 
 type ActKind* = enum
   acNewTab, acPrivate, acReopen, acClose, acPin, acFavorite, acReload, acHardReload, acBack, acForward, acSide, acSplit,
@@ -1284,21 +1281,20 @@ const Acts*: seq[Act] = @[
   (acDefault, "Make Qaws the Default Browser", "check", "", ""), (acSettings, "Settings", "settings", "Ctrl+,", "preferences options")]
 
 const PageTools*: seq[tuple[kind: ActKind; name, icon: string]] = @[
-  ## What can be done with a page, a press each: the site card's tiles (`CardTools` of them), and what the person
-  ## may keep at hand.
+  ## Page actions for the site card (the first `CardTools`) and for the toolbar.
   (acReader, "Reader", "book-open"), (acNotes, "Notes", "notebook-pen"), (acLater, "Later", "coffee"), (acAsk, "Ask", "sparkles"),
   (acCapture, "Draw", "pen"), (acPip, "Small Video", "picture-in-picture-2"), (acShot, "Picture", "camera"), (acShare, "Share", "share-2"),
   (acFind, "Find", "search"), (acPdf, "PDF", "file-text"), (acPrint, "Print", "printer"), (acSource, "Source", "code"),
   (acOutline, "Contents", "list"), (acPart, "Part", "scan"), (acMarkdown, "Markdown", "clipboard-list"), (acSendTo, "Send", "send"),
   (acQr, "QR Code", "qr-code"), (acHome, "To Home", "house-plus"), (acSplit, "Split View", "columns-2"), (acFull, "Full Screen", "maximize-2"),
-  # (these for the buttons at hand alone)
+  # toolbar only
   (acTranslate, "Translate Page", "languages"), (acDesktop, "Desktop Site", "monitor"), (acSpaces, "Every Space", "layout-grid")]
 
 const CardTools* = 20
 
 proc openLib*(t: LibTab) =
   if t == ltNotes:
-    # (the notes have a page of their own)
+    # notes have their own panel
     noteSide = false
     noteId = 0
     onTop = pnNote
@@ -1310,43 +1306,43 @@ proc openLib*(t: LibTab) =
 
 var
   fullWindow*: bool
-  switchOn*: bool                  ## the recent tabs are shown to choose from
-  recentAt*: int                   ## ... the one chosen (its place)
-  switchPressed*: int              ## `ui.now` a key last moved it (0: opened to be pressed on)
-  switchHeld*: bool                ## ... and that key came here, not to a page: Ctrl let go of is seen here
-  choosing*: bool                  ## several tabs are being chosen in the sidebar
+  switchOn*: bool                  ## tab switcher (Ctrl+Tab) is open
+  recentAt*: int                   ## selected entry
+  switchPressed*: int              ## `ui.now` of the last key press (0 = opened by touch)
+  switchHeld*: bool                ## the key came to the app and not to a page, so Ctrl up is seen here
+  choosing*: bool                  ## multi-select mode in the sidebar
   chosen*: HashSet[int]
-  outlineOn*: bool                 ## the page's headings are shown
+  outlineOn*: bool                 ## page outline is open
   headings*: seq[tuple[text: string; level, at: int]]
   outlineFor*: int
-  outlineHere*: int                ## the one that is being read
-  repairOn*: bool                  ## the card that mends a site
-  scanOn*: bool                    ## the camera reads a code (codes.nim)
-  scanned*: string                 ## ... what it read
-  qrOn*: bool                      ## a page's address is shown as one
+  outlineHere*: int                ## current heading
+  repairOn*: bool                  ## the card with fixes for a broken site
+  scanOn*: bool                    ## QR scanner is open (codes.nim)
+  scanned*: string                 ## scan result
+  qrOn*: bool                      ## QR code of the page URL is shown
   filmOn*: bool                    ## "Video on This Device" (films.nim)
-  bringOn*: bool                   ## passwords from another browser (bring.nim)
+  bringOn*: bool                   ## password import from another browser (bring.nim)
   onBring*: proc (event: string; j: JsonNode)
-  keptPart*: int                   ## what is kept for forms: 0 the passwords, 1 the addresses
-  placesChanged*: bool             ## the kept addresses are not as they were read
-  sendAsk*: bool                   ## which device a tab goes to is being asked
-  onGive*: proc (i: int)           ## (a space as a file: moves.nim)
+  keptPart*: int                   ## saved form data tab: 0 passwords, 1 addresses
+  placesChanged*: bool             ## saved addresses changed, reload the list
+  sendAsk*: bool                   ## choose a device to send the tab to
+  onGive*: proc (i: int)           ## export a space to a file (moves.nim)
   onLinks*: proc (text: string): int
   onHear*: proc ()
 
 type FilmCheck* = object
-  ## What this device can play, as it was found (films.nim).
-  at*: int                         ## `ui.now` it was asked (0: never)
-  told*: bool                      ## the device has said its part
-  codecs*: seq[tuple[name: string; has: int]]    ## 2: by a chip of its own, 1: by the processor, 0: not
+  ## Video support of this device (films.nim).
+  at*: int                         ## `ui.now` of the check (0 = never)
+  told*: bool                      ## the device answered
+  codecs*: seq[tuple[name: string; has: int]]    ## 2 hardware, 1 software, 0 not supported
   version*, level*, hdcp*: string
-  film*, key*: int                 ## a film really decoded, a key really asked for: 0 not yet, 1 yes, -1 no
+  film*, key*: int                 ## real decode test and DRM key test: 0 pending, 1 works, -1 failed
   filmWhy*, keyWhy*: string
 
 var filmCheck*: FilmCheck
 
 proc switchStep*(d: int) =
-  ## Ctrl+Tab: the next of the tabs last used, shown as long as Ctrl is held.
+  ## Ctrl+Tab: selects the next recent tab while Ctrl is down.
   let n = recentNow(8).len
   if n < 2: return
   if not switchOn:
@@ -1358,7 +1354,7 @@ proc switchStep*(d: int) =
   ui.redraw = true
 
 proc switchGo*() =
-  ## ... and let go: that one.
+  ## Ctrl released: go to the selected tab.
   if not switchOn: return
   let l = recentNow(8)
   switchOn = false
@@ -1373,19 +1369,19 @@ proc pauseAll*() =
   tell2(if n == 0: tr("Nothing plays now") else: trn(n, "{n} tab paused", "{n} tabs paused"))
 
 type Film* = object
-  ## A tab's film, as its page says it.
+  ## Video state of a tab, reported by its page.
   rate*, at*, long*: float
-  live*, has*, words*: bool        ## (it has subtitles; they are shown)
-  since*: int                      ## (when this was so)
+  live*, has*, words*: bool        ## playing live, has subtitles, subtitles on
+  since*: int                      ## time of this state
   asked*: int
 
 var
-  playingOn*: bool                 ## the list of what plays is open
+  playingOn*: bool                 ## the list of playing tabs is open
   films*: Table[int, Film]
-  owed*: Table[int, proc (j: JsonNode)]   ## what waits for a page's answer (the `qaws` command's)
+  owed*: Table[int, proc (j: JsonNode)]   ## callbacks for page answers, used by the `qaws` command
 
 proc filmNow*(id: int): Film =
-  ## Tab `id`'s film as it last was, asked of again when that was a while ago.
+  ## Last video state of tab `id`, refreshed if it is old.
   if not films.hasKey(id): films[id] = Film(rate: 1)
   if ui.now - films[id].asked > 5000 or films[id].asked == 0:
     films[id].asked = max(1, ui.now)
@@ -1393,16 +1389,16 @@ proc filmNow*(id: int): Film =
   films[id]
 
 proc film*(id: int; what = "look"; to = "") =
-  ## Tab `id`'s film: how it is, or told to go faster, back a little, show its words.
+  ## Controls the video of tab `id`: speed, seek, subtitles.
   tell(id, "tell", $(%*{"t": "film", "do": what, "to": to}))
 
 proc tellDark*() =
-  ## Which light pages are made dark, told to the page's script (`content.js`).
+  ## Tells `content.js` which light pages to darken.
   ask("inject.set", $(%*{"t": "set", "dark": prefs.darkSites and isDark() and prefs.pageDark != 1, "light": prefs.lightSites, "far": prefs.progress,
                          "shorts": prefs.ytShorts, "next": prefs.ytNext, "talk": prefs.ytTalk, "amp": prefs.ampOff, "meets": prefs.meets}))
 
 proc keepAwake*(id: int) =
-  ## Tab `id` never put to sleep by itself -- or as the others again.
+  ## Keeps tab `id` always awake, or not.
   withRow(m, id, r):
     r.awake = not r.awake
     tell2(if r.awake: "This tab stays awake" else: "This tab sleeps like the others")
@@ -1411,8 +1407,8 @@ proc keepAwake*(id: int) =
 var portalAt = -10_000_000
 
 proc checkSignIn*(asked = false) =
-  ## A hotel's or an airport's Wi-Fi that wants to be signed in to: its page opened. (An address with nothing
-  ## on it, over plain http: such a network answers it with its own page.)
+  ## Opens the login page of a public Wi-Fi network. It loads a plain http URL, which the network redirects to its own
+  ## page.
   if not asked and ui.now - portalAt < 60_000: return
   portalAt = ui.now
   var j: Job[HttpResponse]
@@ -1451,7 +1447,7 @@ proc act*(k: ActKind) =
     siteCard = false
     if narrowNow: sideFloat = not sideFloat
     else:
-      # (beside the page, or away: one press each way)
+      # toggle the docked notes
       prefs.side = not prefs.side
       sideFloat = false
       if not prefs.side and prefs.away == 1 and not prefs.saidSide:
@@ -1520,7 +1516,7 @@ proc act*(k: ActKind) =
     tellEngine(isDark())
     prefsChanged()
   of acFull:
-    fullWindow = not fullWindow                  # (the frame puts the system's bars away for it)
+    fullWindow = not fullWindow                  # the frame code hides the system bars
   of acZoomIn: zoomBy(10)
   of acZoomOut: zoomBy(-10)
   of acZoomReset: zoomBy(0, 100)
@@ -1541,7 +1537,7 @@ proc act*(k: ActKind) =
     let ps = panes()
     if ps.len > 1:
       m.cur.active = ps[(ps.find(activeId()) + 1) mod ps.len]
-      lastFocus = 0                       # (the keys go with it)
+      lastFocus = 0                       # release the keyboard focus too
       changed()
   of acSpeed: onTop = pnSpeed
   of acTips: onTop = pnTips
@@ -1631,7 +1627,7 @@ proc nextTab*(d: int) =
   show(l[if i < 0: 0 else: floorMod(i + d, l.len)])
 
 proc doKey*(name: string): bool =
-  ## A shortcut pressed -- in the app, or kept from a page.
+  ## Runs a shortcut, from the app or forwarded by a page.
   result = true
   for x in Acts:
     if x.keys == name:
@@ -1663,22 +1659,21 @@ proc doKey*(name: string): bool =
     else: result = false
 
 var
-  hushed: Table[string, int]       # whose messages are not shown any more, the tab and the site it is on; and how
-                                   # often it was loaded again by the person till then
-  bombs: Table[int, tuple[times, at: int]]   # how many a tab showed, each right after the one before
+  hushed: Table[string, int]       # muted pages: tab + host, with the reload count at that time
+  bombs: Table[int, tuple[times, at: int]]   # dialogs a tab showed right after each other
 
 proc hushKey(id: int): string = $id & " " & hostOf(if id == peeked.id and peeked.open: peeked.url else: rowUrl(id))
 
 proc pesters*(id: int): bool = bombs.getOrDefault(id).times >= 3
-  ## Tab `id` put up three messages, one on the heels of the other.
+  ## True if tab `id` showed three dialogs in a row.
 
 proc answered*(id: int) =
-  ## (a message of tab `id` was closed: the next one soon after it counts)
+  ## dialog closed: the next one counts if it comes soon
   if bombs.hasKey(id): bombs[id].at = ui.now
 
 proc hush*(id: int) =
-  ## No more messages of the page on tab `id`, till the person loads it again or it is on another site: it is told each
-  ## time that nobody pressed OK.
+  ## Blocks further dialogs of tab `id` until the user reloads it or it goes to another site. The page gets a cancel
+  ## answer.
   let l = live(id)
   hushed[hushKey(id)] = if l == nil: 0 else: l.again
   bombs.del id
@@ -1689,11 +1684,11 @@ proc hush*(id: int) =
   tell2("This page's messages are off till you load it again")
 
 proc quieted(id: int; kind: string; n: int): bool =
-  ## The question `n` of the page on tab `id` answered for the person, who has had enough of them.
+  ## Answers dialog `n` of a muted page automatically.
   if kind notin ["alert", "confirm", "text", "leave", "popup", "redirect"]: return
   let l = if hushed.len > 0: live(id) else: nil
   if l != nil and hushed.getOrDefault(hushKey(id), -1) == l.again:
-    # (it may be left, it opens nothing, it hears no yes)
+    # allow leaving, block popups, answer no
     answer(n, %*{"ok": kind != "alert" and kind != "text", "yes": kind == "leave"})
     return true
   if kind in ["alert", "confirm", "text"]:
@@ -1701,8 +1696,8 @@ proc quieted(id: int; kind: string; n: int): bool =
     bombs[id] = ((if b.times > 0 and ui.now - b.at < 5000: b.times + 1 else: 1), ui.now)
 
 proc goBack*(): bool =
-  ## The system's Back: what is open over the page closed first, then the page before, then the tab
-  ## this one came from. False when there is nowhere left to go.
+  ## Back button: closes open panels first, then goes back in the page, then to the opener tab. Returns false if there
+  ## is nothing left.
   result = true
   let a = activeId()
   let l = live(a)
@@ -1727,7 +1722,8 @@ proc goBack*(): bool =
     tell(a, "find", "", "1")
   elif styleFor.len > 0: endStyle()
   elif ui.focus != 0 and (onTop == pnNote or keyboardRect().h > 0):
-    ui.focus = 0                          # (out of what is written in first: a page is not closed from inside a note)
+    ui.focus = 0                          # leave the text field first, so Back does not close a page while editing a
+                                          # note
   elif sel.on:
     sel.on = false
     tell(sel.id, "selection", "UNSELECT")
@@ -1744,18 +1740,18 @@ proc goBack*(): bool =
   elif a > 0 and m.find(a).section == scToday and m.cur.today.len > 1: closeRow(a)
   else: result = false
 
-# ---- what the engine says ---------------------------------------------------------------------------
+# ---- engine events -------------------------------------------------------------------------------------
 
 proc ours(u: string): bool =
-  ## (an address that is no page of the web's: an error's own page, a blank one)
+  ## not a web page: error page or about:blank
   u.len == 0 or u.startsWith("data:text/html") or u == "about:blank"
 
-# ---- the pages a tab was at ------------------------------------------------------------------------------
+# ---- back and forward list ------------------------------------------------------------------------------
 
 var past: tuple[id, at: int; l: seq[tuple[n: int; title: string]]]
 
 proc lookPast*(id: int) =
-  ## The pages before and after the one tab `id` shows, asked of the engine as a menu of them opens.
+  ## History of tab `id`, requested from the engine when the menu opens.
   past = (id, 0, @[])
   let l = live(id)
   if l == nil: return
@@ -1771,7 +1767,7 @@ proc lookPast*(id: int) =
 proc pastCount*(): int = past.l.len
 
 proc pastItems*(most = 7) =
-  ## In a menu: the pages before this one, the nearest first, and those one came back from.
+  ## Menu with the previous pages, nearest first, then the forward ones.
   var n = 0
   template item(x: tuple[n: int; title: string]) =
     withId(x.n):
@@ -1796,15 +1792,15 @@ proc pastMenu*() =
 
 var
   mediaTold = ""
-  drawnOnce = false              # a page was drawn since Qaws opened
-  fellEarly = 0                  # pages that went before that
+  drawnOnce = false              # a page was drawn since the app started
+  fellEarly = 0                  # page crashes before that
 
 proc said(event: string; j: JsonNode) =
   let id = tabOf(j{"k"}.getStr)
   if onTold != nil and onTold(event, id, j): return
   if event == "paint": drawnOnce = true
   if id != 0 and id == ahead.id and event in ["ask", "window", "popup", "leaves", "other", "close", "download", "gone", "select", "menu"]:
-    # (a page nobody has gone to yet asks for something: it is not what a page begun ahead is for)
+    # a preloaded page may not show prompts
     if event == "ask": answer(j{"id"}.getInt, %*{"ok": false})
     let k = j{"key"}.getStr
     if k.len > 0:
@@ -1825,7 +1821,7 @@ proc said(event: string; j: JsonNode) =
       if r.url != u:
         r.url = u
         changed()
-    # (another site: as large as the person has that one)
+    # new site: apply its saved zoom
     if id > 0 and u.startsWith("http"): zoomSaid(id, zoomOf(id))
     if u notin ["", "about:blank"] and emptied.hasKey(id):
       let e = emptied[id]
@@ -1863,13 +1859,13 @@ proc said(event: string; j: JsonNode) =
       let l = live(id)
       if l != nil: l.took = (j{"seen"}.getInt, j{"done"}.getInt, j{"parts"}.getInt)
     of "refused":
-      # (a film service that plays nothing in this browser: said once for each way it was tried)
+      # streaming service that does not work in this browser: explain it once per attempt
       let k = j{"site"}.getStr & j{"code"}.getStr & $isDesktop(id)
       if k notin refusedSaid and id == activeId():
         refusedSaid.incl k
         asks.add Asked(kind: "refused", j: j, at: ui.now, text: $id)
     of "nofilm":
-      # (a protected film that wanted to play and could not: said once for each site)
+      # DRM video failed to play: explain it once per site
       let site = siteOf(hostOf(rowUrl(id)))
       let k = "nofilm " & site
       if k notin refusedSaid and id == activeId() and prefs.drm and site != "netflix.com":
@@ -1878,7 +1874,7 @@ proc said(event: string; j: JsonNode) =
     of "home":
       if id == activeId(): asks.add Asked(kind: "home", j: j, at: ui.now, text: j{"name"}.getStr, text2: rowUrl(id))
     of "unliked":
-      # (a page that says this browser is not one it takes: another is offered, once)
+      # page rejects this browser: suggest another user agent once
       let k = "unliked " & siteOf(hostOf(rowUrl(id)))
       if k notin refusedSaid and id == activeId() and seenWhat(hostOf(rowUrl(id))) == SeenOwn:
         refusedSaid.incl k
@@ -1915,7 +1911,7 @@ proc said(event: string; j: JsonNode) =
     of "markdown":
       let t = j{"text"}.getStr
       if t.len > 400_000:
-        # (Android's clipboard takes no more, and says nothing of it)
+        # Android's clipboard limit, it fails silently above it
         tell2("This page is too long for the clipboard")
       elif t.len > 0:
         putClipboardText(t)
@@ -1932,7 +1928,7 @@ proc said(event: string; j: JsonNode) =
         owed.del n
         f(j{"out"})
     of "part":
-      # (a part of the page drawn round with a finger: its picture)
+      # screenshot of the selected area
       if j{"w"}.getInt > 8 and j{"h"}.getInt > 8:
         let p = spacePalette(m.at)
         proc hex(c: Color): string = toHex(int(c.r), 2) & toHex(int(c.g), 2) & toHex(int(c.b), 2)
@@ -1976,7 +1972,7 @@ proc said(event: string; j: JsonNode) =
       if sitePerms.l.len < 12: sitePerms.l.add (x{"what"}.getStr, hostOf(x{"third"}.getStr), x{"on"}.getBool)
   of "look": pictured.incl id
   of "pull":
-    # (drawn down at its top: let go far enough down, it loads again)
+    # pull to refresh
     let by = j{"by"}.getInt div max(1, pxScale)
     let far = by >= dp(PullFar)
     if far and not pull.go: haptic(hTap)
@@ -1997,14 +1993,14 @@ proc said(event: string; j: JsonNode) =
       l.footHid = not l.footHid
       ui.redraw = true
   of "window":
-    # (a page's new window: its own session, a tab beside the one that asked)
+    # window.open: new session in a tab next to the opener
     let key = j{"key"}.getStr
     let u = j{"url"}.getStr
     let sp = if id > 0: m.find(id).space else: m.at
     var desk = computerNow()
     withRow(m, id, r): desk = r.desktop
     if id == peeked.id and peeked.open:
-      # (out of a peek: a tab)
+      # from a peek: make it a tab
       let n = m.addTab(u, space = m.at)
       withRow(m, n, r): r.desktop = desk
       adopt(n, key)
@@ -2012,7 +2008,7 @@ proc said(event: string; j: JsonNode) =
       show(n)
     else:
       let n = m.addTab(u, space = (if sp >= 0: sp else: m.at), front = true, under = max(0, id))
-      # (a PDF sent as a file to keep is shown in a window of its own: a tab opened for nothing else goes)
+      # A PDF sent as a download opens in its own window, so close the empty tab that only started it.
       let o = live(id)
       let empty = o != nil and o.url in ["", "about:blank"] and rowUrl(id) notin ["", "about:blank"] and not o.canBack and
                   m.find(id).section == scToday
@@ -2021,7 +2017,7 @@ proc said(event: string; j: JsonNode) =
       adopt(n, key)
       keepsPicture(n)
       show(n)
-      if empty: emptied[n] = id        # (when that window has it: the tab still brings it)
+      if empty: emptied[n] = id        # wait until the new window has it, the tab is still loading it
   of "addontab":
     let n = tabOf(j{"key"}.getStr)
     if n > 0 and not j{"front"}.getBool: discard
@@ -2047,7 +2043,7 @@ proc said(event: string; j: JsonNode) =
   of "openurl": newTab(j{"url"}.getStr)
   of "noapp": tell2("No app here opens this")
   of "toobig":
-    # (a large picture: its own app shows it better than a tab)
+    # large image: its own app shows it better
     if id > 0:
       closeRow(id, quiet = true, kept = false)
     ask("dl.open", j{"url"}.getStr, "", "")
@@ -2057,17 +2053,17 @@ proc said(event: string; j: JsonNode) =
   of "select":
     var c: seq[string]
     for x in j{"can"}.getElems: c.add x.getStr
-    # (a caret put somewhere, nothing chosen and nothing to do with it: no bar for that)
+    # only a cursor, nothing selected: no toolbar
     sel = Sel(on: c.len > 0 and (j{"text"}.getStr.len > 0 or "PASTE" in c or "COPY" in c), id: id, r: rect(j{"x"}.getInt, j{"y"}.getInt, j{"w"}.getInt, j{"h"}.getInt), text: j{"text"}.getStr,
               can: c, editable: (j{"flags"}.getInt and 2) != 0)
   of "pressed":
-    # (a page of a split touched: its touches go straight to the engine, which says so -- it is the one in use now)
+    # Touches in a split go directly to the engine, so it reports which pane is active.
     if id != activeId() and id in panes():
       m.cur.active = id
       lastFocus = id
       changed()
   of "unselect":
-    # (a finger on the buttons right now: they stay till it is lifted, or its press would come to nothing)
+    # finger on the toolbar: keep it until the finger is up, or the press is lost
     if sel.on and selBar.w > 0 and ui.mouseDown and mouseIn(selBar): sel.goes = true
     else: sel.on = false
   of "ask":
@@ -2080,7 +2076,7 @@ proc said(event: string; j: JsonNode) =
         if offer.on and offer.goneAt == 0 and offer.id != j{"id"}.getInt: answer(offer.id, %*{"ok": false})
         offer = Offer(on: true, id: j{"id"}.getInt, tab: id, users: l, at: (if offer.on and offer.tab == id: offer.at else: ui.now))
     of "pickplace":
-      # (as a kept sign-in is offered, and on a page where that was closed no more)
+      # show the login offer, unless the user closed it on this page
       if id in offerShut or (id notin panes() and id != peeked.id) or j{"users"}.getElems.len == 0: answer(j{"id"}.getInt, %*{"ok": false})
       else:
         var l: seq[string]
@@ -2094,7 +2090,7 @@ proc said(event: string; j: JsonNode) =
       if not quieted(id, j{"kind"}.getStr, j{"id"}.getInt):
         asks.add Asked(id: j{"id"}.getInt, kind: j{"kind"}.getStr, j: j, text: j{"value"}.getStr(j{"user"}.getStr), at: ui.now)
   of "unask":
-    # (each letter typed makes the engine take its offer back and make it anew: it stands a moment, not to blink)
+    # The engine dismisses and shows its offer again for every typed letter. Wait a moment so the bar does not flicker.
     if offer.on and offer.id == j{"id"}.getInt: offer.goneAt = ui.now
     for i in 0 ..< asks.len:
       if asks[i].id == j{"id"}.getInt:
@@ -2109,11 +2105,11 @@ proc said(event: string; j: JsonNode) =
     let shut = offerShut.find(id)
     if shut >= 0: offerShut.del(shut)
     if offer.on and offer.tab == id: offer.on = false
-    if pip.id == id and id != 0:                       # (a new page: its video went with the old)
+    if pip.id == id and id != 0:                       # new page: its video is gone
       layOver(id, false)
       pip = (0, 0, 0)
   of "slow":
-    # (a page's script has not let go for a while: it goes on, unless the person has had enough)
+    # script hang: continue, unless the user chose to stop it
     let n = j{"id"}.getInt
     if id notin panes(): answer(n, %*{"ok": false})
     else:
@@ -2123,7 +2119,7 @@ proc said(event: string; j: JsonNode) =
     if pip.id == id:
       layOver(id, false)
       pip = (0, 0, 0)
-    # (none was ever drawn, and two have gone already: this device does not let pages run so)
+    # no page was ever drawn and two crashed: isolated processes do not work on this device
     if not drawnOnce and prefs.locked and j{"how"}.getStr == "crash":
       inc fellEarly
       if fellEarly == 2:
@@ -2131,9 +2127,8 @@ proc said(event: string; j: JsonNode) =
         prefsChanged()
         tell2("This device does not run pages in locked processes: Qaws uses ordinary ones the next time it opens")
         return
-    # (Android took a page's memory, or the page fell. Out of sight it is a tab asleep like any other, and comes back as
-    # one goes to it. In sight it is loaded again at once, where it was; one that falls twice within a minute would go on
-    # doing so, and waits to be asked)
+    # The page process was killed or crashed. A hidden tab just becomes a sleeping tab. A visible one is reloaded at the
+    # same position, unless it crashed twice within a minute. Then it waits for the user.
     let l = live(id)
     if l != nil:
       let again = l.fellAt > 0 and ui.now - l.fellAt < 60_000
@@ -2144,7 +2139,7 @@ proc said(event: string; j: JsonNode) =
         if j{"how"}.getStr == "crash": tell2("This page stopped, and was loaded again")
       ui.redraw = true
   of "filed":
-    # (a tab opened for what turned out to be a file: there is no page in it, and it goes)
+    # the tab only started a download, so close it
     let l = live(id)
     if l != nil and l.url in ["", "about:blank"] and m.find(id).section == scToday and not l.canBack:
       closeRow(id, quiet = true, kept = false)
@@ -2220,7 +2215,7 @@ proc said(event: string; j: JsonNode) =
     partSize = (j{"w"}.getInt, j{"h"}.getInt)
     partOn = partFile.len > 0
   of "netback":
-    # (the network is there again: the pages that could not come are asked for again)
+    # back online: reload pages that failed
     for x in panes():
       let l = live(x)
       if l != nil and l.failed: tell(x, "reload", "0")
@@ -2248,7 +2243,7 @@ proc said(event: string; j: JsonNode) =
         if a.id == k and a.on: here = true
       if not here: gone.add k
     for k in gone: buttons.del k
-    # (add-ons run in a process of their own, which is there only for them: settled as the engine starts)
+    # Add-ons need their own process, which is set when the engine starts.
     if prefs.addonsIn != (addons.len > 0):
       prefs.addonsIn = addons.len > 0
       prefsChanged()
@@ -2342,17 +2337,17 @@ proc said(event: string; j: JsonNode) =
 
 proc hookEngine*() = onSay = said
 
-# ---- what plays --------------------------------------------------------------------------------------
+# ---- media ---------------------------------------------------------------------------------------------
 
 proc playing*(): int =
-  ## The tab that plays, or that played last (0: none).
+  ## Tab that is playing or played last (0 = none).
   for id, l in lives:
     if l.media.playing: return id
   for id, l in lives:
     if l.media.here and l.media.title.len > 0: return id
 
 proc tellMedia*() =
-  ## The system's own controls -- the notification, a headset's buttons -- kept with what plays.
+  ## Updates the media notification and headset controls.
   let id = playing()
   if id == 0:
     if mediaTold.len > 0:
@@ -2362,7 +2357,7 @@ proc tellMedia*() =
   let l = live(id)
   mediaTold = l.key
   var at = l.media.at + (if l.media.playing: float(ui.now - l.media.since) / 1000 else: 0)
-  # (a sound that goes round again: never past its end, which would be news at every frame)
+  # looping sound: keep the position below the length, or it updates every frame
   if l.media.duration > 0: at = min(at, l.media.duration)
   setNowPlaying(NowPlaying(title: (if l.media.title.len > 0: l.media.title else: rowTitle(id)),
     artist: (if l.media.artist.len > 0: l.media.artist else: hostOf(rowUrl(id))), album: l.media.album, artPath: l.media.art,
@@ -2381,7 +2376,7 @@ proc tellMedia*() =
     of mkSeekBy: tell(id, "media", "seek", $(at + k.ms / 1000))
     of mkRaise: show(id)
 
-# ---- now and then -------------------------------------------------------------------------------------
+# ---- timers --------------------------------------------------------------------------------------------
 
 var
   tendedAt = 0
@@ -2389,12 +2384,12 @@ var
   powerAt = -10_000_000
 
 proc powerTend() =
-  ## (asked each half minute: under a fifth of the battery, and not on its cable)
+  ## every 30 seconds: under 20% and not charging
   if ui.now - powerAt >= 30_000:
     powerAt = ui.now
     if prefs.saver != 0: chargeCame = true
     else:
-      when defined(android): ask("battery")      # (its answer is an event)
+      when defined(android): ask("battery")      # the answer comes as an event
       else:
         charge = battery()
         chargeCame = true
@@ -2407,21 +2402,20 @@ proc powerTend() =
   if now and prefs.saver == 0: tell2("The battery is low: Qaws does less in the background")
 
 proc awakeMost*(): int =
-  ## How many tabs may be awake: what the person said, else by the device's memory.
+  ## Max awake tabs: from the settings or the device memory.
   if lowPower: return 3
   if prefs.awake > 0: return prefs.awake
   let gb = int(deviceMemory() div (1024 * 1024 * 1024))
   if gb <= 0: 6 else: clamp(gb, 3, 14)
 
 proc sleepAuto*(): int =
-  ## After how many minutes out of sight a tab sleeps, by the device's memory: a tab awake is there at once, and a
-  ## tablet with twelve gigabytes has room for that.
+  ## Minutes before a hidden tab sleeps, based on device memory. With 12 GB tabs can stay awake for long.
   let gb = float(deviceMemory()) / 1_000_000_000
   if gb >= 10: 60 elif gb >= 7: 30 elif gb >= 5: 15 elif gb >= 3.5: 10 else: 5
 
 proc tend*() =
-  ## Every few seconds: tabs long out of sight put to sleep, the oldest awake when there are too many,
-  ## all of them when the device is short of memory; twice an hour today's old ones archived.
+  ## Runs every few seconds: puts old hidden tabs to sleep, or all of them when memory is low. Twice an hour it archives
+  ## today's old tabs.
   if ui.now - tendedAt < 5000: return
   tendedAt = ui.now
   wakeIn(30_000)
@@ -2454,7 +2448,7 @@ proc tend*() =
       keepState(which)
       sleepTab(which)
       whySlept[which] = "Others were used after it"
-  # (live folders: every half an hour, one at a time)
+  # refresh live folders every 30 minutes, one at a time
   if feedsAsked.len == 0 and not ui.paused and not lowPower:
     let t = nowSec()
     for s in m.spaces:

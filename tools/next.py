@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The next small version for a newer engine:  python3 tools/next.py
+"""Bumps the patch version for an engine update: python3 tools/next.py
 
-What .github/workflows/engine.yml does once `tools/engine.py --take` has written the engine down: the last number of
-the version one more, everywhere it stands, and a few lines on it in the changelog and for the stores.
+Used by .github/workflows/engine.yml after `tools/engine.py --take`. Updates the version in all files and adds the
+changelog entry and the store notes.
 
 Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net"""
 import os, re
@@ -24,18 +24,18 @@ for p, line in (("src/qaws/state.nim", '  Version* = "%s"'), ("qaws.nimble", 've
     assert s.count(line % old) == 1, p
     keep(p, s.replace(line % old, line % new))
 log = text("CHANGELOG.md")
-assert log.startswith("# Changelog\n\n## " + old), "the changelog does not begin with " + old
+assert log.startswith("# Changelog\n\n## " + old), "the changelog does not start with " + old
 keep("CHANGELOG.md", log.replace("# Changelog\n\n", f"""# Changelog
 
 ## {new}
 
-A newer engine
+Engine update
 
-- Firefox's engine {number}, of {of}: what Mozilla mended in it since, holes in its safety first.
+- Updated the Firefox engine to {number} ({of}) with the latest security and bug fixes from Mozilla.
 
 """, 1))
 code = "%d%02d%02d" % (int(was[1]), int(was[2]), int(was[3]) + 1)
-for lang, words in (("en-US", f"• Firefox's engine {number}, of {of}, with what Mozilla mended in it since"),
-                    ("ar", f"• محرك فايرفوكس {number} بتاريخ {of}، بما أصلحته موزيلا فيه منذ الإصدار السابق")):
+for lang, words in (("en-US", f"• Updated the Firefox engine to {number} ({of}) with the latest security and bug fixes"),
+                    ("ar", f"• تحديث محرك فايرفوكس إلى {number} ({of}) مع آخر إصلاحات الأمان والأخطاء")):
     keep(f"fastlane/metadata/android/{lang}/changelogs/{code}.txt", words + "\n")
 print(new)

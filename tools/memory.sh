@@ -1,9 +1,9 @@
 #!/bin/sh
-# What each of Qaws's processes holds in memory now, in MB: on an emulator, or a device with adb root.
+# Prints the memory of each Qaws process in MB, on an emulator or a device with adb root.
 #
 #   adb root; sh tools/memory.sh
 #
-# pss: its own and its share of what several hold; dirty: what it alone wrote, gone only with it.
+# pss: own memory plus its share of shared memory; dirty: private memory that is freed only when the process ends.
 #
 # Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 adb shell 'for p in $(ps -A -o PID,NAME | grep qaws | sed "s/^ *//;s/ .*//"); do echo "P $p $(cat /proc/$p/cmdline | tr "\0" " ")"; cat /proc/$p/smaps_rollup; done' | tr -d '\r' | awk '

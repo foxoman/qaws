@@ -1,6 +1,5 @@
-// A page told that this is another browser finds in its scripts what that browser has, and not what Firefox alone
-// has: many ask there, and not only for the line their server was sent. Put among the page's own scripts, and only
-// while some site is told another name. That name is the engine's, tab by tab: a page that is told none is left alone.
+// Makes navigator match the selected user agent, because many sites check it in scripts too. Runs in the page context
+// and only if at least one site uses another user agent. Tabs with the default user agent are not changed.
 // Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 (() => {
   const ua = navigator.userAgent, chrome = /Chrome\/(\d+)/.exec(ua), safari = !chrome && /Version\/[\d.]+.* Safari\//.test(ua);

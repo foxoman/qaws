@@ -1,7 +1,7 @@
-• Tabs, notes and settings are safe on a full device
-• A copy of each of the last seven days to go back to
-• A page that stops is loaded again; one that keeps Qaws from opening is left closed
-• Hold Back for the pages you came from
-• The link you copied, offered in the bar
-• Zoom is remembered for each site
-• Long messages are not cut on a phone
+• Fixed data loss when the storage is full
+• Daily copies of your data for the last seven days
+• Crashed pages reload by themselves, no more crash loop at start
+• Hold Back to see the tab history
+• Copied link in the command bar
+• Zoom is saved per site
+• Long messages are no longer cut on phones

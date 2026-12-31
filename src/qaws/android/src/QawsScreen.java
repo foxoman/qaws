@@ -14,18 +14,18 @@ import java.util.UUID;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** What Qaws asks of the tablet itself: its fastest screen, its wallpaper's colors, what its video
- *  protection is.
+/** Device features: refresh rate, wallpaper colors, system bars, orientation, clipboard, network state and DRM
+ *  info.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 final class QawsScreen {
   private QawsScreen() { }
 
-  static float best = 0;                 // (the rate asked for; 0: the system's own choice)
-  static boolean told;                   // (the wallpaper's changes are listened to)
+  static float best = 0;                 // requested refresh rate (0 = system default)
+  static boolean told;                   // wallpaper listener is registered
 
-  /** The screen's fastest rate at its size now, asked for: many tablets keep to 60 pictures a second
-   *  for an app that says nothing. */
+  /** Requests the highest refresh rate for the current resolution. Many tablets stay at 60 Hz if an app does not
+   *  ask. */
   static void smooth(Activity a, boolean on) {
     try {
       Display d = display(a);
@@ -44,13 +44,13 @@ final class QawsScreen {
     } catch (Throwable x) { Qaws.trouble("screen rate", x); }
   }
 
-  /** (a page's own surface says it too: Android 11 and later go by each) */
+  /** set it on the page surface too, Android 11 and newer use the rate per surface */
   static void rate(Surface s) {
     if (best <= 0 || Build.VERSION.SDK_INT < 30 || s == null || !s.isValid()) return;
     try { s.setFrameRate(best, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT); } catch (Throwable x) { }
   }
 
-  // ---- how smoothly a page goes by under a finger, for the speed page: counted, nothing kept of what it was ----
+  // ---- scroll smoothness for the speed report, only counters ----
   private static int slid, late;
   private static long slidNs, slidAt, beat;
   private static float slidY, step;
@@ -61,7 +61,7 @@ final class QawsScreen {
     slidAt = now;
     slidY = y;
     step = finger ? d : 0;
-    // (only while it goes by quickly: a finger that rests, or creeps, moves nothing for a picture or two)
+    // only count fast scrolling, a slow or resting finger does not produce a frame every time
     if (was < 8 || step < 8 || gap <= 0 || gap > 100_000_000L) return;
     if (beat == 0) try { beat = (long) (1e9 / Math.max(30, display(Qaws.act).getRefreshRate())); } catch (Throwable x) { return; }
     slid++;
@@ -74,7 +74,7 @@ final class QawsScreen {
     return Build.VERSION.SDK_INT >= 30 ? a.getDisplay() : a.getWindowManager().getDefaultDisplay();
   }
 
-  /** A phone's screen, or a folding phone's shut: its shorter side under 600 of Android's points. */
+  /** Phone screen or folded foldable: smallest width under 600 dp. */
   static boolean small(Activity a) {
     try {
       android.util.DisplayMetrics m = new android.util.DisplayMetrics();
@@ -83,7 +83,7 @@ final class QawsScreen {
     } catch (Throwable x) { return false; }
   }
 
-  /** The screen turned for a video that fills it -- "wide" or "tall" --, or left as the person holds it. */
+  /** Forces the orientation for a fullscreen video ("wide" or "tall"), or resets it. */
   static void turn(Activity a, String how) {
     int o = how.equals("wide") ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
           : how.equals("tall") ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
@@ -91,7 +91,7 @@ final class QawsScreen {
     if (a.getRequestedOrientation() != o) a.setRequestedOrientation(o);
   }
 
-  /** The system's bars away -- a film, the full screen --: drawn in from the edge they show for a moment. */
+  /** Hides the system bars for fullscreen. A swipe from the edge shows them for a moment. */
   @SuppressWarnings("deprecation")
   static void bars(Activity a, boolean away) {
     View d = a.getWindow().getDecorView();
@@ -110,8 +110,8 @@ final class QawsScreen {
     d.setSystemUiVisibility(away ? (f | bits) : (f & ~bits));
   }
 
-  /** A private space or the passwords on the screen: not to be seen in the list of recent apps (`locked`: nor in any
-   *  picture. Before Android 13 the one is not to be had without the other). */
+  /** Hides the app in the recent apps for private spaces and passwords. `locked` also blocks screenshots. Before
+   *  Android 13 only both together are possible. */
   static void secret(Activity a, boolean on, boolean locked) {
     try {
       if (Build.VERSION.SDK_INT >= 33) a.setRecentsScreenshotEnabled(!on);
@@ -120,8 +120,8 @@ final class QawsScreen {
     } catch (Throwable x) { Qaws.trouble("private", x); }
   }
 
-  /** While a question is on the screen that lets a site or an app do something, or the passwords are: nothing another
-   *  app floats over Qaws is there, and a press through one does not count. */
+  /** Protection against tapjacking for permission prompts and passwords: overlays of other apps are hidden, and
+   *  touches through an overlay are ignored. */
   static void cover(Activity a, boolean on) {
     try {
       if (Build.VERSION.SDK_INT >= 31) a.getWindow().setHideOverlayWindows(on);
@@ -132,8 +132,8 @@ final class QawsScreen {
   private static final android.os.Handler later = new android.os.Handler(android.os.Looper.getMainLooper());
   private static int copies;
 
-  /** A password copied: the keyboard and Android are told not to show it, and it is gone a minute later, if nothing
-   *  else was copied since. */
+  /** Copies a password: marked as sensitive so it is not shown, and cleared after a minute if nothing else was
+   *  copied. */
   static void copySecret(final android.content.Context c, String text) {
     final android.content.ClipboardManager m = (android.content.ClipboardManager) c.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
     android.content.ClipData d = android.content.ClipData.newPlainText("", text);
@@ -143,7 +143,8 @@ final class QawsScreen {
     m.setPrimaryClip(d);
     final int mine = ++copies;
     final android.content.ClipboardManager.OnPrimaryClipChangedListener other = () -> copies++;
-    later.postDelayed(() -> m.addPrimaryClipChangedListener(other), 500);        // (its own is told of, too)
+    later.postDelayed(() -> m.addPrimaryClipChangedListener(other), 500);        // our own change triggers the listener
+                                                                                 // too, so add it a bit later
     later.postDelayed(() -> {
       m.removePrimaryClipChangedListener(other);
       if (copies != mine) return;
@@ -155,7 +156,7 @@ final class QawsScreen {
 
   static boolean watching, lost, asked;
 
-  /** The network gone and there again, or one that wants to be signed in to: told as it happens. */
+  /** Reports network changes and captive portals. */
   static void network(Activity a) {
     if (watching) return;
     watching = true;
@@ -175,8 +176,8 @@ final class QawsScreen {
     } catch (Throwable x) { Qaws.trouble("network", x); }
   }
 
-  /** The wallpaper's colors, the main one first: {"from", "colors": [rrggbb...]}. The system gives
-   *  them without a permission; where it does not, the accent it made of them (Android 12). */
+  /** Wallpaper colors, main one first: {"from", "colors": [rrggbb...]}. No permission needed. Fallback: the system
+   *  accent color (Android 12). */
   static String wallpaper(final Activity a) {
     JSONArray l = new JSONArray();
     String from = "";
@@ -207,7 +208,7 @@ final class QawsScreen {
   private static void put(JSONArray l, Color c) { if (c != null) l.put(hex(c.toArgb())); }
   private static String hex(int c) { return String.format("%06x", c & 0xffffff); }
 
-  /** For the diagnostics: the screen's rate, and how protected video is played here. */
+  /** Refresh rate and DRM info for the diagnostics. */
   static String facts(Activity a) {
     JSONObject o = Qaws.j();
     try {

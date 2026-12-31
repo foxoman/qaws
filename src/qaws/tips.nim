@@ -1,6 +1,5 @@
-## What can be done that no button says: each thing told once, at the moment it is of use -- and all of
-## them on a page of their own. And two marks over the page: the space just gone to, while no sidebar
-## says it, and the page drawn down to load again.
+## Tips for features without a visible button. Each is shown once at a suitable moment, and all are listed in the
+## settings. Also draws the space name after a switch and the pull to refresh indicator.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -37,11 +36,11 @@ const Tips: seq[Tip] = @[
   ("devices", "smartphone", "Your Tabs on Your Phone", "Turn on Your Other Devices in the settings: see each one's tabs, and send a tab over.", true, true)]
 
 const
-  First = when defined(android): 45_000 else: 3000       # (not before one has settled in)
-  Between = when defined(android): 240_000 else: 3000    # (one now and then, never one after another)
+  First = when defined(android): 45_000 else: 3000       # delay before the first tip
+  Between = when defined(android): 240_000 else: 3000    # minimum time between tips
 
 var
-  tipNow = -1                       # (the one on the screen)
+  tipNow = -1                       # visible tip
   tipAt = 0
   nextAt = First
   lookedAt0 = 0
@@ -49,7 +48,7 @@ var
   barWas = false
 
 proc due(key: string): bool =
-  ## Whether the moment of a tip has come.
+  ## True if tip `i` is useful right now.
   let a = activeId()
   let l = live(a)
   case key
@@ -83,7 +82,7 @@ proc said0(key: string) =
     prefsChanged()
 
 proc tipsTend*(quiet: bool) =
-  ## Once in a while: is there one to say now? `quiet`: nothing is open over the page, nothing is typed.
+  ## Checks from time to time if a tip can be shown. `quiet` = no panel open and no typing.
   if barOpen and not barWas: inc barsOpened
   barWas = barOpen
   if not prefs.tips or not prefs.met or tipNow >= 0 or not quiet or m.cur.private: return
@@ -94,7 +93,7 @@ proc tipsTend*(quiet: bool) =
     if due(t.key):
       tipNow = i
       tipAt = ui.now
-      # (said is said: it does not come again, read or not)
+      # shown once only
       said0(t.key)
       ui.redraw = true
       return
@@ -102,7 +101,7 @@ proc tipsTend*(quiet: bool) =
 proc tipOpen*(): bool = tipNow >= 0
 
 proc drawTip*(area: Rect) =
-  ## The tip, small, at the page's foot; gone by itself after a while.
+  ## Tip card at the bottom of the page. Closes by itself.
   if tipNow < 0: return
   if ui.now - tipAt > 14_000 or onTop != pnNone or barOpen:
     tipNow = -1
@@ -110,7 +109,7 @@ proc drawTip*(area: Rect) =
     ui.redraw = true
     return
   if ui.now < toastTill and toastText.len > 0:
-    # (what was just done is said in the same place: the tip comes after it, with all of its time)
+    # a toast uses the same place, so wait until it is gone and then show the tip for its full time
     tipAt = ui.now
     wakeIn(toastTill - ui.now + 1)
     return
@@ -142,7 +141,7 @@ proc drawTip*(area: Rect) =
   endFloating()
 
 proc tipsPage*() =
-  ## All of them, to read when one likes (a page of the settings).
+  ## List of all tips for the settings page.
   for i, t in Tips:
     if not (if phoneNow: t.phone else: t.tablet): continue
     let r0 = layoutY()
@@ -166,7 +165,7 @@ proc tipsPage*() =
       ui.redraw = true
 
 proc drawSpaceName*(area: Rect) =
-  ## The space just gone to, said over the page for a moment, while no sidebar shows it.
+  ## Shows the name of the new space for a moment when the sidebar is hidden.
   const Stays = 1100
   let age = ui.now - spaceCame
   if spaceCame == 0 or age > Stays: return
@@ -184,7 +183,7 @@ proc drawSpaceName*(area: Rect) =
   endFade()
 
 proc drawPull*(area: Rect) =
-  ## The page drawn down at its top: how far, and whether letting go loads it again.
+  ## Pull to refresh indicator: distance, and whether releasing will reload.
   let going = ui.now - pulledAt < 700
   if pull.by <= 0 and not going: return
   let far = dp(PullFar)
@@ -205,7 +204,7 @@ proc drawPull*(area: Rect) =
   else:
     let e = -PI / 2 + 1.7 * PI * min(1.0, p)
     arc(cx, cy, dpf(11), -PI / 2, e, dpf(2.4), ink)
-    # (its arrow's head)
+    # arrow head
     disc(cx + cos(e) * dpf(11), cy + sin(e) * dpf(11), dpf(2.6), ink)
   endFade()
   popClip()

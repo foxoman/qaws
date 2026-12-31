@@ -1,6 +1,5 @@
-## A phone's window: the page as wide as it, one bar at its foot where the thumb is -- the tabs, back, the
-## address, a new tab, the page's card --, and the sidebar as a sheet that comes up from there. And a
-## folding phone's lower half, while it stands on a table: a video's buttons.
+## Phone layout: full width page, bottom bar (tabs, back, URL, new tab, menu) and the sidebar as a bottom sheet. Also
+## the video controls on the lower half of a foldable that stands on a table.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
@@ -8,12 +7,12 @@ import std/[strutils, math]
 import retroui, retroui/[system, device]
 import model, omni, engine, state, look, acts, side
 
-const FootHigh* = 56                ## the bar's height (design pixels); 48 on a phone on its side
+const FootHigh* = 56                ## bar height in design pixels, 48 in landscape
 
 var
-  sheetBy = 0                       # (how far the sheet was drawn down by a finger)
+  sheetBy = 0                       # swipe distance of the sheet
   sheetHeld = false
-  pillWay = 0                       # (the address drawn: 0 not told yet, 1 sideways, 2 up)
+  pillWay = 0                       # swipe direction on the URL: 0 unknown, 1 horizontal, 2 up
   pillBy = 0
   pillHeld = false
   footMenu = Rect()
@@ -21,7 +20,7 @@ var
 proc footH*(): int = dp(if ui.h < dp(480): 48 else: FootHigh)
 
 proc tabsButton(r: Rect) =
-  ## How many tabs today has, in a square: pressed, all of them.
+  ## Button with the number of today's tabs, opens the tab list.
   let h = control(idOfLabel("qaws:foot", "tabs"), r, arButton, "Tabs", focusable = false)
   if h.down: roundRect(r, dpf(12), onGround(28))
   let s = dp(21)
@@ -38,7 +37,7 @@ proc tabsButton(r: Rect) =
     siteCard = false
 
 proc neighbor(d: int): int =
-  ## The tab before or after this one in its space's list (0: none).
+  ## Previous or next tab in the list of the space (0 = none).
   let l = m.order(m.at)
   let i = l.find(activeId())
   if i < 0 or i + d notin 0 .. l.high: 0 else: l[i + d]
@@ -50,7 +49,7 @@ proc hostWords(id: int): string =
   if h.len > 0: h elif u.len > 0: u else: tr("Search or enter an address")
 
 proc pill(r: Rect) =
-  ## The address: pressed, it is changed; drawn sideways, the tab beside this one; drawn up, all of them.
+  ## URL field: tap to edit, swipe sideways to change the tab, swipe up for all tabs.
   let a = activeId()
   let l = live(a)
   let u = rowUrl(a)
@@ -69,7 +68,7 @@ proc pill(r: Rect) =
       haptic(hTap)
       if not deskNow: sideFloat = true
     if pillWay == 1:
-      # (at the list's end it gives, and does not go)
+      # rubber band at the end of the list
       pillBy = if neighbor(if dx < 0: 1 else: -1) == 0: dx div 4 else: dx
   elif pillHeld:
     pillHeld = false
@@ -78,7 +77,7 @@ proc pill(r: Rect) =
       if to != 0:
         haptic(hTap)
         show(to)
-        pillBy += (if pillBy < 0: r.w else: -r.w)       # (it goes on from where the finger left it)
+        pillBy += (if pillBy < 0: r.w else: -r.w)       # continue the animation from the finger position
     pillWay = 0
   elif pillBy != 0:
     pillBy = if abs(pillBy) < dp(3) or not prefs.motion: 0 else: pillBy * 62 div 100
@@ -94,8 +93,8 @@ proc pill(r: Rect) =
     else:
       let l0 = live(id0)
       let bad = l0 != nil and l0.security in {seOpen, seBroken} and rowUrl(id0).startsWith("http")
-      # (in the middle; a long one from the bar's start, and one longer still without its beginning: whose site it
-      # is stands at its end)
+      # Centered. A long one starts at the left, an even longer one is cut at the start, because the end shows the real
+      # site.
       let mark = if bad: dp(20) else: 0
       let room = r.w - b - dp(18) - mark
       let st = if textWidth(hostWords(id0), st) > room: style(size = 0.86) else: st
@@ -119,7 +118,7 @@ proc pill(r: Rect) =
   elif h.clicked and not onReload and pillBy == 0: startBar(u, if u.len > 0: a else: 0)
 
 proc drawFoot*(r: Rect) =
-  ## The bar, `r` as wide as the window and down to its end (the system's own bar lies over its foot).
+  ## Draws the bar in `r`, full width down to the window edge, behind the system navigation bar.
   let a = activeId()
   let l = live(a)
   beginFloating(r)
@@ -131,7 +130,7 @@ proc drawFoot*(r: Rect) =
   let x0 = r.x + ui.safe.left + dp(5)
   let x1 = r.x + r.w - ui.safe.right - dp(5)
   tabsButton(rect(x0, y, b, b))
-  # (nothing before this page, and one after it: a press shows what is there, the bar has no other way forward)
+  # no page to go back to but one forward: a tap opens the history menu, the bar has no forward button
   let can = (l != nil and l.canBack) or onTop != pnNone
   let ahead = not can and l != nil and l.canForward
   let back = iconButton("footback", if arabic: "arrow-right" else: "arrow-left", "Back", rect(x0 + b, y, b, b), size = 20,
@@ -139,7 +138,7 @@ proc drawFoot*(r: Rect) =
   if a > 0 and (back.held or (ahead and back.clicked)):
     haptic(hTap)
     lookPast(a)
-    # (over the bar: under the finger would be the menu's last item, Close Tab)
+    # open above the bar, otherwise the finger is on the last menu item (Close Tab)
     openPopupMenuBeside("qaws:footback", rect(x0 + b, r.y, b, high), rows = 5 + min(pastCount(), 8))
   elif back.clicked: act(acBack)
   if iconButton("footsite", if a > 0: "ellipsis" else: "settings", if a > 0: "This Site" else: "Settings", rect(x1 - b, y, b, b), size = 20, on = siteCard).clicked:
@@ -173,15 +172,14 @@ proc footMenus*() =
       if t.len > 0: newTab(go(t, prefs.engine, prefs.ownSearch))
 
 proc drawTabsSheet*(top: int) =
-  ## The sidebar up from the window's foot, over the page, nearly to `top`: drawn down again, pressed
-  ## beside, or Back -- and it goes.
+  ## Sidebar as a bottom sheet, up to `top`. Swipe down, tap outside or press Back to close.
   let t = if prefs.motion: animated(if sideFloat: 1.0 else: 0.0, 230, "qaws:sheet") else: (if sideFloat: 1.0 else: 0.0)
   if t <= 0:
     (sheetBy, sheetHeld, sheetAt) = (0, false, Rect())
     return
   let whole = rect(0, 0, ui.w, ui.h)
   let w = min(ui.w, dp(560))
-  # (as high as what is in it: a few tabs are near the thumb, many fill the window)
+  # height fits the content, so a few tabs stay close to the thumb
   let most = ui.h - top - dp(14)
   let want = clamp(sideWants(w) + dp(18) + ui.safe.bottom, min(most, ui.h * 52 div 100), most)
   let high = if prefs.motion: int(animated(float(want), 180, "qaws:sheethigh")) else: want
@@ -197,7 +195,7 @@ proc drawTabsSheet*(top: int) =
   endFloating()
   if sideFloat and t >= 1 and ui.popup == 0 and not drag.on and spaceEdit < 0 and ui.curDialog == 0 and canInput() and ui.pressed and not over(r): sideFloat = false
 
-# ---- a video on a folding phone that stands on the table ------------------------------------------------
+# ---- video controls on a foldable -------------------------------------------------------------------------
 
 var
   seekHeld = false
@@ -209,7 +207,7 @@ proc clockOf(s: float): string =
   else: $(n div 60) & ":" & align($(n mod 60), 2, '0')
 
 proc videoDeck*(r: Rect; id: int) =
-  ## The lower half while a video fills the upper one: what it is, where it is, its buttons, large.
+  ## Lower half with title, position and large buttons, while the video fills the upper half.
   let l = live(id)
   if l == nil: return
   let ink = color(240, 241, 245)
