@@ -66,7 +66,7 @@ proc readOwn() =
   try:
     let j = parseJson(readFile(deviceFile()))
     for x in j{"got"}.getElems: got.add x.getStr
-    for x in j{"sent"}.getElems: sending.add Sent(to: x{"to"}.getStr, url: x{"u"}.getStr, title: x{"t"}.getStr, key: x{"k"}.getStr, at: x{"at"}.getBiggestInt, far: x{"f"}.getFloat)
+    for x in j{"sent"}.getElems: sending.add Sent(to: x{"to"}.getStr, url: x{"u"}.getStr, title: x{"t"}.getStr, key: x{"k"}.getStr, at: dated(x{"at"}), far: x{"f"}.getFloat)
   except CatchableError: discard
 
 proc randomWord(n = 6): string =
@@ -188,12 +188,12 @@ proc deviceText*(id, name: string; m: Model; at: int64; far: proc (id: int): flo
 
 proc deviceOf*(text: string): Device =
   let j = parseJson(text)
-  result = Device(id: j{"id"}.getStr, name: j{"name"}.getStr, at: j{"at"}.getBiggestInt)
+  result = Device(id: j{"id"}.getStr, name: j{"name"}.getStr, at: dated(j{"at"}))
   for x in j{"tabs"}.getElems:
     let u = x{"u"}.getStr
     # (another device's file says what is opened here: pages only)
     if not (u.startsWith("https://") or u.startsWith("http://")): continue
-    result.tabs.add FarTab(title: x{"t"}.getStr, url: u, space: x{"s"}.getStr, at: x{"at"}.getBiggestInt, far: clamp(x{"f"}.getFloat, 0, 1))
+    result.tabs.add FarTab(title: x{"t"}.getStr, url: u, space: x{"s"}.getStr, at: dated(x{"at"}), far: clamp(x{"f"}.getFloat, 0, 1))
     if result.tabs.len >= 400: break
   result.tabs.sort(proc (a, b: FarTab): int = cmp(b.at, a.at))
 
@@ -223,7 +223,7 @@ proc round(where, words, me, mine: string; had: seq[VaultKey]; own: VaultKey; ha
           let d = deviceOf(text)
           result.devices.add d
           for x in parseJson(text){"sent"}.getElems:
-            if x{"to"}.getStr == me: result.sent.add (d.name, Sent(url: x{"u"}.getStr, title: x{"t"}.getStr, key: x{"k"}.getStr, at: x{"at"}.getBiggestInt, far: x{"f"}.getFloat))
+            if x{"to"}.getStr == me: result.sent.add (d.name, Sent(url: x{"u"}.getStr, title: x{"t"}.getStr, key: x{"k"}.getStr, at: dated(x{"at"}), far: x{"f"}.getFloat))
       except VaultError: inc closed
       except CatchableError: discard
     if closed > 0 and result.devices.len == 0: result.why = "words"

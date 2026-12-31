@@ -170,6 +170,42 @@ final class QawsPrompts {
 
   // ---- may the page use... --------------------------------------------------------------------------
 
+  /** What a site may ask for, in the app's word for it; "" for what is not asked of the person. */
+  private static String word(int p) {
+    switch (p) {
+      case GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION: return "place";
+      case GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION: return "notify";
+      case GeckoSession.PermissionDelegate.PERMISSION_XR: return "vr";
+      case GeckoSession.PermissionDelegate.PERMISSION_STORAGE_ACCESS: return "storage";
+      case GeckoSession.PermissionDelegate.PERMISSION_LOCAL_DEVICE_ACCESS: return "device";
+      case GeckoSession.PermissionDelegate.PERMISSION_LOCAL_NETWORK_ACCESS: return "network";
+      default: return "";
+    }
+  }
+
+  /** What the site on `t` was allowed or refused before, told to the app: "perms". */
+  static void perms(final Qaws.Tab t) {
+    Qaws.runtime.getStorageController().getPermissions(t.url, t.profile.length() == 0 ? null : t.profile, t.priv).accept(l -> {
+      JSONArray a = new JSONArray();
+      t.perms.clear();
+      if (l != null) for (GeckoSession.PermissionDelegate.ContentPermission p : l) {
+        String w = word(p.permission);
+        if (w.length() == 0 || p.value == GeckoSession.PermissionDelegate.ContentPermission.VALUE_PROMPT) continue;
+        t.perms.add(p);
+        a.put(Qaws.j("what", w, "on", p.value == GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW, "third", s(p.thirdPartyOrigin)));
+      }
+      Qaws.post("perms", Qaws.j("k", t.key, "l", a));
+    }, x -> Qaws.trouble("site permissions", x));
+  }
+
+  /** One of them turned round. */
+  static void perm(Qaws.Tab t, int i, boolean on) {
+    if (i < 0 || i >= t.perms.size()) return;
+    int v = on ? GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW : GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY;
+    if (t.priv) Qaws.runtime.getStorageController().setPrivateBrowsingPermanentPermission(t.perms.get(i), v);
+    else Qaws.runtime.getStorageController().setPermission(t.perms.get(i), v);
+  }
+
   static GeckoSession.PermissionDelegate permissions(final Qaws.Tab t) {
     return new GeckoSession.PermissionDelegate() {
       @Override public GeckoResult<Integer> onContentPermissionRequest(GeckoSession g, ContentPermission p) {

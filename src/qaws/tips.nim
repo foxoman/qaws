@@ -109,6 +109,11 @@ proc drawTip*(area: Rect) =
     nextAt = ui.now + Between
     ui.redraw = true
     return
+  if ui.now < toastTill and toastText.len > 0:
+    # (what was just done is said in the same place: the tip comes after it, with all of its time)
+    tipAt = ui.now
+    wakeIn(toastTill - ui.now + 1)
+    return
   wakeIn(14_050 - (ui.now - tipAt))
   let t = Tips[tipNow]
   let k = if prefs.motion: animated(1.0, 220, "qaws:tip" & $tipNow, start = 0) else: 1.0

@@ -202,9 +202,11 @@ proc startPage*(r: Rect) =
     let cols = if wide: 4 else: 2
     let w = (t.w - gap * (cols - 1)) div cols
     let ph = w * 10 div 16
-    let cr = place(0, ph + dp(52), fill = true)
+    let y2 = max(dp(25), dp(8) + lineHeight(style(size = 0.88)))
+    let high = ph + max(dp(48), y2 + lineHeight(style(size = 0.76)) + dp(8))
+    let cr = place(0, high + dp(4), fill = true)
     for k, id in goOn:
-      let c = rtl(rect(cr.x + k * (w + gap), cr.y, w, ph + dp(48)), cr)
+      let c = rtl(rect(cr.x + k * (w + gap), cr.y, w, high), cr)
       withRow(m, id, row):
         withId(id):
           let hid = idOf("goon")
@@ -221,7 +223,7 @@ proc startPage*(r: Rect) =
           say(c.x + dp(3), c.y + ph + dp(6), row.label, pal.ink, style(size = 0.88), w = w - dp(6))
           let w0 = m.find(id)
           let under = hostOf(row.url) & (if w0.space != m.at and w0.space in 0 .. m.spaces.high: " · " & m.spaces[w0.space].name else: "")
-          say(c.x + dp(3), c.y + ph + dp(25), under, pal.soft, style(size = 0.76), w = w - dp(6))
+          say(c.x + dp(3), c.y + ph + y2, under, pal.soft, style(size = 0.76), w = w - dp(6))
           if hh.clicked: goto0 = id
   # what was kept to read, what was closed: beside each other where there is room
   proc rowOf0(q: Rect; key, title, detail, url, icon0, glyph: string): bool =

@@ -600,6 +600,18 @@ var cardBy = 0                     # (the card drawn down by a finger, on a phon
 var cardHeld = false
 var langsAsked = 0
 
+var cardDrawn = -9                # (the frame it was last drawn in)
+
+proc permWords(what, third: string): (string, string) =
+  ## (what a site may, its icon)
+  case what
+  of "place": ("Location", "map-pin")
+  of "notify": ("Notifications", "bell")
+  of "vr": ("Virtual Reality", "eye")
+  of "storage": (tr("Cookies of") & " " & third, "cookie")
+  of "device": ("Apps on This Device", "smartphone")
+  else: ("Devices on Your Network", "house")
+
 proc drawSiteCard*(area: Rect; anchor: Rect) =
   ## The site's own card: how safe it is, what is kept out, and what this page can be told.
   if not siteCard: return
@@ -610,6 +622,11 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
     siteCard = false
     return
   let host = hostOf(u)
+  if ui.frameNo - cardDrawn > 1:
+    # (opened: what the site may is asked of the engine)
+    sitePerms.l.setLen(0)
+    if host.len > 0: tell(a, "perms")
+  cardDrawn = ui.frameNo
   # (a phone: a sheet at the window's foot)
   let low = phoneNow
   let w = if low: min(ui.w, dp(560)) else: dp(340)
@@ -714,6 +731,14 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
     let on = host notin prefs.spared
     if rowSwitch("Keep Ads and Trackers Out", on and (prefs.ads or prefs.tracking > 0), "ads", if on: "shield-check" else: "shield-off"): spare(host, on)
     if on and l.kept > 0: label(trn(l.kept, "{n} kept out of this page", "{n} kept out of this page"), color = pal.soft)
+  if sitePerms.id == a:
+    # (what it was allowed or refused: one said in haste is not for ever)
+    for i, p in sitePerms.l.mpairs:
+      let (name, glyph) = permWords(p.what, p.third)
+      if rowSwitch(name, p.on, "perm" & $i, glyph):
+        p.on = not p.on
+        tell(a, "perm", $i, if p.on: "1" else: "0")
+        tell2("It counts from the next time the page loads", proc () = tell(a, "reload", "0"), "Reload")
   if host.len > 0 and rowSwitch("Desktop Site", isDesktop(a), "desk", "monitor"): setDesktop(a, not isDesktop(a))
   if host.len > 0 and rowPress((if seenWhat(host) == SeenOwn: "Open as Another Browser" else: "Opened as"), "globe", "seen",
                                 (if seenWhat(host) == SeenOwn: "" else: tr(SeenNames[seenWhat(host)]))):

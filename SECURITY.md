@@ -29,7 +29,7 @@ that engine, all of them in [`tools/engine.py`](tools/engine.py) and the folder 
 fit stops the build. GitHub signs a statement of what each file was made from:
 
 ```sh
-gh attestation verify qaws-1.9.0-arm64.apk -R foxoman/qaws
+gh attestation verify qaws-1.9.1-arm64.apk -R foxoman/qaws
 ```
 
 ## What I know is not there

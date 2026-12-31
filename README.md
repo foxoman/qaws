@@ -103,9 +103,10 @@ Everything Qaws can do is also a command in the bar: type *qr*, *dark*, *pdf*, *
 
 ![Qaws on a phone: a page, the tabs, two pages at once, and in Arabic](docs/qaws-phone.png)
 
-**With a screen reader**
+**With large text, or a screen reader**
 
 - The sidebar, the bar and the page itself are read out, in both languages.
+- Everything grows with the device's text size, not the letters alone.
 
 **Fast, and light on memory**
 
@@ -118,6 +119,7 @@ Everything Qaws can do is also a command in the bar: type *qr*, *dark*, *pdf*, *
 - Tabs, notes and settings are written whole or not at all, also on a device that is full.
 - A copy of each of the last seven days. Settings, General, Go Back to an Earlier Day.
 - A page that stops is loaded again, and one that keeps Qaws from opening is left closed.
+- A page that never stops asking is hushed with one press.
 
 **Safe**
 

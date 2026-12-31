@@ -28,7 +28,7 @@ proc line*(key, title, detail: string; url = ""; icon0 = ""; glyph = ""; act = "
   ## A line of a list: its picture, two lines of words, one button. `whole`: what it says is not cut, but on one line more.
   let small = style(size = 0.88)
   let (detail, more) = if whole: twoLines(detail, cellRoom() - dp(if act.len > 0: 102 else: 62), small) else: (detail, "")
-  let r = place(0, dp(58) + (if more.len > 0: lineHeight(small) else: 0), fill = true)
+  let r = place(0, twoHigh() + (if more.len > 0: lineHeight(small) else: 0), fill = true)
   let id = idOfLabel("qaws:line", key)
   let h = control(id, r, arListItem, title, detail, focusable = false)
   if pressSeen(h) or (h.hover and canHover()): roundRect(r, dpf(12), onGround(if pressSeen(h): 20 else: 10))
@@ -235,7 +235,7 @@ proc drawDowns*(whole: Rect) =
   let w = min(dp(400), whole.w - dp(16))
   let n = min(downs.len, 5)
   let most = whole.h - dp(24)
-  let h = min(most, dp(58) + (if n == 0: dp(120) else: n * (dp(58) + ui.m.gap)) + dp(62))
+  let h = min(most, dp(58) + (if n == 0: dp(120) else: n * (twoHigh() + ui.m.gap)) + dp(62))
   let x = clamp(cardAt.x + cardAt.w div 2 - w div 2, whole.x + dp(8), whole.x + whole.w - w - dp(8))
   # (over its button, or under it where that is near the top)
   let above = cardAt.y - h - dp(8)

@@ -41,6 +41,38 @@ const Engines* = [
   Engine(name: "GitHub", key: "gh", url: "https://github.com/search?q=%s", hints: ""),
   Engine(name: "Maps", key: "m", url: "https://www.google.com/maps/search/%s", hints: "")]
 
+func ends*(s: string; n: int): int =
+  ## Where the last `n` bytes of `s` begin, or a little later: never in the middle of a letter.
+  result = max(0, s.len - n)
+  while result < s.len and ord(s[result]) in 0x80 .. 0xBF: inc result
+
+func cut*(s: string; n: int): string =
+  ## `s`, or as many of its first `n` bytes as are whole letters.
+  if s.len <= n: return s
+  var i = n
+  while i > 0 and ord(s[i]) in 0x80 .. 0xBF: dec i
+  s[0 ..< i]
+
+func digitsAt*(s: string; at, n: int; default: int): int =
+  ## The number that stands in `n` digits at `at` in `s`; `default` when they are not there.
+  if at < 0 or at + n > s.len: return default
+  for i in at ..< at + n:
+    if s[i] notin {'0'..'9'}: return default
+    result = result * 10 + ord(s[i]) - ord('0')
+
+func dateIn*(s: string; y, m, d: int): tuple[y, m, d: int] =
+  ## The day a page writes as 2026-12-25 or 2026-12 (what stands after it is let be); `y`, `m`, `d` where it is none.
+  result = (digitsAt(s, 0, 4, 0), digitsAt(s, 5, 2, 0), digitsAt(s, 8, 2, 1))
+  if result.y < 1 or result.m notin 1 .. 12 or result.d < 1: return (y, m, d)
+  const Days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+  let leap = result.m == 2 and result.y mod 4 == 0 and (result.y mod 100 != 0 or result.y mod 400 == 0)
+  result.d = min(result.d, Days[result.m - 1] + ord(leap))
+
+func timeIn*(s: string): tuple[h, m: int] =
+  ## The time a page writes as 14:30; noon where it is none.
+  result = (digitsAt(s, 0, 2, 99), digitsAt(s, 3, 2, 99))
+  if result.h > 23 or result.m > 59: result = (12, 0)
+
 proc hostOf*(url: string): string =
   ## A page's site, "www." left out ("" for what has none).
   let a = url.find("://")
@@ -237,9 +269,9 @@ proc toText*(p: Picks): string =
 
 proc picksOf*(text: string): Picks =
   try:
-    for k, a in parseJson(text):
+    for k, a in parseJson(text).getFields:
       var l: seq[(string, int)]
-      for x in a: l.add (x[0].getStr, x[1].getInt)
+      for x in a.getElems: l.add (x{0}.getStr, clamp(x{1}.getInt, 0, 1_000_000))
       result.t[k] = l
   except CatchableError: discard
 

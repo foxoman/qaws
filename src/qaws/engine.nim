@@ -31,6 +31,7 @@ type
     zoom*: int                   ## how large its page is made now, in percent (0: not told)
     fellAt*: int                 ## when its process last ended by itself (`ui.now`; 0: never)
     started*: bool           ## the engine has it
+    again*: int              ## how often the person loaded it again
     progress*: int
     security*: Security
     issuer*: string
@@ -104,6 +105,7 @@ else:
     fakes: Table[string, Fake]
     fakeShots: Table[string, Bitmap]
     owed: seq[(string, JsonNode)]          # (answers that come a frame later, as the engine's do)
+    bombing = ""                           # (the tab whose page asks again as soon as it is answered)
   proc later(event: string; j: JsonNode) = handle(event, j)
   proc fakeTitle(u: string): string =
     let h = hostOf(u)
@@ -158,6 +160,10 @@ else:
       later("stop", %*{"k": k, "ok": true})
       if h == "film.test": later("page", %*{"k": k, "t": "refused", "code": "F7111-1957-205064", "site": h})
       if h == "old.test": later("page", %*{"k": k, "t": "unliked"})
+      if h == "alerts.test":
+        # (one message after the other, as a page does that wants to keep one there)
+        bombing = k
+        later("ask", %*{"id": 7, "k": k, "kind": "alert", "text": "Your device has 13 viruses. ".repeat(if "long" in u: 200 else: 2)})
       if h == "music.test": later("media", %*{"k": k, "on": true, "title": "Desert Rain", "artist": "The Stand-ins", "next": true, "prev": true, "at": 42.0, "of": 201.0})
     if fakes.len > 0:
       for k, f in fakes:
@@ -165,6 +171,13 @@ else:
   proc cmd(what: string; args: varargs[string]): string {.discardable.} =
     template a(i: int): string = (if args.len > i: args[i] else: "")
     case what
+    of "answer":
+      if bombing.len > 0 and a(0) in ["7", "8"]: owed.add ("ask", %*{"id": (if a(0) == "7": 8 else: 7), "k": bombing, "kind": "confirm", "text": "Press OK to go on. " & a(1)})
+    of "ends": return "2026-12-30 21:04:11  Qaws: it did not answer (Input dispatching timed out), 412 MB, in sight"
+    of "falls": return "1"
+    of "perms":
+      if hostOf(fakes.getOrDefault(a(0)).url) == "example.com":
+        owed.add ("perms", %*{"k": a(0), "l": [{"what": "place", "on": false, "third": ""}, {"what": "notify", "on": true, "third": ""}, {"what": "storage", "on": true, "third": "https://login.test"}]})
     of "past":
       let f = fakes.getOrDefault(a(0))
       var l = newJArray()
@@ -277,8 +290,9 @@ proc startEngine*() =
   started = true
   when defined(android):
     onGlue("qaws", proc (event, data: string) =
+      # (whatever is wrong with it, Qaws goes on)
       try: handle(event, parseJson(data))
-      except CatchableError as e: echo "qaws: ", event, ": ", e.msg)
+      except CatchableError, Defect: echo "qaws: ", event, ": ", getCurrentExceptionMsg())
   cmd("start", $config)
 
 proc configure*() =
@@ -291,6 +305,7 @@ proc tell*(id: int; what: string; args: varargs[string]) =
   ## A command to tab `id`'s session.
   let l = live(id)
   if l == nil or not l.started: return
+  if what == "reload": inc l.again
   cmd(what, @[l.key] & @args)
 
 proc begin(id: int): ptr Live =
@@ -541,9 +556,33 @@ proc takeKeys*() =
 
 # ---- what it says ----------------------------------------------------------------------------------
 
+proc tidy(k: string; v: JsonNode) =
+  ## Numbers brought to where they can be. They come from the engine and from the part of Qaws that is inside pages, and one
+  ## of those processes may be in hands that are not its own: nothing it says may make a sum here run over.
+  case v.kind
+  of JInt:
+    let most = case k
+               of "x", "y", "w", "h", "vw", "vh", "by": 100_000
+               of "size", "got", "back", "all", "free": 1 shl 53
+               else: 1_000_000_000
+    if v.num notin -most .. most: v.num = clamp(v.num, -most, most)
+  of JFloat:
+    if not (v.fnum > -1e12 and v.fnum < 1e12): v.fnum = 0          # (nor one that is no number)
+  of JString:
+    # (a page may name itself with a book)
+    if v.str.len > 600 and k in ["title", "name", "artist", "album", "by", "site", "from", "user", "badge", "how", "why", "where", "what", "version", "label"]:
+      v.str = cut(v.str, 600)
+  of JArray:
+    for x in v.elems: tidy(k, x)
+  of JObject:
+    for name, x in v.fields: tidy(name, x)
+  else: discard
+
 proc handle(event: string; j: JsonNode) =
   ## (an event: what is the tab's is kept with it, then the app is told)
   when defined(qawsLog): echo "QAWS < ", event, " ", ($j)[0 ..< min(260, ($j).len)]
+  if j.kind != JObject: return
+  tidy("", j)
   let id = tabOf(j{"k"}.getStr)
   let l = live(id)
   ui.redraw = true
@@ -674,3 +713,9 @@ proc handle(event: string; j: JsonNode) =
       else: discard
   else: discard
   if onSay != nil: onSay(event, j)
+
+when defined(qawsFuzz):
+  proc tellIt*(event: string; j: JsonNode) =
+    try: handle(event, j)
+    except CatchableError: discard
+    ## (tests/fuzz_events.nim: an event as the engine would tell it)

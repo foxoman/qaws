@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.9.1
+
+What pages and files may do to Qaws
+
+I wrote two programs that try to break it: one tells Qaws nonsense in the engine's name, more than two million messages with
+their fields missing, huge, below zero, of another kind; the other changes bytes in every file it reads, backups, passwords
+of other browsers, feeds, bookmarks, a space somebody sent, the tabs of another device, its own. They found this:
+
+- **A date, a time or a color in a form** that is written in a way no calendar has ended Qaws as its picker opened.
+- **An address that is a picture written out** could stand the window still for seconds, or for good: each of its letters
+  was measured, in each frame.
+- **A page that never stops asking.** After the third message in a row there is *Stop This Page's Messages*. Till now each
+  OK brought the next one, and the only way out was to end Qaws. Load the page again, and it may speak again. A very long message scrolls, its buttons stay in sight.
+- A list where the engine should have told a table, a number no sum has room for, a file of Qaws's own with a part that is
+  hurt: left out, the rest goes on.
+- Whatever else is wrong in what a page or the engine says, Qaws notes it and goes on. It does not fall for it any more.
+
+**Large text.** With the device's text at 130 % or more, rows ran into each other and names were cut. Everything grows with
+the text now, icons, buttons and rows, as far as the screen has room; a phone keeps enough for its lists.
+
+**What a site may**, on its card: location, notifications, the cookies of another site. One allowed or refused in haste is
+turned round there. It was all sites or none, in the settings.
+
+**Why it stopped.** If Qaws falls all the same, Android writes down why. *Copy the Diagnostics*, in Settings, About, has it
+now, and says how often it was in the last week. Nothing is sent: it is on the clipboard, for you to paste where you report it.
+It needs Android 11.
+
+**Small things.** A setting looked for in the bar comes into sight on a slow device too. A tip waits for a message that is
+said in its place, it was half under it.
+
+Its own memory, the engine's aside, does not grow with use: 540 tabs opened, most of them closed again, with the panels
+between, took it from 145 MB to 147.
+
 ## 1.9.0
 
 Nothing lost, nothing stuck

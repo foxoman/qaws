@@ -47,9 +47,9 @@ proc toText(l: seq[Mark]): string =
 
 proc marksOf(text: string): seq[Mark] =
   try:
-    for x in parseJson(text):
+    for x in parseJson(text).getElems:
       var m0 = Mark(kind: MarkKind(clamp(x{"k"}.getInt, 0, ord(high(MarkKind)))), ink: clamp(x{"c"}.getInt, 0, Inks.high), size: x{"s"}.getFloat.float32, text: x{"t"}.getStr)
-      for q in x{"p"}: m0.pts.add (float32(q[0].getInt) / 10, float32(q[1].getInt) / 10, float32(q[2].getInt) / 100)
+      for q in x{"p"}.getElems: m0.pts.add (float32(q{0}.getInt) / 10, float32(q{1}.getInt) / 10, float32(q{2}.getInt) / 100)
       if m0.pts.len > 0: result.add m0
   except CatchableError: discard
 

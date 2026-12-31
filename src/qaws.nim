@@ -61,6 +61,8 @@ proc screenKind() =
   if engineVersion.len > 0 and (prefs.seen != 0 or prefs.seenBy.len > 0): tellNames()
   if engineVersion.len > 0: tellEngine(isDark())
 
+when defined(qawsFuzz): include ../tests/fuzz_events
+
 proc begin() =
   ## The first frame: what was kept read, the engine started, the last tab opened.
   ready = true
@@ -243,7 +245,11 @@ unitNow = fineUnit()
 systemFiles(true)                  # (files opened and saved through the device's own file manager)
 
 app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNow.zoom, scale = unitNow.scale:
-  if not ready: begin()
+  if not ready:
+    begin()
+    when defined(retroCheck):
+      # (the screens looked through as one who needs large text has them)
+      if getEnv("QAWS_TEXT").len > 0: textTried = parseInt(getEnv("QAWS_TEXT"))
   if not lasted:
     if ui.now > 20_000:
       lasted = true
@@ -564,6 +570,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
     setAutoPip(floats, (if pip.id != 0: pip.w else: 16), (if pip.id != 0: pip.h else: 9))
   tend()
   busyTend()
+  when defined(qawsFuzz): fuzzStep()
   renewTend()
   tipsTend(not covered and not full and onTop == pnNone and a > 0 and not typing and toastTill < ui.now)
   keepSome()

@@ -561,7 +561,7 @@ proc drawBar*() =
     else: drawSite(rowUrl(f.id), f.icon, ir)
     let small = style(size = 0.9)
     let kind = case f.kind
-               of fkTab, fkPinned, fkFav: tr("Switch to Tab")
+               of fkTab, fkPinned, fkFav: (if phoneNow and textScale() > 120: "" else: tr("Switch to Tab"))     # (its name first)
                of fkSearch: tr("Search") & " " & f.detail
                of fkAction: (if phoneNow: "" else: f.detail)
                of fkSpace: tr("Space")

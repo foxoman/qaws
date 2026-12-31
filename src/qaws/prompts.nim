@@ -64,9 +64,20 @@ proc done(i: int; j: JsonNode) =
           dropEasel(k)
           break
     else: discard
-  if asks[i].id > 0: answer(asks[i].id, j)
+  if asks[i].id > 0:
+    answered(tabOf(asks[i].j{"k"}.getStr))
+    answer(asks[i].id, j)
   asks.delete(i)
   ui.redraw = true
+
+proc told0(text: string) =
+  ## What a page says: all of it, scrolled where it is long, so that the buttons under it are always on the screen.
+  let high = min(ui.h div 2, dp(280))
+  if text.len > 400 or text.count('\n') > 8:
+    beginScroll(high, "qaws:asktext", framed = false)
+    paragraph(cut(text, 20_000))
+    endScroll()
+  else: paragraph(text)
 
 proc mayWords(what: string): (string, string, string) =
   ## (its icon, what it wants, the system's permission for it)
@@ -168,6 +179,7 @@ proc drawAsks*() =
     askSince = ui.now
   var ans: JsonNode = nil
   var no = false
+  var hushNow = 0
   let id = idOfLabel("qaws", "ask")
   let was = ui.curDialog
   # (a page's list, date or color goes as its page loses the keys: they stay there)
@@ -191,24 +203,34 @@ proc drawAsks*() =
   pushFrame(rect(r.x + dp(22), r.y + dp(20), r.w - dp(44), 0))
   let y0 = layoutY()
   let title = j{"title"}.getStr
+  template wayOut() =
+    # (one message on the heels of the other: the page may go on for ever. Over the buttons, which stay where the last
+    # message had them: a finger that pressed OK does not find this under it)
+    if q.id > 0 and pesters(tabOf(j{"k"}.getStr)):
+      space(dp(4))
+      if button("Stop This Page's Messages", w = w - dp(44), h = dp(44)): hushNow = tabOf(j{"k"}.getStr)
+      space(dp(2))
   case q.kind
   of "alert":
     head("info", if title.len > 0 and q.id == 0: title else: tr("This page says"), hostOf(rowUrl(tabOf(j{"k"}.getStr))))
-    paragraph(j{"text"}.getStr)
+    told0(j{"text"}.getStr)
+    wayOut()
     space(dp(6))
     if button("OK", isDefault = true, accent = true, w = w - dp(44), h = dp(44)): no = true
   of "confirm":
     head("info", if title.len > 0 and q.id == 0: title else: tr("This page asks"), hostOf(rowUrl(tabOf(j{"k"}.getStr))))
-    paragraph(j{"text"}.getStr)
+    told0(j{"text"}.getStr)
+    wayOut()
     case two("OK", "Cancel")
     of 1: ans = %*{"ok": true, "yes": true}
     of 2: ans = %*{"ok": true, "yes": false}
     else: discard
   of "text":
     head("text-cursor-input", if title.len > 0 and q.id == 0: title else: tr("This page asks"), hostOf(rowUrl(tabOf(j{"k"}.getStr))))
-    paragraph(j{"text"}.getStr)
+    told0(j{"text"}.getStr)
     discard edit(q.text, w = w - dp(44), h = dp(44))
     if ui.focus == 0: ui.focus = ui.lastId
+    wayOut()
     case two("OK", "Cancel")
     of 1: ans = %*{"ok": true, "value": q.text}
     of 2: no = true
@@ -289,23 +311,15 @@ proc drawAsks*() =
       discard edit(q.text, w = w - dp(44), h = dp(44))
     if q.kind in ["date", "month", "datetime"]:
       var d = today()
-      try:
-        d.year = parseInt(q.text[0 .. 3])
-        d.month = parseInt(q.text[5 .. 6])
-        d.day = if q.kind == "month": 1 else: parseInt(q.text[8 .. 9])
-      except CatchableError: discard
+      (d.year, d.month, d.day) = dateIn(q.text, d.year, d.month, d.day)
+      if q.kind == "month": d.day = 1
       if datePicker(d) or true:
         let day = align($d.year, 4, '0') & "-" & align($d.month, 2, '0')
         let rest = if 'T' in q.text: q.text[q.text.find('T') .. ^1] else: ""
         q.text = if q.kind == "month": day else: day & "-" & align($d.day, 2, '0') & rest
     if q.kind in ["time", "datetime"]:
       let tpart = if 'T' in q.text: q.text[q.text.find('T') + 1 .. ^1] else: q.text
-      var hh = 12
-      var mm = 0
-      try:
-        hh = parseInt(tpart[0 .. 1])
-        mm = parseInt(tpart[3 .. 4])
-      except CatchableError: discard
+      var (hh, mm) = timeIn(tpart)
       discard timePicker(hh, mm)
       let v = align($hh, 2, '0') & ":" & align($mm, 2, '0')
       q.text = if 'T' in q.text: q.text[0 .. q.text.find('T')] & v else: v
@@ -316,8 +330,8 @@ proc drawAsks*() =
   of "color":
     head("palette", tr("Pick a color"))
     var c = color(0, 0, 0)
-    try: c = color(parseHexInt(q.text[1 .. 2]), parseHexInt(q.text[3 .. 4]), parseHexInt(q.text[5 .. 6]))
-    except CatchableError: discard
+    let had = if q.text.len == 7: hexColor(q.text[1 .. ^1]) else: Color()
+    if had.a > 0: c = had
     discard colorPicker(c)
     q.text = "#" & (toHex(int(c.r), 2) & toHex(int(c.g), 2) & toHex(int(c.b), 2)).toLowerAscii
     case two("Choose", "Cancel")
@@ -328,7 +342,7 @@ proc drawAsks*() =
     let (glyph, words, _) = mayWords(j{"what"}.getStr)
     head(glyph, if from0.len > 0: from0 else: tr("This page"))
     paragraph(tr("This site wants to") & " " & tr(words) & ".")
-    if j{"third"}.getStr.len > 0: label(tr("For") & " " & hostOf(j{"third"}.getStr), color = pal.soft)
+    if hostOf(j{"third"}.getStr) notin ["", from0]: label(tr("For") & " " & hostOf(j{"third"}.getStr), color = pal.soft)
     case two("Allow", "Don't Allow")
     of 1:
       case j{"what"}.getStr
@@ -544,5 +558,6 @@ proc drawAsks*() =
   if accessOn: accessEnd()
   popLayer()
   ui.curDialog = was
-  if ans != nil and asks.len > 0: done(0, ans)
+  if hushNow != 0: hush(hushNow)
+  elif ans != nil and asks.len > 0: done(0, ans)
   elif no and asks.len > 0: done(0, %*{"ok": false})

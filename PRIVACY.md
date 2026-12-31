@@ -22,6 +22,9 @@ opens nothing before you press Open.
 it, in the same folder, so that you can go back to one. A tab or a note you delete is in those copies until they are a
 week old. Clear the archive in the Library and they are deleted at once. History is not in them.
 
+**Why Qaws stopped.** Android keeps a short record of how each app ended. Qaws reads its own when you press Copy the
+Diagnostics, and puts it on the clipboard with the rest. It is sent to nobody.
+
 **A private space** keeps nothing once it is closed, and is in none of these copies.
 
 **The link you copied** is offered in the bar. On Android 12 and newer Qaws asks only whether there is a link, and reads it

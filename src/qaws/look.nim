@@ -7,6 +7,7 @@
 import std/[math, tables, os, strutils, hashes, json, times, base64]
 import retroui, retroui/[motion, jobs, imaging, picture]
 from retroui/uirelays/screen import getWindowLayout
+from retroui/platform import systemText
 from retroui/system import systemLanguage
 import model, state, omni, answers, icons, engine
 export icons
@@ -105,18 +106,33 @@ proc paletteOn*(ground: Color; accent: Color; much: int): Palette =
     result.accent = hsl(ah0, sa, al)
   result.onAccent = if contrast(result.accent, color(255, 255, 255)) >= 4.0: color(255, 255, 255) else: color(16, 17, 22)
 
-proc fineUnit*(): tuple[zoom, scale: int] =
+proc larger*(text, short: int): tuple[all: float, text: int] =
+  ## The person's text at `text` percent of the usual, in a window whose shorter side is `short` points: how much larger
+  ## everything is made for it, rows, icons and buttons, and what is left for the letters alone. A little more is taken by
+  ## the letters: there is room for it. A phone has none to give: it keeps 330 points across, and letters half as large
+  ## again at most, or its lists would be the first letters of names.
+  result.all = clamp(min(float(text) / 115, float(short) / 330), 1.0, 2.0)
+  result.text = clamp(int(float(text) / result.all + 0.5), 50, 150)
+
+var textTried* = 0              ## (a text size to try the screens at, in percent, in place of the system's)
+
+proc fineUnit*(): tuple[zoom, scale, text: int] =
   ## What everything is laid out and scrolled in: whole units of two of the screen's points at most, the sizes made up
   ## for in percent. By itself the kit takes four on a phone's fine screen, and a page drawn along slowly shivered.
   ## (0, 0: as the kit has it, which is as fine.)
-  let s = getWindowLayout().uiScale
-  if s >= 250: (2, s div 2) else: (0, 0)
+  let l = getWindowLayout()
+  let s = l.uiScale
+  let g = larger((if textTried > 0: textTried else: systemText), if s > 0: min(l.width, l.height) * 100 div s else: 1000)
+  if s >= 250: (2, int(float(s div 2) * g.all + 0.5), g.text)
+  elif g.all > 1: (0, int(100 * g.all + 0.5), g.text)
+  else: (0, 0, g.text)
 
-var unitNow*: tuple[zoom, scale: int]
+var unitNow*: tuple[zoom, scale, text: int]
 
 proc fitUnit*() =
   ## ... on the screen the window is on now: a folding phone has two, and one may be set larger.
   let u = fineUnit()
+  if u.text != textScale(): setTextScale(u.text)
   if u == unitNow: return
   unitNow = u
   setUiScale(if u.scale > 0: u.scale else: 100)
@@ -300,7 +316,11 @@ proc twoLines*(s: string; w: int; st: TextStyle): (string, string) =
 proc endOf*(s: string; w: int; st: TextStyle): string =
   ## A site's name, or as much of its end as there is room for: whose it is stands there, and one made to be cut
   ## (accounts.bank.com.other.net) is not taken for another. Words -- what was looked for -- are as they are.
-  if ' ' in s or textWidth(s, st) <= w: return s
+  # (no site's name is longer than 253 letters; what stands in its place, a picture written out as an address, may be
+  # millions, and each was measured)
+  if ' ' in s: return s
+  if s.len > 400: return endOf(s[ends(s, 300) .. ^1], w, st)
+  if textWidth(s, st) <= w: return s
   var i = 1
   while i < s.high - 3 and (ord(s[i]) in 0x80 .. 0xBF or textWidth("…" & s[i .. ^1], st) > w): inc i
   "…" & s[i .. ^1]
@@ -324,6 +344,9 @@ proc choices*(names: openArray[string]; v: var int; w: int): bool =
   var all = 0
   for n in names: all += textWidth(n, style(bold = true)) + dp(20)
   if all <= w: segmented(names, v, w = w) else: combo(names, v, w = w)
+
+proc twoHigh*(): int = max(dp(58), dp(10) + FontH + dp(2) + lineHeight(style(size = 0.88)) + dp(9))
+  ## A row with a name and a smaller line under it: 58 points, or as many as the person's letters need.
 
 proc midY*(r: Rect; st = TextStyle()): int {.inline.} = r.y + (r.h - lineHeight(st)) div 2
 

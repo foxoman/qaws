@@ -771,6 +771,7 @@ proc startBar*(text = ""; forTab = 0) =
   takeKeys()
 
 var
+  sitePerms*: tuple[id: int; l: seq[tuple[what, third: string; on: bool]]]   ## what the site on that tab was allowed, or refused
   refusedSaid: HashSet[string]
   easelAt*: int = -1               ## the easel open (its index)
   easelPicture*: string            ## a picture to be put on it as it opens
@@ -1661,6 +1662,44 @@ proc doKey*(name: string): bool =
       if i < l.len: show(l[i])
     else: result = false
 
+var
+  hushed: Table[string, int]       # whose messages are not shown any more, the tab and the site it is on; and how
+                                   # often it was loaded again by the person till then
+  bombs: Table[int, tuple[times, at: int]]   # how many a tab showed, each right after the one before
+
+proc hushKey(id: int): string = $id & " " & hostOf(if id == peeked.id and peeked.open: peeked.url else: rowUrl(id))
+
+proc pesters*(id: int): bool = bombs.getOrDefault(id).times >= 3
+  ## Tab `id` put up three messages, one on the heels of the other.
+
+proc answered*(id: int) =
+  ## (a message of tab `id` was closed: the next one soon after it counts)
+  if bombs.hasKey(id): bombs[id].at = ui.now
+
+proc hush*(id: int) =
+  ## No more messages of the page on tab `id`, till the person loads it again or it is on another site: it is told each
+  ## time that nobody pressed OK.
+  let l = live(id)
+  hushed[hushKey(id)] = if l == nil: 0 else: l.again
+  bombs.del id
+  for i in countdown(asks.high, 0):
+    if asks[i].id > 0 and asks[i].kind in ["alert", "confirm", "text", "leave", "popup", "redirect"] and tabOf(asks[i].j{"k"}.getStr) == id:
+      answer(asks[i].id, %*{"ok": asks[i].kind == "leave", "yes": asks[i].kind == "leave"})
+      asks.delete(i)
+  tell2("This page's messages are off till you load it again")
+
+proc quieted(id: int; kind: string; n: int): bool =
+  ## The question `n` of the page on tab `id` answered for the person, who has had enough of them.
+  if kind notin ["alert", "confirm", "text", "leave", "popup", "redirect"]: return
+  let l = if hushed.len > 0: live(id) else: nil
+  if l != nil and hushed.getOrDefault(hushKey(id), -1) == l.again:
+    # (it may be left, it opens nothing, it hears no yes)
+    answer(n, %*{"ok": kind != "alert" and kind != "text", "yes": kind == "leave"})
+    return true
+  if kind in ["alert", "confirm", "text"]:
+    let b = bombs.getOrDefault(id)
+    bombs[id] = ((if b.times > 0 and ui.now - b.at < 5000: b.times + 1 else: 1), ui.now)
+
 proc goBack*(): bool =
   ## The system's Back: what is open over the page closed first, then the page before, then the tab
   ## this one came from. False when there is nowhere left to go.
@@ -1671,7 +1710,9 @@ proc goBack*(): bool =
   elif barOpen: barOpen = false
   elif asks.len > 0:
     let q = asks[0]
-    if q.id > 0: answer(q.id, %*{"ok": false})
+    if q.id > 0:
+      answered(tabOf(q.j{"k"}.getStr))
+      answer(q.id, %*{"ok": false})
     asks.delete(0)
   elif siteCard: siteCard = false
   elif playingOn: playingOn = false
@@ -1873,7 +1914,10 @@ proc said(event: string; j: JsonNode) =
       ui.redraw = true
     of "markdown":
       let t = j{"text"}.getStr
-      if t.len > 0:
+      if t.len > 400_000:
+        # (Android's clipboard takes no more, and says nothing of it)
+        tell2("This page is too long for the clipboard")
+      elif t.len > 0:
         putClipboardText(t)
         tell2("The page is on the clipboard as Markdown")
       else: tell2("There is no text on this page")
@@ -1894,7 +1938,7 @@ proc said(event: string; j: JsonNode) =
         proc hex(c: Color): string = toHex(int(c.r), 2) & toHex(int(c.g), 2) & toHex(int(c.b), 2)
         partAsked = ui.now
         partWords = false
-        tell(id, "part", $(%*{"x": j{"x"}, "y": j{"y"}, "w": j{"w"}, "h": j{"h"}, "vw": j{"vw"}, "vh": j{"vh"}, "a": hex(p.ground), "b": hex(if p.last.a > 0: p.last else: mixColor(p.ground, p.accent, 0.45)), "file": partPath()}))
+        tell(id, "part", $(%*{"x": j{"x"}.getFloat, "y": j{"y"}.getFloat, "w": j{"w"}.getFloat, "h": j{"h"}.getFloat, "vw": j{"vw"}.getFloat, "vh": j{"vh"}.getFloat, "a": hex(p.ground), "b": hex(if p.last.a > 0: p.last else: mixColor(p.ground, p.accent, 0.45)), "file": partPath()}))
     of "finds":
       if prefs.meets and not privateRow(id):
         let u = j{"url"}.getStr
@@ -1926,6 +1970,10 @@ proc said(event: string; j: JsonNode) =
           m.styles[i].hidden.add s
           tryStyle()
     else: discard
+  of "perms":
+    sitePerms = (id, @[])
+    for x in j{"l"}.getElems:
+      if sitePerms.l.len < 12: sitePerms.l.add (x{"what"}.getStr, hostOf(x{"third"}.getStr), x{"on"}.getBool)
   of "look": pictured.incl id
   of "pull":
     # (drawn down at its top: let go far enough down, it loads again)
@@ -2025,7 +2073,7 @@ proc said(event: string; j: JsonNode) =
   of "ask":
     case j{"kind"}.getStr
     of "picklogin":
-      if id in offerShut or (id notin panes() and id != peeked.id) or j{"users"}.len == 0: answer(j{"id"}.getInt, %*{"ok": false})
+      if id in offerShut or (id notin panes() and id != peeked.id) or j{"users"}.getElems.len == 0: answer(j{"id"}.getInt, %*{"ok": false})
       else:
         var l: seq[string]
         for u in j{"users"}.getElems: l.add u.getStr
@@ -2033,7 +2081,7 @@ proc said(event: string; j: JsonNode) =
         offer = Offer(on: true, id: j{"id"}.getInt, tab: id, users: l, at: (if offer.on and offer.tab == id: offer.at else: ui.now))
     of "pickplace":
       # (as a kept sign-in is offered, and on a page where that was closed no more)
-      if id in offerShut or (id notin panes() and id != peeked.id) or j{"users"}.len == 0: answer(j{"id"}.getInt, %*{"ok": false})
+      if id in offerShut or (id notin panes() and id != peeked.id) or j{"users"}.getElems.len == 0: answer(j{"id"}.getInt, %*{"ok": false})
       else:
         var l: seq[string]
         for u in j{"users"}.getElems: l.add u.getStr
@@ -2042,7 +2090,9 @@ proc said(event: string; j: JsonNode) =
     of "savelogin":
       if hostOf(j{"from"}.getStr) in prefs.neverKeep: answer(j{"id"}.getInt, %*{"ok": false})
       else: asks.add Asked(id: j{"id"}.getInt, kind: "savelogin", j: j, text: j{"user"}.getStr, at: ui.now)
-    else: asks.add Asked(id: j{"id"}.getInt, kind: j{"kind"}.getStr, j: j, text: j{"value"}.getStr(j{"user"}.getStr), at: ui.now)
+    else:
+      if not quieted(id, j{"kind"}.getStr, j{"id"}.getInt):
+        asks.add Asked(id: j{"id"}.getInt, kind: j{"kind"}.getStr, j: j, text: j{"value"}.getStr(j{"user"}.getStr), at: ui.now)
   of "unask":
     # (each letter typed makes the engine take its offer back and make it anew: it stands a moment, not to blink)
     if offer.on and offer.id == j{"id"}.getInt: offer.goneAt = ui.now

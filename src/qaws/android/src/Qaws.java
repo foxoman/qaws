@@ -78,6 +78,7 @@ public final class Qaws {
     float zoom = 1f, atX, atY;            // (atX, atY: where it was last pressed)
     long atTime;
     final ArrayList<JSONObject> waiting = new ArrayList<JSONObject>();
+    final ArrayList<GeckoSession.PermissionDelegate.ContentPermission> perms = new ArrayList<GeckoSession.PermissionDelegate.ContentPermission>();   // (what its site may, as last told)
   }
 
   // ---- told to the app ----------------------------------------------------------------------------
@@ -785,12 +786,16 @@ public final class Qaws {
         return GeckoResult.fromValue(AllowOrDeny.DENY);
       }
       @Override public GeckoResult<GeckoSession> onNewSession(GeckoSession g, String url) {
-        return GeckoResult.fromValue(window(t, url, "window").session);
+        try { return GeckoResult.fromValue(window(t, url, "window").session); } catch (Throwable x) { trouble("window", x); }
+        return null;                                   // (no window: the page is told so)
       }
       @Override public GeckoResult<String> onLoadError(GeckoSession g, String url, WebRequestError e) {
         t.failed = true;
-        post("error", j("k", t.key, "url", named(t, url), "code", e.code));
-        return GeckoResult.fromValue(errorPage(named(t, url), e));
+        try {
+          post("error", j("k", t.key, "url", named(t, url), "code", e.code));
+          return GeckoResult.fromValue(errorPage(named(t, url), e));
+        } catch (Throwable x) { trouble("error page", x); }
+        return null;
       }
     });
     s.setProgressDelegate(new GeckoSession.ProgressDelegate() {
@@ -844,7 +849,10 @@ public final class Qaws {
             "text", e.linkText == null ? "" : e.linkText, "alt", e.altText == null ? "" : e.altText,
             "src", given(e.srcUri, e.baseUri), "type", e.type));
       }
-      @Override public void onExternalResponse(GeckoSession g, WebResponse r) { QawsFiles.download(act, r, t.priv); post("filed", j("k", t.key)); }
+      @Override public void onExternalResponse(GeckoSession g, WebResponse r) {
+        try { QawsFiles.download(act, r, t.priv); } catch (Throwable x) { trouble("download", x); }
+        post("filed", j("k", t.key));
+      }
       @Override public void onCrash(GeckoSession g) { if (t.session == g) gone(t, "crash"); }
       @Override public void onKill(GeckoSession g) { if (t.session == g) gone(t, "kill"); }
     });
@@ -980,6 +988,8 @@ public final class Qaws {
     }
     if (what.equals("past")) return past(tabs.get(key));
     if (what.equals("copied")) return QawsFiles.copied(a);
+    if (what.equals("ends")) return QawsEnds.list(a);
+    if (what.equals("falls")) return QawsEnds.count(a);
     if (what.equals("logins")) return QawsLogins.list(a);
     if (what.equals("bring.text")) return QawsBring.take();
     if (what.equals("places")) return QawsPlaces.list(a);
@@ -1159,6 +1169,8 @@ public final class Qaws {
       case "back": s.goBack(); return;
       case "forward": s.goForward(); return;
       case "goto": s.gotoHistoryIndex(Integer.parseInt(arg)); return;
+      case "perms": QawsPrompts.perms(t); return;
+      case "perm": QawsPrompts.perm(t, Integer.parseInt(arg), arg2.equals("1")); return;
       case "reload": s.reload(arg.equals("1") ? GeckoSession.LOAD_FLAGS_BYPASS_CACHE : GeckoSession.LOAD_FLAGS_NONE); return;
       case "halt": s.stop(); return;
       case "sleep": sleep(t); post("slept", j("k", key)); return;

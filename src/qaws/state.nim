@@ -10,7 +10,7 @@ import model, omni, engine, names, keeping
 export names
 
 const
-  Version* = "1.9.0"
+  Version* = "1.9.1"
   AppId* = "net.foxoman.qaws"
   Home* = "https://github.com/foxoman/qaws"
   PolicyAt* = Home & "/blob/main/PRIVACY.md"
@@ -315,7 +315,7 @@ proc loadAll*() =
   # (the downloads of before: their numbers under 0, the engine's begin at 1 each time)
   downs.setLen(0)
   try:
-    for x in parseJson(readFile(dataDir() / "downs.json")):
+    for x in parseJson(readFile(dataDir() / "downs.json")).getElems:
       downs.add Down(id: -(downs.len + 1), name: x{"name"}.getStr, url: x{"url"}.getStr, mime: x{"mime"}.getStr, uri: x{"uri"}.getStr,
                      state: x{"state"}.getStr, size: x{"size"}.getBiggestInt, got: x{"got"}.getBiggestInt(x{"size"}.getBiggestInt), when0: x{"at"}.getBiggestInt)
       # (on its way as the app was ended: what is there of it waits)

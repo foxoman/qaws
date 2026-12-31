@@ -761,16 +761,21 @@ func put(o: var string; r: Row) =
   if r.mark.len > 0: o.key "mark", r.mark
   o.add '}'
 
+# (numbers that cannot be are none: a sum with one of them would run over)
+func numbered(j: JsonNode): int = (let n = j.getInt; if n in 1 .. 1 shl 40: n else: 0)
+func dated*(j: JsonNode): int64 = clamp(j.getBiggestInt, 0, 1'i64 shl 40)
+  ## A time in seconds, as it is kept.
+
 proc rowOf(j: JsonNode): Row =
-  Row(id: j{"id"}.getInt, folder: j{"folder"}.getBool, open: j{"open"}.getBool, depth: clamp(j{"depth"}.getInt, 0, 5),
+  Row(id: numbered(j{"id"}), folder: j{"folder"}.getBool, open: j{"open"}.getBool, depth: clamp(j{"depth"}.getInt, 0, 5),
       name: j{"name"}.getStr, title: j{"title"}.getStr, home: j{"home"}.getStr, url: j{"url"}.getStr,
-      icon: j{"icon"}.getStr, used: j{"used"}.getBiggestInt, zoom: j{"zoom"}.getInt, desktop: j{"desktop"}.getBool,
-      glyph: j{"glyph"}.getStr, feed: j{"feed"}.getStr, fed: j{"fed"}.getBiggestInt,
+      icon: j{"icon"}.getStr, used: dated(j{"used"}), zoom: clamp(j{"zoom"}.getInt, 0, 300), desktop: j{"desktop"}.getBool,
+      glyph: j{"glyph"}.getStr, feed: j{"feed"}.getStr, fed: dated(j{"fed"}),
       awake: j{"awake"}.getBool, mark: j{"mark"}.getStr)
 
 proc rowsOf(j: JsonNode): seq[Row] =
   if j != nil and j.kind == JArray:
-    for x in j: result.add rowOf(x)
+    for x in j.getElems: result.add rowOf(x)
 
 var lastLong = 4096              # (how long the text was: the next one is given that room at once)
 
@@ -900,7 +905,7 @@ proc toText*(m: Model): string =
 proc fromText*(text: string): Model =
   ## The model kept; a part that cannot be right is left out, never the rest with it.
   let j = parseJson(text)
-  result = Model(nextId: j{"next"}.getInt)
+  result = Model(nextId: numbered(j{"next"}))
   var seen: HashSet[RowId]
   template fresh(r: var Row): bool =
     # (an id twice, or none: a new one)
@@ -909,9 +914,9 @@ proc fromText*(text: string): Model =
     result.nextId = max(result.nextId, r.id)
     true
   for s in j{"spaces"}.getElems:
-    var x = Space(id: s{"id"}.getInt, name: s{"name"}.getStr, icon: s{"icon"}.getStr, hue: clamp(s{"hue"}.getInt(214), -1, 359),
+    var x = Space(id: numbered(s{"id"}), name: s{"name"}.getStr, icon: s{"icon"}.getStr, hue: clamp(s{"hue"}.getInt(214), -1, 359),
                   depthOfColor: clamp(s{"much"}.getInt(50), 0, 100), profile: s{"profile"}.getStr,
-                  active: s{"active"}.getInt, folded: s{"folded"}.getBool, pinned: rowsOf(s{"pinned"}), today: rowsOf(s{"today"}))
+                  active: numbered(s{"active"}), folded: s{"folded"}.getBool, pinned: rowsOf(s{"pinned"}), today: rowsOf(s{"today"}))
     for h in s{"more"}.getElems:
       if x.more.len < 2: x.more.add clamp(h.getInt, 0, 359)
     x.source = clamp(s{"source"}.getInt, 0, 4)
@@ -921,7 +926,7 @@ proc fromText*(text: string): Model =
     for r in x.today.mitems:
       discard fresh(r)
       r.depth = 0
-    if x.id <= 0: x.id = result.newId
+    if x.id <= 0 or result.spaces.anyIt(it.id == x.id): x.id = result.newId
     result.nextId = max(result.nextId, x.id)
     result.spaces.add x
   for f in j{"favorites"}.getElems:
@@ -931,7 +936,7 @@ proc fromText*(text: string): Model =
     # (one of a private space, as versions before 1.8 kept them, goes)
     if not x.ofPrivate: result.favs.add x
   for s in j{"splits"}.getElems:
-    var x = Split(id: s{"id"}.getInt, down: s{"down"}.getBool)
+    var x = Split(id: numbered(s{"id"}), down: s{"down"}.getBool)
     for p in s{"panes"}.getElems:
       if p.getInt in seen and p.getInt notin x.panes: x.panes.add p.getInt
     for p in s{"parts"}.getElems: x.parts.add clamp(p.getFloat, 0.05, 0.95)
@@ -941,26 +946,26 @@ proc fromText*(text: string): Model =
         for p in x.parts.mitems: p = 1.0 / float(x.panes.len)
       result.splits.add x
   for a in j{"archive"}.getElems:
-    result.archive.add Archived(row: rowOf(a{"row"}), space: a{"space"}.getInt, at: a{"at"}.getBiggestInt, auto: a{"auto"}.getBool)
-  for r in j{"routes"}.getElems: result.routes.add Route(site: r{"site"}.getStr, space: r{"space"}.getInt,
+    result.archive.add Archived(row: rowOf(a{"row"}), space: numbered(a{"space"}), at: dated(a{"at"}), auto: a{"auto"}.getBool)
+  for r in j{"routes"}.getElems: result.routes.add Route(site: r{"site"}.getStr, space: numbered(r{"space"}),
     how: clamp(r{"how"}.getInt, 0, 2), to: clamp(r{"to"}.getInt, 0, 3), off: r{"off"}.getBool)
   for s in j{"styles"}.getElems:
-    var x = Style(site: s{"site"}.getStr, on: s{"on"}.getBool, dark: s{"dark"}.getBool, hue: s{"hue"}.getInt(-1),
-                  gray: s{"gray"}.getInt, font: s{"font"}.getStr, size: s{"size"}.getInt, css: s{"css"}.getStr, js: s{"js"}.getStr, flat: s{"flat"}.getBool)
+    var x = Style(site: s{"site"}.getStr, on: s{"on"}.getBool, dark: s{"dark"}.getBool, hue: clamp(s{"hue"}.getInt(-1), -1, 359),
+                  gray: clamp(s{"gray"}.getInt, 0, 100), font: s{"font"}.getStr, size: clamp(s{"size"}.getInt, 0, 400), css: s{"css"}.getStr, js: s{"js"}.getStr, flat: s{"flat"}.getBool)
     for h in s{"hidden"}.getElems: x.hidden.add h.getStr
     result.styles.add x
   for n in j{"notes"}.getElems:
-    var x = Note(id: n{"id"}.getInt, title: n{"title"}.getStr, text: n{"text"}.getStr, html: n{"html"}.getStr, url: n{"url"}.getStr,
-                 site: n{"site"}.getStr, pinned: n{"pinned"}.getBool, at: n{"at"}.getBiggestInt)
+    var x = Note(id: numbered(n{"id"}), title: n{"title"}.getStr, text: n{"text"}.getStr, html: n{"html"}.getStr, url: n{"url"}.getStr,
+                 site: n{"site"}.getStr, pinned: n{"pinned"}.getBool, at: dated(n{"at"}))
     for p in n{"pics"}.getElems: x.pics.add p.getStr
     result.notes.add x
   for e in j{"easels"}.getElems:
-    result.easels.add Easel(id: e{"id"}.getInt, title: e{"title"}.getStr, at: e{"at"}.getBiggestInt)
-    result.nextId = max(result.nextId, e{"id"}.getInt)
+    result.easels.add Easel(id: numbered(e{"id"}), title: e{"title"}.getStr, at: dated(e{"at"}))
+    result.nextId = max(result.nextId, numbered(e{"id"}))
   for r in j{"later"}.getElems:
-    result.later.add Later(id: r{"id"}.getInt, url: r{"url"}.getStr, title: r{"title"}.getStr, site: r{"site"}.getStr, words: r{"words"}.getInt,
-                           at: r{"at"}.getBiggestInt, space: r{"space"}.getInt, seen: r{"seen"}.getBool, rtl: r{"rtl"}.getBool)
-    result.nextId = max(result.nextId, r{"id"}.getInt)
+    result.later.add Later(id: numbered(r{"id"}), url: r{"url"}.getStr, title: r{"title"}.getStr, site: r{"site"}.getStr, words: clamp(r{"words"}.getInt, 0, 10_000_000),
+                           at: dated(r{"at"}), space: numbered(r{"space"}), seen: r{"seen"}.getBool, rtl: r{"rtl"}.getBool)
+    result.nextId = max(result.nextId, numbered(r{"id"}))
   if result.spaces.len == 0: discard result.newSpace("Home", "home", HuesOfSpaces[0])
   result.at = clamp(j{"at"}.getInt, 0, result.spaces.high)
   for s in result.spaces.mitems:

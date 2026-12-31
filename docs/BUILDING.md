@@ -124,6 +124,19 @@ On an emulator `adb shell wm size 1080x2340; adb shell wm density 420` makes a p
 Qaws runs, `wm size reset; wm density reset` what it was. `--es RETRO_FOLD tabletop:1000` after `am start`
 half folds it.
 
+## Trying to break it
+
+```sh
+nim r -d:release tests/fuzz_texts.nim 1 4000        # what is read from outside, with bytes changed (seed, rounds)
+
+nim c -d:release -d:useMalloc -d:qawsFuzz -d:retroCheck -o:build/fuzz src/qaws.nim
+QAWS_FUZZ=1 QAWS_DATA=/tmp/fuzz RETRO_SNAPSHOT=/tmp/fuzz.png RETRO_SCRIPT="wait:20" build/fuzz
+```
+
+The second is Qaws itself, told nonsense in the engine's name while it is drawn (`tests/fuzz_events.nim`). `QAWS_FUZZ` is the
+seed; `QAWS_FUZZ_LOG=file` has each event, the last one is the one it fell over. `QAWS_TEXT=200` shows the screens as with the
+device's text at 200 %. With the kit's `tests/faults/faults.c` in front (`LD_PRELOAD`) the system refuses calls as well.
+
 ## Its memory
 
 `sh tools/memory.sh` says what each process holds. Qaws has as few as it can: its own, with the engine and

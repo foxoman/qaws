@@ -49,7 +49,7 @@ proc title0*(r: Rect; s: string; glyph = ""): Rect =
 
 proc strip(names, glyphs: openArray[string]; at: var int; key: string): bool =
   ## A page's parts where there is no room for them side by side: an icon each, its name under it.
-  let r = place(0, dp(58), fill = true)
+  let r = place(0, max(dp(58), dp(40) + lineHeight(style(size = 0.72))), fill = true)
   # (each as wide as its name, and a like share of what is left: a long one is not cut beside a short one)
   let size = if names.len > 6: 0.64 else: 0.72
   var left = r.w
@@ -181,7 +181,7 @@ proc library*(r: Rect) =
     else:
       var back, gone = -1
       beginScroll(h, "qaws:lib", framed = false)
-      for c in visibleCells(l.len, cellH = dp(60), key = "qaws:archive"):
+      for c in visibleCells(l.len, cellH = twoHigh() + dp(2), key = "qaws:archive"):
         let a = m.archive[l[c.i]]
         pushFrame(c.r)
         let x = line("a" & $a.row.id, a.row.label, spaceWords(a.space) & shown(a.row.url), url = a.row.url, icon0 = a.row.icon, act = "trash-2", actTip = "Delete", right = ago(a.at))
@@ -202,7 +202,7 @@ proc library*(r: Rect) =
     else:
       var gone = -1
       beginScroll(h, "qaws:lib", framed = false)
-      for c in visibleCells(l.len, cellH = dp(60), key = "qaws:history"):
+      for c in visibleCells(l.len, cellH = twoHigh() + dp(2), key = "qaws:history"):
         let v = history[l[c.i]]
         pushFrame(c.r)
         let x = line("h" & $l[c.i], if v.title.len > 0: v.title else: shown(v.url), spaceWords(v.space) & shown(v.url), url = v.url, act = "x", actTip = "Delete", right = ago(v.at))
@@ -320,7 +320,7 @@ proc library*(r: Rect) =
       for o in loginsNow:
         if not q.any or fits(q, hostOf(o{"origin"}.getStr)) > 0 or fits(q, o{"user"}.getStr) > 0: l.add o
       beginScroll(max(dp(60), remainingH() - dp(6)), "qaws:lib", framed = false)
-      for c in visibleCells(l.len, cellH = dp(60), key = "qaws:passwords"):
+      for c in visibleCells(l.len, cellH = twoHigh() + dp(2), key = "qaws:passwords"):
         let o = l[c.i]
         let site = hostOf(o{"origin"}.getStr)
         let g = o{"guid"}.getStr
@@ -402,7 +402,7 @@ proc addonsPanel*(r: Rect) =
     for a in addons:
       withId(a.id):
         beginSurfaceCard("")
-        let q = place(0, dp(52), fill = true)
+        let q = place(0, max(dp(52), twoHigh() - dp(6)), fill = true)
         let ir = rtl(rect(q.x, q.y + dp(6), dp(40), dp(40)), q)
         let b = if a.icon.len > 0 and fileExists(a.icon): pictureBitmap(a.icon, ir.w, ir.h) else: nil
         if b != nil: drawBitmap(ir, b, dpf(8))
@@ -467,9 +467,13 @@ proc addonsPanel*(r: Rect) =
 
 # ---- the settings --------------------------------------------------------------------------------------
 
+var spotAt = -1                   # (when the setting looked for was drawn first)
+
 proc spot*(title: string) =
   ## (the setting that was looked for is the next one: brought into sight, and marked for a moment)
   if setTo != title: return
+  # (counted from its first frame: a slow device makes that later than the time it is brought into sight in)
+  if spotAt != setToAt: (setToAt = ui.now; spotAt = setToAt)
   let age = ui.now - setToAt
   if age > 2600:
     setTo = ""
@@ -552,6 +556,8 @@ proc told*(changed0: bool) =
     prefsChanged()
     tellEngine(isDark())
 
+var fellBefore = -1               # how often the app fell in the last week (-1: not asked yet)
+
 proc diagnostics*(): string =
   ## What to send when something is wrong: no address, no title, nothing typed.
   result = "Qaws " & Version & "\nEngine: GeckoView " & (if engineVersion.len > 0: engineVersion else: "not started") &
@@ -573,10 +579,14 @@ proc diagnostics*(): string =
   result.add ", " & $asleep & " asleep, " & $painted & " drawn\nAdd-ons: "
   for a in addons: result.add a.name & " " & a.version & (if a.on: "" else: " (off)") & "; "
   result.add "\nSettings: " & "touch " & $prefs.touch & ", tracking " & $prefs.tracking & ", ads " & $prefs.ads & " (" & $listCount & "), https " & $prefs.https & ", doh " & $prefs.doh & ", helpers " & $prefs.helpers & ", power " & $prefs.power & ", color " & $prefs.colorFrom
+  let ends = ask("ends")
+  if ends.len > 0: result.add "\n\nHow it ended before, as Android has it:\n" & ends
   result.add "\n\nTroubles:\n" & (if troubles.len == 0: "none\n" else: troubles.join("\n") & "\n")
   result.add "\n" & speedText()
   let log = speedLogText()
   if log.len > 0: result.add "\n" & log
+  when defined(qawsLog):
+    for l in result.splitLines: echo "QAWS says ", l
 
 const MoreLists* = [
   ("Ads and Trackers (the app's own)", "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"),
@@ -1016,7 +1026,9 @@ proc settingsPanel*(r: Rect) =
         if go0("Every Setting of the Engine"): newTab("about:config")
         if go0("For Developers"): act(acDev)
       tableGroup("If Something Is Wrong", "Says how the app runs and what went wrong. No address, title or word of yours is in it."):
-        if go0("Copy the Diagnostics"):
+        # (what Android wrote down of the last week, asked once: a person who is told of it can send what happened)
+        if fellBefore < 0: fellBefore = (try: max(0, parseInt(ask("falls"))) except ValueError: 0)
+        if go0("Copy the Diagnostics", subtitle = (if fellBefore > 0: trn(fellBefore, "Qaws stopped by itself {n} time in the last week. What happened is in them.", "Qaws stopped by itself {n} times in the last week. What happened is in them.") else: "")):
           putClipboardText(diagnostics())
           tell2("Copied. Paste it where you report it")
       label("How fast it runs: record, use Qaws, stop, share", color = pal.soft)

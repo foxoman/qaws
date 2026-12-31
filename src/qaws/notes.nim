@@ -273,7 +273,8 @@ proc begun(d: var RichDoc; paras0: int) =
 
 proc cell(n: Note; on: bool): (bool, bool) =
   ## A note in the list: (pressed, its menu asked for).
-  let r = place(0, dp(66), fill = true)
+  let y2 = max(dp(36), dp(14) + FontH)
+  let r = place(0, max(dp(66), y2 + lineHeight(style(size = 0.88)) + dp(11)), fill = true)
   let id = idOf("note")
   let h = interact(id, r, focusable = false)
   let name = nameOf(n)
@@ -294,8 +295,8 @@ proc cell(n: Note; on: bool): (bool, bool) =
   say(x + w - rw, r.y + dp(12), right, pal.soft, sm, w = rw, align = 2)
   let g = n.gist
   let under = if g.len > 0: g elif n.url.len > 0: shown(n.url) else: tr("Nothing more")
-  say(x, r.y + dp(36), under, pal.soft, sm, w = w - (if n.pics.len > 0: dp(24) else: 0))
-  if n.pics.len > 0: icon("image", rtl(rect(x + w - dp(18), r.y, dp(16), r.h), r).x + dp(8), r.y + dp(45), dp(15), pal.soft)
+  say(x, r.y + y2, under, pal.soft, sm, w = w - (if n.pics.len > 0: dp(24) else: 0))
+  if n.pics.len > 0: icon("image", rtl(rect(x + w - dp(18), r.y, dp(16), r.h), r).x + dp(8), r.y + y2 + dp(9), dp(15), pal.soft)
   (h.clicked, h.held or (h.hover and ui.rpressed))
 
 proc list(r: Rect) =
