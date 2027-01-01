@@ -7,7 +7,7 @@
 import std/[json, strutils, times, os, uri, sets, algorithm, sysrand, base64]
 import retroui, retroui/[jobs, vault, secrets]
 from retroui/uirelays/services import systemCall
-import model, omni, engine, state
+import model, omni, engine, state, contacts
 
 type
   FarTab* = object
@@ -272,6 +272,7 @@ proc look*(now = false) =
   let (me, had) = (prefs.syncId, keys)
   let hasOwn = ownKey != nil
   let own = if hasOwn: ownKey[] else: VaultKey()
+  contacted("sync")
   job0 = job(proc (): Round {.gcsafe.} = round(where, words, me, mine, had, own, hasOwn), key = "sync", onDone = proc () =
     let r = job0.value
     job0 = nil

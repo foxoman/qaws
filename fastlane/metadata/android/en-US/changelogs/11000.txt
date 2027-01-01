@@ -1,0 +1,4 @@
+• Alt+F shows letters on all links: type them to open one
+• Drag files from your file manager onto a page in split screen
+• New page in the settings: every server Qaws contacts
+• Report a Problem prepares a GitHub issue for you to check

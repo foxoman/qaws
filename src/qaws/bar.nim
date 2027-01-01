@@ -4,7 +4,7 @@
 
 import std/[strutils, sets, math, hashes, times, tables, os, json]
 import retroui, retroui/[jobs, system, device, allow]
-import model, omni, answers, engine, state, look, acts, setlist, devices
+import model, omni, answers, engine, state, look, acts, setlist, devices, contacts
 
 var
   found: seq[Found]
@@ -82,6 +82,7 @@ proc askRates(again = 0) =
   let now = getTime().toUnix
   if ratesDay == today or ratesJob != nil or (again == 0 and now - ratesTried < 60): return
   ratesTried = now
+  contacted("rates")
   ratesJob = fetch(RatesAt[again], timeoutSec = 12, onDone = proc () =
     let a = ratesJob.value
     ratesJob = nil
@@ -139,13 +140,14 @@ proc askHints(q: string) =
   let (e, w) = engineOf(q, prefs.engine)
   let u = Engines[e].hints
   if u.len == 0 or w.len == 0: return
-  let asked = q
+  let askedFor = q
+  contacted("hints")
   var j: Job[HttpResponse]
   j = job(proc (): HttpResponse {.gcsafe.} = httpRequest("GET", searchUrl(Engine(url: u), w), timeoutSec = 6),
     onDone = proc () =
       if j.value.status == 200 and j.value.body.len < 500_000:
         hints = hintsOf(j.value.body)
-        hintsFor = asked
+        hintsFor = askedFor
         foundFor = "\0", key = "qaws:hints", debounce = 110)
   hintJob = j
 

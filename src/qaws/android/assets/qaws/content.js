@@ -489,6 +489,38 @@
     else if (m.t === "nofilm") send(m);
   });
 
+  // ---- active field and the keyboard ---- The engine scrolls to the field when the keyboard opens, but it waits only half
+  // a second for the smaller window. On a slow device the keyboard then covers the field.
+  let tall = 0;
+  addEventListener("resize", () => {
+    const was = tall || screen.height;
+    tall = innerHeight;
+    if (tall > was - 80) return;
+    setTimeout(() => {
+      let e = document.activeElement;
+      while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement;
+      if (!e || !(e.isContentEditable || e.nodeName === "INPUT" || e.nodeName === "TEXTAREA")) return;
+      const r = e.getBoundingClientRect(), v = visualViewport, top = v ? v.offsetTop : 0, h = v ? v.height : innerHeight;
+      if (r.height < h * 0.8 && (r.bottom > top + h || r.top < top)) e.scrollIntoView({ block: "center" });
+    }, 250);
+  });
+
+  // ---- parts that are loaded on first use: letters.js, drop.js --------------------------------------
+  window.qawsMore = {};
+  const queue = {};
+  function more(name, m) {
+    if (qawsMore[name]) { qawsMore[name](m); return; }
+    if (queue[name]) { queue[name].push(m); return; }
+    queue[name] = [m];
+    window.qawsSend = send;
+    browser.runtime.sendMessage({ t: "more", name }).catch(() => 0).then(() => {
+      const l = queue[name];
+      delete queue[name];
+      if (qawsMore[name]) for (const x of l) qawsMore[name](x);
+      else if (name === "letters") send({ t: "letters", off: true });
+    });
+  }
+
   port.onMessage.addListener(m => {
     if (m.t === "zoom") { document.documentElement.style.zoom = m.z === 1 ? "" : m.z; soon(200); }
     else if (m.t === "reader") reader();
@@ -506,6 +538,8 @@
     else if (m.t === "do") doIt(m);
     else if (m.t === "same") { for (const e of document.querySelectorAll("style[data-qaws-off]")) e.remove(); }
     else if (m.t === "ahead") ahead = m.on;
+    else if (m.t === "letters") more("letters", m);
+    else if (m.t === "drag" || m.t === "drop") more("drop", m);
     else if (m.t === "look") { iconList = lastTone = ""; lastArticle = null; look(); }
   });
 })();

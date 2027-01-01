@@ -1,5 +1,45 @@
 # Changelog
 
+## 1.10.0
+
+Link Letters
+
+- New: press `Alt+F` and every link, button and field on the page gets one to three letters. Type them to open it. Hold
+  Shift with the last letter to open a link in the background. Esc or Back closes the letters.
+
+Files from other apps
+
+- New: drag files from a file manager in split screen onto the upload area of a page. Up to 50 files and 200 MB at once.
+- Text dragged from another app can be dropped into a field of a page.
+
+Fixed
+
+- The on-screen keyboard stayed open when a tab or the quick window was closed while one of its fields was active.
+- On a slow device the keyboard could cover the field you tapped. The page now scrolls to it.
+- App shortcuts did not work in the quick window until the page was tapped.
+- The sidebar's bottom buttons covered the favorites while the keyboard was open. The favorites are hidden there now.
+- Error pages shorten a very long address, so the button stays in view.
+- Android 11 and older: the page could stay at its old position when split screen started.
+
+Privacy
+
+- New: Settings, Privacy, Qaws Connections lists every server Qaws and its engine contact, what is sent, if it is on, and how
+  many requests were made since the start. A test fails if the code contacts a server that is not in the list.
+- The engine no longer asks Mozilla for the country of the device (location.services.mozilla.com). I found this request
+  while checking the list on a test device. Checks of downloaded files at Google are turned off too.
+- Rewrote PRIVACY.md in plain words.
+
+Report a Problem
+
+- New: Settings, About, Report a Problem prepares a GitHub issue with your description and the diagnostics. You check it
+  there before you send it. It can also be sent by e-mail or copied.
+- The diagnostics no longer contain a site name when a custom style has an error, and addresses in error messages are
+  removed.
+
+Texts
+
+- Rewrote the first steps and the keyboard list in the README, and the description for the app stores.
+
 ## 1.9.3
 
 Keyboard

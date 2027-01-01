@@ -15,6 +15,7 @@ const
     "ask": "id kind k addon clipboard data from may mic name perms sites third what guid icon items known label line many maskable off on only place site text title url user users why wrong yes value home feed",
     "back?": "can k", "back": "t list", "bare": "k", "battery": "charging level", "brought": "goes name ok why", "broughtin": "ok many why added changed",
     "button": "back badge id ink k on title", "buttonicon": "id path", "cleared": "clear site", "close": "k", "composite": "k",
+    "dropped": "bad k large no", "letterless": "k",
     "download": "got id mime name parts size state uri url why", "downlost": "id", "error": "code k url", "filed": "k", "filegone": "uri",
     "filmdevice": "codecs hdcp level version", "foot": "k on", "found": "at k of", "front": "k", "full": "k on", "fwd?": "can k",
     "gone": "how k", "heard": "end text why", "homeput": "ok", "iconmade": "id ok out", "key": "name", "keyup": "name",
@@ -28,13 +29,13 @@ const
     "tone": "b g k r", "toobig": "k url", "translated": "k off ok why", "trouble": "what where", "unask": "id", "unselect": "k", "url": "k url",
     "video": "full h k w", "wallpaper": "", "window": "k key url", "popup": "k key url",
     "perms": "k l",
-    "page": "k t is r g b href data answer seen done parts site code name url icon maskable title by html words rtl ok w h auto f long at l text rate live has of n out x y vw vh sel"}
+    "page": "k t is r g b href data answer seen done parts site code name url icon maskable title by html words rtl ok w h auto f long at l text rate live has of n out x y vw vh sel none"}
   Kinds = ["account", "addon", "addonmore", "addonupdate", "alert", "app", "auth", "bookmarks", "camera", "choice", "clipboard", "color", "confirm",
            "cookies", "date", "datetime", "file", "geolocation", "home", "leave", "login", "management", "mic", "month", "network", "nofilm",
            "notifications", "picklogin", "pickplace", "popup", "privacy", "proxy", "redirect", "refused", "repost", "savelogin", "saveplace", "share",
            "storage", "tabs", "text", "time", "unliked", "vr", "week", "", "none such"]
   Pages = ["tone", "article", "icon", "took", "refused", "nofilm", "home", "unliked", "reader", "popped", "far", "outline", "markdown", "film",
-           "tonote", "did", "part", "finds", "unpopped", "zapped", ""]
+           "tonote", "did", "part", "finds", "unpopped", "zapped", "letters", ""]
   Urls = ["https://example.com/", "http://a.test/b?c=d#e", "about:blank", "", "data:text/html,x", "javascript:1", "https://", "https:///", "x", "file:///",
           "content://media/1", "https://xn--p1ai/", "https://\xD9\x82\xD9\x88\xD8\xB3.com/", "https://a.test/%s", "blob:https://a/b", "moz-extension://1/2.html"]
   Texts = ["", "a", "null", "Hello, world", "\xD9\x82\xD9\x88\xD8\xB3 \xD9\x82\xD9\x88\xD8\xB3", "\xFF\xFE\x80", "\0", "a\tb\nc", "2026-02-31", "0000-00", "99:99", "2026-W99",

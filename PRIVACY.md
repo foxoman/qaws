@@ -1,90 +1,88 @@
 # Qaws and your privacy
 
-*Sultan Al Isaiee, 31 December 2026. For Qaws 1.9.0 and newer.*
+*Sultan Al Isaiee, 1 January 2027. For Qaws 1.10.0 and newer.*
 
-**I get nothing.** Qaws has no account, no advertising, no analytics and no crash reports. I run no server for it.
-I do not know who uses it, or what for.
+**Qaws sends me nothing.** It has no account, no ads, no analytics and no crash reports, and I run no server for it. I do
+not know who uses it or which sites they open.
 
 ## What stays on your device
 
-Your tabs, spaces, history, notes, drawings, reading list, downloads and settings are files in Qaws' own folder,
-which Android keeps from other apps. So are the cookies and the sign-ins of the sites you use. Clear any of them in
-Settings, Privacy. Take Qaws off the device and all of it goes.
+Tabs, spaces, history, notes, drawings, the reading list and the settings are files in Qaws' own folder, which Android
+protects from other apps. The cookies and sign-ins of websites are there too. You can delete each of them in Settings,
+Privacy. Uninstalling Qaws deletes everything.
 
-**Passwords and addresses** are kept only when you say so, encrypted with a key that never leaves the device's own key
-store. They are not in Qaws' backup file. An address goes into a form only when you press it, and to that site alone.
-Payment cards are never kept.
+- **Passwords and addresses** are saved only if you agree. They are encrypted with a key from the device's key store and
+  are not part of a Qaws backup file. An address is filled in only when you tap it. Payment cards are never saved.
+- **The camera picture** is read on the device when you scan a QR code, and is not saved. Qaws shows the content of the
+  code and opens it only when you tap Open.
+- **Daily copies.** Qaws keeps a copy of your spaces, tabs, notes and settings for each of the last seven days you used it,
+  so you can restore an earlier day. A tab or note you delete stays in these copies for up to a week. Clearing the
+  archive in the Library deletes them immediately. History is not included.
+- **Crash information.** Android keeps a short record of how each app ended. Qaws reads its own record when you open
+  Report a Problem or tap Copy Diagnostics. You see the text before you send it, and Qaws does not send it by itself.
+- **Private spaces** are deleted when you close them and are not part of any copy.
+- **The link you copied** is offered in the command bar. On Android 12 and newer Qaws asks Android only if there is a link,
+  and reads it when you tap it. On older versions it reads the clipboard when the command bar opens. It is not saved or
+  sent.
+- **A backup** is a file that you create and store where you want. Anyone who has the file can read it.
+- **A password file** from another browser is read on the device. Qaws does not copy it, and deletes it after the import
+  if you leave that option on.
+- **Files you drag onto a page** are given to that page only. Qaws does not keep them.
+- **Android's backup** does not include any Qaws data.
 
-**The camera's picture**, when you scan a QR code, is read on the device and not kept. Qaws shows what the code says and
-opens nothing before you press Open.
+## Connections
 
-**The last seven days.** Qaws keeps a copy of your spaces, tabs, notes and settings of each of the last seven days you used
-it, in the same folder, so that you can go back to one. A tab or a note you delete is in those copies until they are a
-week old. Clear the archive in the Library and they are deleted at once. History is not in them.
+A browser connects to the sites you open and to the servers these sites use. Apart from that, Qaws and its engine contact
+only the servers in this table. The same list is in the app, with the current state of each one: Settings, Privacy, Qaws
+Connections.
 
-**Why Qaws stopped.** Android keeps a short record of how each app ended. Qaws reads its own when you press Copy the
-Diagnostics, and puts it on the clipboard with the rest. It is sent to nobody.
-
-**A private space** keeps nothing once it is closed, and is in none of these copies.
-
-**The link you copied** is offered in the bar. On Android 12 and newer Qaws asks only whether there is a link, and reads it
-when you press; before that it reads the clipboard as the bar opens. It is not kept and not sent.
-
-**A backup** is a file you ask for and put where you want. Who has that file can read what is in it.
-
-**A file of passwords** from another browser is read once, on the device. Qaws makes no copy of it, and deletes it when
-the passwords are in, if you leave that on.
-
-**Android's own backup** gets nothing of Qaws, neither to your Google account nor to a new device set up from this one.
-
-## What goes out, and to whom
-
-A browser talks to the sites you open, and to what those sites use. Beyond that, Qaws itself asks these:
-
-| When | Who is asked | What is sent | To turn it off |
+| When | Server | What is sent | How to turn it off |
 |---|---|---|---|
-| You type in the bar | your search engine | what is typed so far | Settings, General, Search Suggestions. Never in a private space |
-| You search, or press Ask | the search engine or the assistant you chose | what you searched or asked | |
-| A page opens | Google's list of dangerous sites, by the engine's Safe Browsing | the lists are fetched whole; now and then a few letters of a scrambled address, never the address | Settings, Privacy, Warn About Dangerous Sites |
-| You put an add-on in, or it is renewed | addons.mozilla.org | which add-on | put none in |
-| You turn on Secure DNS | the service you choose there: Cloudflare at first | the names of the sites you open | Settings, Privacy, Secure DNS. It is off at first |
-| You type an amount of money in the bar | cdn.jsdelivr.net, twice a day at most | the question for the day's rates, not the amount | |
-| You press the microphone in the bar | your device's own speech service, Google's on most | what you say | do not press it. Not every device has one |
-| A page does not open, or the Wi-Fi asks for a sign-in | detectportal.firefox.com | the question whether the network lets it through | |
-| You turn on Your Other Devices | the folder or the WebDAV address you give | this device's tabs, sealed with your words. Whoever carries the file cannot read it | turn it off there: the file is taken out |
-| A page is translated | Mozilla, once for each language | which language is needed. The page is translated on the device | do not translate |
-| A paid film plays, or you press Video on This Device | Google, by Android, the first time | the device asks for its own certificate for protected films (Widevine). The film's service is asked for the film's key each time | Settings, Privacy, Protected Video |
-| You press Update Block List | github.com, and the lists you added | nothing but the question | do not press it |
-| You made a live folder | the site it follows; GitHub or GitLab for a project | the question for its newest pages | delete the folder |
-| Once a day | github.com | the question for the newest version of Qaws | Settings, About, Check for Updates. A copy from an app store never asks |
+| Once a day | github.com | a request for the newest version of Qaws | use a version from an app store, which does not check |
+| While you browse | Google Safe Browsing, by the engine | the lists are downloaded. If an address could be on a list, the first part of its hash is sent, never the address | Settings, Privacy, Warn About Dangerous Sites |
+| From time to time | Mozilla, by the engine (firefox.settings.services.mozilla.com, cdn.mozilla.net) | a request for the lists of revoked certificates, blocked add-ons and trackers | - |
+| You type in the command bar | your search engine | what you have typed so far | Settings, General, Search Suggestions. Off in private spaces |
+| You type in the command bar, or links are on a page | the site you will probably open next | only a connection, no page is requested | Settings, Speed, Preconnect to Links |
+| You search or tap Ask About This Page | the search engine or assistant you chose | your search words, or the page address or selected text with your question | do not use it |
+| You install or update an add-on | addons.mozilla.org | the name of the add-on | do not use it |
+| You turn on Secure DNS | the service you choose, Cloudflare by default | the names of the sites you open | Settings, Privacy, Secure DNS. Off by default |
+| You type an amount of money in the command bar | cdn.jsdelivr.net, at most twice a day | a request for the exchange rates. The amount is not sent | do not use it |
+| You tap the microphone in the command bar | the speech service of your device, on most devices from Google | your voice | do not use it |
+| You tap Search for This Image | lens.google.com | the address of the image | do not use it |
+| A page does not open | detectportal.firefox.com | a request to find out if the Wi-Fi asks you to sign in | - |
+| You turn on Your Other Devices | the folder or WebDAV server you choose | the tabs of this device, encrypted with your passphrase. The owner of the server cannot read them | turn it off on the same page. This also deletes the file |
+| You translate a page | Mozilla, once per language | which language file is needed. The page is translated on the device | do not use it |
+| You play a protected film or open Video on This Device | Google, by Android, the first time | a request for a Widevine certificate for this device | Settings, Privacy, DRM Video |
+| You tap Update Block List | raw.githubusercontent.com and the lists you added | a request for the lists | do not use it |
+| Every 30 minutes, if you have a live folder | the site it follows | a request for its newest pages | delete the folder |
 
-The engine is Mozilla's GeckoView. Its telemetry and its crash reporter are off in Qaws. It asks Mozilla for lists it
-needs to be safe, such as certificates that are no longer good and add-ons that do harm.
+The engine is Mozilla's GeckoView. In Qaws its telemetry and crash reporter are turned off, and it does not ask Mozilla for
+the country of your device or Google about the files you download.
 
-As with every request on the internet, whoever is asked sees the device's network address.
+Every server you connect to sees the network address (IP) of your device. This is the same for every request on the
+internet.
 
 ## The qaws command
 
-Off until you turn it on. It then lets programs on the same device, and nobody else, ask Qaws for your open tabs and the
-page on the screen, if they have the key you gave them. Private spaces and password boxes are out of its reach.
+Off by default. If you turn it on, programs on the same device that have the key can read your open tabs and the visible
+page. Private spaces and password fields are not accessible.
 
-## What Qaws may ask Android for
+## Android permissions
 
-| | |
+| Permission | Used for |
 |---|---|
-| Camera, microphone, place | only for a site that asks, and only after you say yes to that site. The camera also when you scan a QR code, the microphone when you search by voice |
-| Notifications | downloads, sound that plays on, and sites you allowed |
-| Installing apps | only to open an app package you downloaded, and to renew Qaws. Not in a copy from an app store |
+| Camera, microphone, location | sites that ask for it, after you allow it for that site. The camera also for QR codes, the microphone for voice search |
+| Notifications | downloads, media playback and sites you allowed |
+| Install apps | opening an app package you downloaded, and updating Qaws. Not in versions from an app store |
 
 ## Children
 
-Qaws is a browser: it opens any site. It is not made for children, and I collect nothing from anyone of any age.
+Qaws can open any website and is not made for children. It collects no data from anyone.
 
-## Changes, and questions
+## Changes and questions
 
-This page changes with Qaws, and its history is public with the code:
-<https://github.com/foxoman/qaws/commits/main/PRIVACY.md>. Ask me anything at
-<https://github.com/foxoman/qaws/issues>, or write to sultan@foxoman.net.
+The history of this page is public: <https://github.com/foxoman/qaws/commits/main/PRIVACY.md>. For questions, open an issue
+at <https://github.com/foxoman/qaws/issues> or write to sultan@foxoman.net.
 
 ---
 
@@ -92,17 +90,18 @@ This page changes with Qaws, and its history is public with the code:
 
 # قوس وخصوصيتك
 
-**لا يصلني شيء.** لا حساب في قوس ولا إعلانات ولا إحصاءات ولا تقارير أعطال، ولا خادم لي. لا أعرف من يستخدمه ولا فيمَ يستخدمه.
+**لا يرسل قوس إليّ شيئًا.** ليس فيه حساب ولا إعلانات ولا إحصاءات ولا تقارير أعطال، وليس لي خادم له. لا أعرف من يستخدمه ولا أي المواقع يفتح.
 
-**ما يبقى على جهازك:** التبويبات والمساحات والسجل والملاحظات والرسوم وقائمة القراءة والتنزيلات والإعدادات وملفات تعريف
-الارتباط، في مجلد التطبيق الذي يحجبه أندرويد عن غيره. تُحفظ كلمات المرور والعناوين بموافقتك فقط، مشفرة بمفتاح لا يغادر الجهاز، ولا تُحفظ بطاقة دفع أبدًا.
-وملف كلمات المرور من متصفح آخر يُقرأ مرة واحدة على الجهاز ثم يُحذف إن أردت. ولا تأخذ نسخة أندرويد الاحتياطية شيئًا من قوس.
-وصورة الكاميرا حين تمسح رمز QR تُقرأ على الجهاز ولا تُحفظ.
-المساحة الخاصة لا تحتفظ بشيء بعد إغلاقها.
+**ما يبقى على جهازك:** التبويبات والمساحات والسجل والملاحظات والرسوم وقائمة القراءة والإعدادات وملفات تعريف الارتباط، في مجلد
+قوس الذي يحميه أندرويد من التطبيقات الأخرى. تُحفظ كلمات المرور والعناوين بموافقتك فقط، مشفرة بمفتاح من الجهاز، ولا تُحفظ بطاقات الدفع أبدًا.
+ملف كلمات المرور من متصفح آخر يُقرأ على الجهاز ثم يُحذف إن أردت. والملفات التي تسحبها إلى صفحة تصل إلى تلك الصفحة وحدها.
+صورة الكاميرا عند مسح رمز QR لا تُحفظ. المساحة الخاصة تُحذف عند إغلاقها. والنسخ الاحتياطي في أندرويد لا يشمل بيانات قوس.
 
-**ما يخرج منه:** المواقع التي تفتحها، ومحرك البحث الذي اخترته حين تبحث، وقائمة المواقع الخطرة من غوغل، وموقع إضافات
-موزيلا حين تثبت إضافة، وصفحة قوس على GitHub مرة في اليوم للسؤال عن إصدار جديد، وأسعار العملات حين تكتب مبلغًا، ومجلدك أنت
-إن فعّلت «أجهزتك الأخرى»، بملف مقفل بكلماتك. الجدول أعلاه يذكر كل واحدة وكيف توقفها.
+**الاتصالات:** غير المواقع التي تفتحها، يتصل قوس ومحركه بالخوادم المذكورة في الجدول أعلاه فقط، مثل GitHub مرة في اليوم للسؤال
+عن إصدار جديد، وقوائم غوغل للمواقع الخطرة، وقوائم موزيلا للشهادات الملغاة، ومحرك بحثك عند الكتابة إن فعّلت الاقتراحات.
+تجد القائمة كاملة بالعربية، ومعها حالة كل اتصال، في الإعدادات، الخصوصية، «اتصالات قوس».
+
+**الإبلاغ عن مشكلة:** ترى النص كاملًا قبل إرساله، ولا يرسله قوس من نفسه.
 
 للأسئلة: sultan@foxoman.net
 

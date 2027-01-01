@@ -77,6 +77,9 @@ public final class Qaws {
     boolean failed;                       // the tab shows an error page
     boolean held, lost;                   // focus loss is hidden from the page for now, and whether it really lost the
                                           // focus
+    boolean loading;
+    boolean letters, lettersSoon;         // Link Letters is open and the keys belong to it; it was asked for before the
+                                          // page was ready
     float zoom = 1f, atX, atY;            // atX, atY: last touch position
     long atTime;
     final ArrayList<JSONObject> waiting = new ArrayList<JSONObject>();
@@ -625,6 +628,9 @@ public final class Qaws {
     try {
       t.session.setActive(false);
       if (t.page != null) {
+        // A closed session sends no more keyboard requests, so the keyboard of its text field would stay open.
+        if (t.page.isFocused()) ((android.view.inputmethod.InputMethodManager) act.getSystemService(Context.INPUT_METHOD_SERVICE))
+            .hideSoftInputFromWindow(t.page.getWindowToken(), 0);
         t.session.releaseDisplay(t.page.let());
         RetroGlue.forget(act, "qaws:" + t.key);
       }
@@ -672,6 +678,14 @@ public final class Qaws {
             try { o.put("k", t.key); } catch (Throwable x) { }
             // the page changed its colors without a load, for example to dark: measure the top again
             if (o.optString("t").equals("tone") && t.page != null) t.page.moved(true);
+            if (o.optString("t").equals("drop")) { QawsDrop.answer(t, o); return; }
+            if (o.optString("t").equals("letters") && o.optBoolean("off")) {
+              // only while the letters are open: the page process must not tap or open tabs by itself
+              boolean was = t.letters;
+              t.letters = false;
+              if (!was) return;
+              if (o.optBoolean("tap") && o.optString("href").length() == 0 && t.page != null) { t.page.tapAt(o.optDouble("x"), o.optDouble("y")); return; }
+            }
             post("page", o);
           }
           @Override public void onDisconnect(WebExtension.Port q) { if (t.port == q) t.port = null; }
@@ -680,8 +694,18 @@ public final class Qaws {
         ArrayList<JSONObject> w = new ArrayList<JSONObject>(t.waiting);
         t.waiting.clear();
         for (JSONObject o : w) tell(t, o);
+        if (t.lettersSoon) letters(t);
       }
     }, "qaws");
+  }
+
+  /** Opens Link Letters on the page of `t`. From now on the page view sends it the keys. */
+  private static void letters(Tab t) {
+    t.lettersSoon = false;
+    if (t.page == null) return;
+    t.letters = true;
+    tell(t, j("t", "letters", "on", true));
+    if (act.getResources().getConfiguration().keyboard == android.content.res.Configuration.KEYBOARD_NOKEYS) post("letterless", j("k", t.key));
   }
 
   static void tell(Tab t, JSONObject o) {
@@ -731,7 +755,7 @@ public final class Qaws {
     String title = w == null ? "This page could not be opened" : w.optString(0), text = w == null ? "" : w.optString(1);
     String again = words.optString("again", "Try again"), on = words.optString("anyway", "Continue anyway");
     String go = "location.replace(" + JSONObject.quote(url == null ? "" : url).replace("<", "\\u003c") + ")";
-    String more = "";
+    String shown = url == null ? "" : url.length() > 200 ? url.substring(0, 200) + "..." : url, more = "";
     if (code.equals("cert"))
       more = "<button class=q onclick='document.addCertException(true).then(()=>{" + esc(go) + "})'>" + esc(on) + "</button>";
     else if (code.equals("https"))
@@ -743,7 +767,7 @@ public final class Qaws {
         "line-height:1.25;margin:0 0 10px}p{margin:0 0 8px;opacity:.75}small{opacity:.5;word-break:break-all}" +
         "div{margin-top:26px;display:flex;gap:10px;flex-wrap:wrap}button{font:600 16px system-ui,sans-serif;border:0;" +
         "border-radius:99px;padding:12px 22px;background:#0a59f7;color:#fff}.q{background:#8883;color:inherit}</style>" +
-        "<main><h1>" + esc(title) + "</h1><p>" + esc(text) + "</p><small><bdi dir=ltr>" + esc(url == null ? "" : url) + "</bdi></small><div>" +
+        "<main><h1>" + esc(title) + "</h1><p>" + esc(text) + "</p><small><bdi dir=ltr>" + esc(shown) + "</bdi></small><div>" +
         "<button onclick='" + esc(go) + "'>" + esc(again) + "</button>" + more + "</div></main></html>";
     try {
       return "data:text/html;charset=utf-8;base64," + Base64.encodeToString(html.getBytes("UTF-8"), Base64.NO_WRAP);
@@ -807,11 +831,13 @@ public final class Qaws {
     s.setProgressDelegate(new GeckoSession.ProgressDelegate() {
       @Override public void onPageStart(GeckoSession g, String url) {
         t.port = null;
+        t.loading = true;
+        t.letters = t.lettersSoon = false;
         t.selection = null;
         t.failed = false;
         post("start", j("k", t.key, "url", named(t, url)));
       }
-      @Override public void onPageStop(GeckoSession g, boolean ok) { if (t.page != null) { t.page.here(); t.page.moved(true); } post("stop", j("k", t.key, "ok", ok)); }
+      @Override public void onPageStop(GeckoSession g, boolean ok) { t.loading = false; if (t.page != null) { t.page.here(); t.page.moved(true); } post("stop", j("k", t.key, "ok", ok)); }
       @Override public void onProgressChange(GeckoSession g, int p) { post("progress", j("k", t.key, "p", p)); }
       @Override public void onSecurityChange(GeckoSession g, SecurityInformation i) {
         String by = "";
@@ -1187,6 +1213,11 @@ public final class Qaws {
       case "perm": QawsPrompts.perm(t, Integer.parseInt(arg), arg2.equals("1")); return;
       case "reload": s.reload(arg.equals("1") ? GeckoSession.LOAD_FLAGS_BYPASS_CACHE : GeckoSession.LOAD_FLAGS_NONE); return;
       case "halt": s.stop(); return;
+      case "letters":
+        if (t.port != null) letters(t);
+        else if (t.loading) t.lettersSoon = true;
+        else post("page", j("t", "letters", "k", key, "none", true));      // no scripts here, for example on an error page
+        return;
       case "sleep": sleep(t); post("slept", j("k", key)); return;
       case "hold":
         t.held = arg.equals("1");

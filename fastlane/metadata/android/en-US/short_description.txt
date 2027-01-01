@@ -1,1 +1,1 @@
-A calm browser for tablets, phones and folds: spaces, split pages, notes.
+A browser with a sidebar, spaces, split view and notes. Blocks ads.

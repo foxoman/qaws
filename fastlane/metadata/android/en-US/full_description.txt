@@ -1,71 +1,71 @@
-Qaws is a browser that gives the page the room and keeps everything else in order beside it. Your tabs stand down a quiet sidebar, each part of your day has a space of its own, and one bar finds everything. The whole window takes the color of the page you read.
+Qaws is a browser for tablets, phones and foldables. Your tabs are in a sidebar, each part of your day has its own space, and one command bar finds everything. The window takes the color of the page.
 
-Pages are drawn by GeckoView, Mozilla's engine, so sites open as they should.
+Pages are rendered by GeckoView, the engine from Mozilla.
 
-A SIDEBAR IN ORDER
-• Favorites as tiles, pinned tabs in folders, today's tabs under a line
-• Today's tabs put themselves away after 12 hours, or when you say
-• Drag with a finger to order, to pin, into a folder, onto another space
+TABS
+• Favorites as tiles, pinned tabs in folders, and today's tabs below them
+• Today's tabs move to the archive after 12 hours, or a time you choose
+• Sort and pin tabs with drag and drop
 
 SPACES
-• Home, Work, Travel: each with its name, its color and its icon, or a photo of yours
-• Each space keeps to itself: its own history, open pages, closed pages and reading list
-• A space can have sign-ins of its own: two accounts of one site, one in each
-• A private space keeps nothing, and opens with your finger if you like
-• Rules send links from other apps to the space they belong in
+• Separate spaces for home, work or travel, each with its own name, color and icon
+• Each space has its own history, open tabs, closed tabs and reading list
+• A space can have its own sign-ins, for two accounts on the same site
+• A private space saves nothing and can be locked with your fingerprint
+• Rules open links from other apps in the right space
 
-TWO, THREE, FOUR PAGES AT ONCE
-• Drag a tab to the page's edge and read side by side
-• Look into a link over the page without leaving it
-• The tabs you used last, with their pictures
-• A video goes on in a small window as you read on
+SPLIT VIEW
+• Up to four pages side by side
+• Peek at a link without leaving the page
+• Recent tabs with previews
+• Picture in picture for videos
 
-NOTES BESIDE THE PAGE
-• Things to do with boxes to tick, headings, lists, pictures
-• Choose words in a page and add them to a note, with where they came from
-• Draw on a blank sheet, or on a picture of the page
+NOTES
+• Checklists, headings, lists and images beside the page
+• Add selected text from a page together with its source
+• Draw on a blank sheet or on a screenshot
 
-ONE BAR FOR EVERYTHING
-• Tabs, history, commands, sums and searches in one place
-• It learns what you mean by a few letters
-• Search inside a site, money and measures, emoji by name
+COMMAND BAR
+• Tabs, history, commands, calculations and web search in one place
+• Search inside a site, convert currencies and units, find emoji by name
 
 YOUR OTHER DEVICES
-• The tabs open on your phone, on your tablet, where you left off
-• Through a folder of yours, locked with your words: no account
+• See the open tabs of your phone and tablet
+• Encrypted sync through your own folder or WebDAV server, without an account
 
-QUIET AND PRIVATE
-• Ads and trackers are kept out before they load
-• Connections are secure, dangerous sites are warned of
-• Passwords and addresses are encrypted with a key that stays on your device, and filled in where you press
-• No account, no advertising in the app, no analytics
+PRIVACY
+• Blocks ads and trackers before they load
+• Uses secure connections and warns about dangerous sites
+• Passwords and addresses are encrypted on the device
+• No account, no ads and no analytics
+• A list of every server Qaws contacts, in the settings
 
-QUICK
-• The page you left is there at once as you last saw it
-• Files come over several connections, and go on after a cut
-• A speed test says where time and memory go on your device
+SPEED
+• A tab shows its last snapshot right away while the page loads
+• Downloads use several connections and resume after an interruption
+• A speed test shows load times and memory use on your device
 
-MADE FOR THE DEVICE IN YOUR HANDS
-• A tablet: the sidebar, the page, the notes
-• A phone: one bar at the thumb that makes way as you read
-• A phone that folds: half open as a book, or standing on the table, everything keeps off the hinge
-• Keyboard and mouse, with shortcuts for nearly everything
+TABLET, PHONE, FOLDABLE
+• Tablet: sidebar, page and notes side by side
+• Phone: one bar at the bottom that hides while you scroll
+• Foldable: layouts for a half open device that keep the hinge free
+• Keyboard shortcuts for nearly everything, and letters on links to open them without touch
 
-AND
-• Add-ons, those made for Android on Mozilla's site
-• A reader, articles read aloud, a reading list kept on the device
-• Translation on the device itself
-• Every site dark, or a style of your own for one: a tint, another font, parts hidden
-• A site that takes only some browsers can be told that Qaws is one of them
-• A site on your home screen, with its own icon
-• QR codes: read one with the camera, or show a page as one
-• Works with a screen reader, the page as well as the sidebar
-• A picture of a part of a page, and a list of its contents
-• Bookmarks brought in from another browser, everything of yours in one backup file
-• English and Arabic, from right to left
+MORE
+• Firefox add-ons for Android
+• Reader, read aloud and an offline reading list
+• Translation on the device
+• Dark mode for all sites, and custom styles per site
+• Change the user agent for sites that accept only some browsers
+• Add a site to the home screen with its own icon
+• Scan a QR code, or share the page as one
+• Works with screen readers
+• Screenshot of a part of the page, and a page outline
+• Import bookmarks and passwords, and back up everything in one file
+• English and Arabic with a full right-to-left layout
 
-Qaws is free and its source is open: github.com/foxoman/qaws
+Qaws is free and open source: github.com/foxoman/qaws
 
-I make Qaws on my own, in Sohar, Oman. Tell me what is missing: sultan@foxoman.net
+I develop Qaws on my own in Sohar, Oman. Questions and ideas: sultan@foxoman.net
 
-Qaws is not made by, or with, Mozilla.
+Qaws is not made by Mozilla and not connected to it.

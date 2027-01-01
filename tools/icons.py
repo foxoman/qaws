@@ -19,7 +19,7 @@ route clock circle-stop battery-charging hard-drive send square-pen list-filter 
 film newspaper rocket cat pen highlighter eraser square minus move-up-right redo-2 rss panels-top-left hand laptop
 heading bold list list-checks text-quote captions check-check clipboard-list clipboard-paste git-branch pen-tool presentation
 rotate-ccw rows-3 scan smartphone table wifi wrench
-qr-code scan-qr-code house-plus monitor-play contact""".split()
+qr-code scan-qr-code house-plus monitor-play contact bug network""".split()
 
 def pieces(path):
     out = []

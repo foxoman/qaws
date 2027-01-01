@@ -839,6 +839,16 @@ proc drawPeek*() =
   ui.curDialog = id
   ui.dialogTopNow = id
   pushLayer(LayerDialog)
+  # the window is a dialog, which blocks the shortcuts until its page has the focus
+  if not barOpen and asks.len == 0:
+    for k in PageKeys:
+      if k != "Back" and hotkeyPressed(k):
+        discard doKey(k)
+        break
+  if not peeked.open:
+    popLayer()
+    ui.curDialog = was
+    return
   fill(rect(0, 0, ui.w, ui.h), color(0, 0, 0, int(float(if pal.dark: 150 else: 96) * t)))
   let kb = keyboardRect()
   let bottom = if kb.h > 0: kb.y else: ui.h - ui.safe.bottom

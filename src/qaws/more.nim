@@ -5,7 +5,7 @@
 import std/[strutils, tables, algorithm]
 import retroui, retroui/[system, device, allow]
 from retroui/uirelays/services import systemCall
-import model, omni, engine, state, look, acts, panels, getlist, devices, serve, setlist
+import model, omni, engine, state, look, acts, panels, getlist, devices, serve, setlist, contacts, renew
 
 # ---- what is awake ---------------------------------------------------------------------------------------
 
@@ -306,3 +306,91 @@ proc devPanel*(r: Rect) =
         tellStyles()
         scriptOpen = false
         tell2("Runs on the next page you open")
+
+# ---- connections ---------------------------------------------------------------------------------------
+
+proc stateOf(key: string): tuple[host, now: string; on: bool] =
+  ## The server as it is set now, and if the connection is on.
+  result.on = true
+  case key
+  of "renew": result.on = not fromStore
+  of "safe": result.on = prefs.safe
+  of "live":
+    var hosts: seq[string]
+    for s in m.spaces:
+      for r in s.pinned:
+        if r.folder and r.feed.len > 0 and hostOf(r.feed) notin hosts: hosts.add hostOf(r.feed)
+    result.host = hosts[0 ..< min(4, hosts.len)].join(", ") & (if hosts.len > 4: "..." else: "")
+    result.on = hosts.len > 0
+  of "sync":
+    result.on = prefs.syncOn
+    if result.on: result.host = whereWords()
+  of "doh":
+    result.on = prefs.doh > 0
+    if result.on: result.host = hostOf(dnsUrl())
+  of "hints":
+    result.host = hostOf(Engines[clamp(prefs.engine, 0, Engines.high)].hints)
+    result.on = prefs.hints and result.host.len > 0
+  of "ahead": result.on = prefs.ahead
+  of "ask": result.host = hostOf(Helpers[clamp(prefs.helper, 0, Helpers.high)][1])
+  of "drm": result.on = prefs.drm
+  else: discard
+  if not result.on: result.now = "Off"
+  elif key in requests: result.now = trn(requests[key], "{n} request", "{n} requests")
+
+proc contactsPanel*(r: Rect) =
+  frame0(r)
+  pushFrame(title0(r, "Qaws Connections"))
+  scrollPage("qaws:contacts", dp(680), 0, dp(24)):
+    paragraph("Qaws has no account, no ads, no analytics and no crash reports. Besides the sites you open and what they load, these are all the servers Qaws and its engine contact. Requests are counted since Qaws was started.", color = pal.soft)
+    for w in ContactWhen:
+      tableGroup $w:
+        for c in Contacts:
+          if c.at != w or c.key == "renew" and fromStore: continue
+          let s = stateOf(c.key)
+          let host = if s.host.len > 0: s.host else: c.host
+          if tableRow(tr(c.title), detail = s.now, subtitle = (if host.len > 0 and s.on: host & "\n" else: "") & tr(c.about), lines = 6,
+              accessory = (if c.setting: taChevron else: taNone), key = "contact" & c.key).clicked and c.setting: openSetting(c.title)
+    tableGroup "":
+      if go0("Privacy Policy"): newTab(PolicyAt)
+  discard popFrame()
+
+# ---- report a problem ----------------------------------------------------------------------------------
+
+proc reportPanel*(r: Rect) =
+  frame0(r)
+  pushFrame(title0(r, "Report a Problem"))
+  scrollPage("qaws:report", dp(680), 0, dp(24)):
+    if reportNow.facts.len == 0:
+      reportNow.facts = diagnostics()
+      reportNow.device = deviceName() & ", " & osVersion()
+    paragraph("The form opens on GitHub with this text filled in. Nothing is sent before you press Create there. Reports are public, and you need a GitHub account.", color = pal.soft)
+    label("What did you do, and what happened?")
+    discard editArea(reportNow.what, lines = 6)
+    label("Site address, if the problem is on a site")
+    row([-1, 0]):
+      discard edit(reportNow.site, hint = "https://example.com", h = dp(42))
+      let u = rowUrl(activeId())
+      if button("This Page", h = dp(42), enabled = u.startsWith("http") and not m.cur.private): reportNow.site = u
+    discard toggle("Include the diagnostics", reportFacts)
+    let whole = Problem(what: reportNow.what, site: reportNow.site.strip, device: reportNow.device, facts: (if reportFacts: reportNow.facts else: ""))
+    let ready = reportNow.what.strip.len > 0
+    row([-1]):
+      if button("Open the Form on GitHub", accent = true, h = dp(46), enabled = ready):
+        let (u, short) = issueUrl(whole, Home)
+        if short:
+          putClipboardText(whole.whole)
+          tell2("The text is long. The full text is on the clipboard, paste it into the form")
+        newTab(u)
+        reportSent = ui.now
+    row([-1, -1]):
+      if button("Send by E-mail", h = dp(46), enabled = ready): discard retroui.openLink(mailUrl(whole, Mail))
+      if button("Copy", h = dp(46), enabled = ready):
+        putClipboardText(whole.whole)
+        tell2("Copied")
+    if reportFacts:
+      space(dp(10))
+      label("Device, versions and recent errors. Please check the text before you send it.", color = pal.soft)
+      var t = reportNow.facts
+      discard editArea(t, lines = 14, readOnly = true)
+  discard popFrame()

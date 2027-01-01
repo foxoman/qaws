@@ -31,6 +31,7 @@ final class QawsPad extends View implements QawsNest {
     super(a);
     tab = t;
     setDefaultFocusHighlightEnabled(false);
+    QawsDrop.listen(this, t);
   }
 
   @Override public boolean onTouchEvent(MotionEvent e) {

@@ -5,7 +5,7 @@
 
 import std/[json, strutils, times, tables, math, os, algorithm, sequtils]
 import retroui, retroui/[system, device, allow, picture, jobs, gpubackend, memwatch, speedlog, systemfiles]
-import model, omni, answers, engine, state, look, acts, side, prompts, easel, speed, tips, getlist, backup, setlist, renew, photos, moves, keeping
+import model, omni, answers, engine, state, look, acts, side, prompts, easel, speed, tips, getlist, backup, setlist, renew, photos, moves, keeping, contacts
 from films import filmText
 
 var
@@ -580,7 +580,7 @@ proc diagnostics*(): string =
   result.add "\nSettings: " & "touch " & $prefs.touch & ", tracking " & $prefs.tracking & ", ads " & $prefs.ads & " (" & $listCount & "), https " & $prefs.https & ", doh " & $prefs.doh & ", helpers " & $prefs.helpers & ", power " & $prefs.power & ", color " & $prefs.colorFrom
   let ends = ask("ends")
   if ends.len > 0: result.add "\n\nLast exits (from Android):\n" & ends
-  result.add "\n\nRecent errors:\n" & (if troubles.len == 0: "none\n" else: troubles.join("\n") & "\n")
+  result.add "\n\nRecent errors:\n" & (if troubles.len == 0: "none\n" else: noAddresses(troubles.join("\n")) & "\n")
   result.add "\n" & speedText()
   let log = speedLogText()
   if log.len > 0: result.add "\n" & log
@@ -599,6 +599,7 @@ proc updateList() =
   if listJob.running: return
   let us = @[MoreLists[0][1]] & prefs.lists
   tell2(if us.len > 1: "Updating the block lists" else: "Updating the block list")
+  contacted("list")
   listJob = job(proc (): HttpResponse {.gcsafe.} =
       # Download them one by one into one file. The default list is required, the others can fail.
       for i, u in us:
@@ -932,6 +933,7 @@ proc settingsPanel*(r: Rect) =
           prefsChanged()
           tell2("Applies after Qaws is restarted")
         told sw("Trust User Certificates", prefs.roots, about = "Certificates added in Android's settings, for example by your company.")
+        if go0("Qaws Connections", subtitle = tr("Every server Qaws contacts besides the sites you open")): act(acContacts)
       tableGroup "Tracking":
         told sw("Ask Sites Not to Sell Your Data", prefs.gpc)
         told sw("Remove Tracking Codes From Links", prefs.strip)
@@ -1029,6 +1031,7 @@ proc settingsPanel*(r: Rect) =
       tableGroup("Troubleshooting", "Device, versions and recent errors for a bug report. It contains no addresses, titles or text of yours."):
         # crash count from Android for the last week, shown so the user knows there is something to report
         if fellBefore < 0: fellBefore = (try: max(0, parseInt(ask("falls"))) except ValueError: 0)
+        if go0("Report a Problem..."): act(acReport)
         if go0("Copy Diagnostics", subtitle = (if fellBefore > 0: trn(fellBefore, "Qaws crashed {n} time in the last week. The details are included.", "Qaws crashed {n} times in the last week. The details are included.") else: "")):
           putClipboardText(diagnostics())
           tell2("Copied. Paste it into your report")

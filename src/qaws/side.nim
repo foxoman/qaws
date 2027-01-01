@@ -383,7 +383,8 @@ proc list(area: Rect; space: int) =
   ui.m.gap = gapWas
 
 proc favorites(area: Rect): int =
-  ## Favorite tiles, up to four per row. Returns the height.
+  ## Favorite tiles, up to four per row. Returns the height. They are left out if `area` has no room for them and the tab
+  ## list, for example above the keyboard.
   let p = m.cur.profile
   var l: seq[int]
   for i in 0 ..< m.favs.len:
@@ -401,6 +402,7 @@ proc favorites(area: Rect): int =
   while cols > 1 and (l.len + cols - 2) div (cols - 1) <= rows: dec cols
   let w = (area.w - (cols - 1) * gap) div cols
   let h = dp(48)
+  if not drag.on and rows * (h + gap) + dp(70) > area.h: return 0
   for k, i in l:
     let row = m.favs[i].row
     let r = mir(rect(area.x + (k mod cols) * (w + gap), area.y + (k div cols) * (h + gap), w, h), area)
@@ -826,11 +828,11 @@ proc drawSide*(r: Rect; float0 = false; bare = false) =
       inc i
     y += dp(38)
   spotsNext.setLen(0)
-  let fh = favorites(rect(x, y, w, 0))
-  if fh > 0: y += fh + dp(6)
   let dockH = dp(46)
   let named = namesNow(r.h)
   var foot = r.y + r.h - dockH - (if named: dp(StripHigh + 4) else: 0)
+  let fh = favorites(rect(x, y, w, foot - y))
+  if fh > 0: y += fh + dp(6)
   if choosing:
     foot -= dp(52)
     chooseBar(rect(x, foot + dp(2), w, dp(46)))

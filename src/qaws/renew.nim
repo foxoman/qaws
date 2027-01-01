@@ -5,7 +5,7 @@
 
 import std/[json, jsonutils, strutils]
 import retroui, retroui/[jobs, system, device, allow]
-import model, omni, engine, state, look, acts, getlist, setlist, versions
+import model, omni, engine, state, look, acts, getlist, setlist, versions, contacts
 
 const
   fromStore* = defined(qawsStore)   ## build for an app store
@@ -32,6 +32,7 @@ proc lookForNewer*(asked = false) =
   if fromStore or renewing in {rsLooking, rsComing, rsReady}: return
   renewing = rsLooking
   lookedFor = ui.now
+  contacted("renew")
   var j: Job[HttpResponse]
   j = fetch(Where, timeoutSec = 20, onDone = proc () =
     let a = j.value

@@ -9,10 +9,11 @@ import model, omni, engine, names, keeping
 export names
 
 const
-  Version* = "1.9.3"
+  Version* = "1.10.0"
   AppId* = "net.foxoman.qaws"
   Home* = "https://github.com/foxoman/qaws"
   PolicyAt* = Home & "/blob/main/PRIVACY.md"
+  Mail* = "sultan@foxoman.net"
 
 type
   Prefs* = object
@@ -133,7 +134,7 @@ type
 
   Panel* = enum
     pnNone, pnLibrary, pnSettings, pnAddons, pnReader, pnNote, pnWelcome, pnEasel, pnSpaces, pnSpeed, pnTips,
-    pnAwake, pnRules, pnDevices, pnDev
+    pnAwake, pnRules, pnDevices, pnDev, pnContacts, pnReport
   LibTab* = enum
     ltArchive, ltHistory, ltDownloads, ltLater, ltNotes, ltEasels, ltPasswords
   Down* = object
@@ -518,7 +519,7 @@ const PageKeys* = ["Ctrl+T", "Ctrl+L", "Ctrl+K", "Ctrl+W", "Ctrl+Shift+T", "Ctrl
   "Ctrl+=", "Ctrl+-", "Ctrl+0", "Ctrl+Shift+C", "Ctrl+Shift+D", "Ctrl+P", "Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5",
   "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9", "Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Alt+7", "Alt+8", "Alt+9",
   "Alt+Left", "Alt+Right", "Ctrl+Alt+Left", "Ctrl+Alt+Right", "Ctrl+Alt+R", "F11", "Ctrl+Shift+E", "Ctrl+Shift+S", "Ctrl+Alt+N",
-  "Ctrl+Shift+A", "Ctrl+Shift+L", "Ctrl+Shift+K", "Ctrl+O", "Ctrl+Alt+Tab", "Ctrl+Alt+Up", "Ctrl+Alt+Down", "Back"]
+  "Ctrl+Shift+A", "Ctrl+Shift+L", "Ctrl+Shift+K", "Ctrl+O", "Ctrl+Alt+Tab", "Ctrl+Alt+Up", "Ctrl+Alt+Down", "Alt+F", "Back"]
   ## App shortcuts that pages must not receive.
 
 proc speedSettings*(): JsonNode =
@@ -599,6 +600,9 @@ proc speedSettings*(): JsonNode =
     "extensions.formautofill.supportRTL": true, "extensions.formautofill.creditCards.enabled": false,
     # no scripts in PDF files, to reduce the attack surface
     "pdfjs.enableScripting": false,
+    # Do not ask Mozilla for the country of this device (location.services.mozilla.com), nothing here needs it. Do not
+    # ask Google about downloaded files. Qaws downloads them itself.
+    "browser.region.update.enabled": false, "browser.region.network.url": "", "browser.safebrowsing.downloads.remote.enabled": false,
     # no telemetry
     "toolkit.telemetry.enabled": false, "datareporting.healthreport.uploadEnabled": false}
 

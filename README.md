@@ -34,16 +34,16 @@ The SHA-256 of its certificate:
 
 | To | Do this |
 |---|---|
-| open a page, or find anything | press New Tab, or `Ctrl+T`, and type |
-| keep a tab | hold it and press Pin, or drag it above the line |
-| see two pages at once | drag a tab to the edge of the page, or hold a link |
-| go to another space | swipe the sidebar, or press its icon below |
-| go back several pages at once | hold Back |
-| get more room | press the first button: the sidebar goes, and comes back the same way |
-| do something with the page | press the button beside the address: zoom, notes, reader, picture, QR code and more |
-| find a setting | type its name in the bar |
+| open a page or find something | tap New Tab or press `Ctrl+T`, then type |
+| keep a tab | hold it and tap Pin, or drag it above the line |
+| see two pages side by side | drag a tab to the edge of the page, or hold a link |
+| switch to another space | swipe the sidebar, or tap the space's icon at the bottom |
+| go back several pages | hold the Back button |
+| get more room | tap the first button to hide the sidebar. Tap it again to show it |
+| use page tools | tap the button beside the address: zoom, notes, reader, screenshot, QR code and more |
+| find a setting | type its name in the command bar |
 
-Everything Qaws can do is also a command in the bar: type *qr*, *dark*, *pdf*, *split*.
+Every feature is also a command in the command bar, for example *qr*, *dark*, *pdf* or *split*.
 
 ## Features
 
@@ -64,6 +64,8 @@ Everything Qaws can do is also a command in the bar: type *qr*, *dark*, *pdf*, *
 - Forced dark mode, and custom styles per site: tint, font, hidden elements, CSS.
 - Screenshots of the full page or an area, PDF, printing and a page outline.
 - Firefox add-ons for Android, such as uBlock Origin and Dark Reader.
+- Open links with the keyboard: press `Alt+F` and type the letters on a link.
+- Drag files from your file manager onto a page's upload area in split screen.
 - Change the user agent per site to Chrome, Edge, Safari or desktop Firefox.
 
 ![Two pages side by side, and notes beside a page](docs/qaws-split.png)
@@ -136,26 +138,28 @@ Everything Qaws can do is also a command in the bar: type *qr*, *dark*, *pdf*, *
 ## Privacy
 
 No account, no advertising, no analytics and no crash reports. Ads and trackers are blocked before they load.
-[PRIVACY.md](PRIVACY.md) lists every connection Qaws makes by itself, what is sent, and how to turn it off.
+[PRIVACY.md](PRIVACY.md) lists every server Qaws contacts, what is sent and how to turn it off. The same list is in the app:
+Settings, Privacy, Qaws Connections.
 
 ## Keyboard
 
-| | |
+| Keys | Action |
 |---|---|
-| `Ctrl+T`, `Ctrl+L` | the bar; this page's address |
-| `Ctrl+W`, `Ctrl+Shift+T` | close; bring back |
-| `Ctrl+Tab`, `Alt+1` … `9` | the tabs used last; that tab |
-| `Ctrl+Alt+↑` `↓` | the tab you were in before; after |
-| `Ctrl+1` … `9`, `Ctrl+Alt+←` `→` | that space; the one beside |
-| `Ctrl+D` | pin |
-| `Ctrl+\`, `Ctrl+Shift+\` | a page beside this one; one under it |
-| `Ctrl+S` or `F9` | the sidebar |
-| `Ctrl+Shift+S`, `Ctrl+Alt+N` | the notes beside the page; a new one |
-| `Ctrl+Shift+A` | every space at once |
-| `Ctrl+Shift+L`, `Ctrl+Shift+K` | read later; ask about this page |
-| `Ctrl+O` | keep a peek as a tab |
-| `Ctrl+F`, `Ctrl+Alt+R` | find on page; the reader |
-| `Ctrl+Shift+N`, `Ctrl+J`, `Ctrl+H`, `Ctrl+,` | private; downloads; history; settings |
+| `Ctrl+T`, `Ctrl+L` | open the command bar; edit the address |
+| `Ctrl+W`, `Ctrl+Shift+T` | close the tab; reopen it |
+| `Ctrl+Tab`, `Alt+1` … `9` | recent tabs; go to that tab |
+| `Ctrl+Alt+↑` `↓` | previous and next tab you visited |
+| `Ctrl+1` … `9`, `Ctrl+Alt+←` `→` | go to that space; previous and next space |
+| `Ctrl+D` | pin the tab |
+| `Ctrl+\`, `Ctrl+Shift+\` | split view side by side; stacked |
+| `Ctrl+S` or `F9` | show or hide the sidebar |
+| `Ctrl+Shift+S`, `Ctrl+Alt+N` | notes beside the page; new note |
+| `Ctrl+Shift+A` | all spaces |
+| `Ctrl+Shift+L`, `Ctrl+Shift+K` | add to the reading list; ask about this page |
+| `Ctrl+O` | open the peek as a tab |
+| `Alt+F` | show letters on all links. Type them to open one, with Shift in the background |
+| `Ctrl+F`, `Ctrl+Alt+R` | find on page; reader |
+| `Ctrl+Shift+N`, `Ctrl+J`, `Ctrl+H`, `Ctrl+,` | private tab; downloads; history; settings |
 
 ## From a terminal
 
@@ -180,9 +184,8 @@ this project.
 
 **Why 82 MB?** Nearly all of it is the engine.
 
-**A site does not work.** Open the button beside the address and press Repair This Site. If that does not help,
-[tell me](https://github.com/foxoman/qaws/issues): the site, your device, and the text from Settings, About, Copy the
-Diagnostics.
+**A site does not work.** Tap the button beside the address, then Repair This Site. If that does not help, use Settings, About,
+Report a Problem. It prepares a GitHub issue that you can check before you send it.
 
 **Can I help?** Yes. Reports from real devices help most, then better Arabic, then code: [docs/BUILDING.md](docs/BUILDING.md).
 

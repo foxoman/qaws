@@ -411,6 +411,8 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
     of pnRules: rulesPanel(area)
     of pnDevices: devicesPanel(area)
     of pnDev: devPanel(area)
+    of pnContacts: contactsPanel(area)
+    of pnReport: reportPanel(area)
     of pnNone: discard
 
   if onTop != pnReader: readerGone()

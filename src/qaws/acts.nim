@@ -5,7 +5,7 @@
 
 import std/[json, tables, strutils, times, sets, hashes, math, os, uri, algorithm]
 import retroui, retroui/[jobs, system, device, allow, mediasession, memwatch, notify]
-import model, omni, answers, engine, state, look, devices
+import model, omni, answers, engine, state, look, devices, contacts
 
 type
   Peek* = object
@@ -105,6 +105,21 @@ var
   siteCard*: bool                  ## site card (lock icon and site settings)
   spaceCame*: int                  ## `ui.now` of the last space switch
   pull*: tuple[id, by: int; go: bool]   ## pull to refresh: distance in pixels, and true once it is far enough
+
+var
+  reportNow*: Problem              ## the problem report the user is writing
+  reportFacts* = true              ## include the diagnostics
+  keysUsed* = 0                    ## shortcuts used since the start
+  reportSent* = 0                  ## `ui.now` when the form was opened, 0 = not yet
+
+proc openReport() =
+  ## The text stays for ten minutes after the form was opened, in case the sign-in or the network failed.
+  if reportSent > 0 and ui.now - reportSent > 600_000:
+    reportNow = Problem()
+    reportFacts = true
+    reportSent = 0
+  reportNow.facts = ""                       # the page reads them again
+  onTop = pnReport
 
 proc odd(): int =
   dec nextOdd
@@ -1021,6 +1036,7 @@ proc refreshFeed*(folder: int; url = ""; tries = 0) =
   withRow(m, folder, r): (if u.len == 0: u = r.feed)
   if u.len == 0: return
   feedsAsked.incl folder
+  contacted("live")
   var j: Job[HttpResponse]
   let at = u
   let forge = forgeAt(u)             # GitHub or GitLab project: pull requests or issues with their status
@@ -1228,7 +1244,7 @@ type ActKind* = enum
   acLater, acLaterList, acAsk, acTidy, acSpaces, acEasel, acEasels, acLive, acSource, acCapture, acSpeed, acTips, acNextPane,
   acRecents, acTabBack, acTabForward, acUndo, acAwake, acRules, acDevices, acSendTo, acOutline, acMarkdown, acLinkMd, acPart, acRepair, acSeen,
   acDarkSites, acPlaying, acPauseAll, acGiveSpace, acPasteLinks, acSelect, acDev, acCompact, acKeepAwake, acHear, acCheckSignIn,
-  acScan, acQr, acHome, acFilms, acPlaces, acBring
+  acScan, acQr, acHome, acFilms, acPlaces, acBring, acLetters, acContacts, acReport
 
 type Act* = tuple[kind: ActKind, name, icon, keys, also: string]
 
@@ -1278,6 +1294,9 @@ const Acts*: seq[Act] = @[
   (acHome, "Add to Home Screen", "house-plus", "", "shortcut install web app pwa icon"), (acFilms, "Video on This Device", "monitor-play", "", "drm hdcp widevine codec h264 check test protected film"),
   (acPlaces, "Addresses", "contact", "", "autofill form name phone"),
   (acBring, "Import Passwords...", "key-round", "", "import csv chrome firefox edge bitwarden logins"),
+  (acLetters, "Link Letters", "keyboard", "Alt+F", "open links with the keyboard hints vim follow"),
+  (acContacts, "Qaws Connections", "network", "", "servers contacts privacy network who"),
+  (acReport, "Report a Problem...", "bug", "", "bug issue github feedback diagnostics crash"),
   (acDefault, "Make Qaws the Default Browser", "check", "", ""), (acSettings, "Settings", "settings", "Ctrl+,", "preferences options")]
 
 const PageTools*: seq[tuple[kind: ActKind; name, icon: string]] = @[
@@ -1411,6 +1430,7 @@ proc checkSignIn*(asked = false) =
   ## page.
   if not asked and ui.now - portalAt < 60_000: return
   portalAt = ui.now
+  contacted("portal")
   var j: Job[HttpResponse]
   j = job(proc (): HttpResponse {.gcsafe.} =
       try: httpRequest("GET", "http://detectportal.firefox.com/success.txt?ipv4", timeoutSec = 8) except CatchableError: HttpResponse(),
@@ -1578,6 +1598,14 @@ proc act*(k: ActKind) =
       tell(a, "tell", $(%*{"t": "part", "words": tr("Drag to select an area, or tap an element")}))
   of acRepair:
     if a > 0: repairOn = true
+  of acLetters:
+    let id = if peeked.open: peeked.id else: a
+    if id != 0 and live(id) != nil and live(id).started:
+      siteCard = false
+      giveKeys(id)
+      tell(id, "letters", "1")
+  of acContacts: onTop = pnContacts
+  of acReport: openReport()
   of acSeen:
     if a > 0: seenOn = true
   of acDarkSites:
@@ -1629,6 +1657,7 @@ proc nextTab*(d: int) =
 proc doKey*(name: string): bool =
   ## Runs a shortcut, from the app or forwarded by a page.
   result = true
+  inc keysUsed
   for x in Acts:
     if x.keys == name:
       act(x.kind)
@@ -1844,6 +1873,11 @@ proc said(event: string; j: JsonNode) =
         keepState(id)
       let w = m.find(id)
       tell(id, "holdout", if w.section != scToday and prefs.peek: siteOf(hostOf(r.url)) else: "")
+  of "letterless": tell2("Type the letters on a keyboard. Hold Shift to open in the background")
+  of "dropped":
+    if j{"large"}.getBool: tell2("These files are too large to drop. Use the upload button of the page")
+    elif j{"bad"}.getBool: tell2("The files could not be read")
+    elif j{"no"}.getBool: tell2("This place does not take files")
   of "page":
     case j{"t"}.getStr
     of "icon":
@@ -1908,6 +1942,13 @@ proc said(event: string; j: JsonNode) =
         outlineOn = false
         tell2("This page has no headings")
       ui.redraw = true
+    of "letters":
+      # Shift with the last letter: open the link in the background
+      let u = j{"href"}.getStr
+      if u.startsWith("http://") or u.startsWith("https://"):
+        newTab(u, front = false, under = max(0, id))
+        tell2("Opened in the background")
+      elif j{"none"}.getBool: tell2("Nothing to open on this page")
     of "markdown":
       let t = j{"text"}.getStr
       if t.len > 400_000:
@@ -2324,7 +2365,7 @@ proc said(event: string; j: JsonNode) =
       else: (filmCheck.key = ok; filmCheck.keyWhy = j{"why"}.getStr)
     elif j{"t"}.getStr == "icon": keepIcon(j{"u"}.getStr, "", j{"data"}.getStr)
     elif j{"t"}.getStr == "badrules": troubles.add "rules: " & j{"why"}.getStr
-    elif j{"t"}.getStr == "badstyle": troubles.add "style " & j{"site"}.getStr & ": " & j{"why"}.getStr
+    elif j{"t"}.getStr == "badstyle": troubles.add "style: " & j{"why"}.getStr
   of "trouble":
     troubles.add j{"where"}.getStr & ": " & j{"what"}.getStr
     if troubles.len > 60: troubles.delete(0)

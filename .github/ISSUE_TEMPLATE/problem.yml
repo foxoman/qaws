@@ -22,5 +22,5 @@ body:
     id: facts
     attributes:
       label: Diagnostics (Settings > About > Copy Diagnostics)
-      description: Contains the device model, versions and recent errors. Please check it before you paste it.
+      description: Settings > About > Report a Problem fills in this form. The text has the device model, versions and recent errors. Please check it.
       render: text

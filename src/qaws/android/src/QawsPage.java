@@ -71,7 +71,15 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
   @Override protected void onSizeChanged(int nw, int nh, int ow, int oh) {
     super.onSizeChanged(nw, nh, ow, oh);
     if (less != 1f) fit();
+    if (ow > 0 && android.os.Build.VERSION.SDK_INT <= 30) { removeCallbacks(settle); postDelayed(settle, 300); }
   }
+
+  // Up to Android 11, the surface can stay at its old place when the window and the view change their size together, for
+  // example when split screen starts. Android places it again when the view moves, so move it by a pixel and back.
+  private final Runnable settle = () -> {
+    setTranslationX(1);
+    postDelayed(() -> setTranslationX(0), 50);
+  };
 
   private void origin() {
     if (display == null) return;
@@ -368,6 +376,7 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
 
   @Override protected void onFocusChanged(boolean on, int dir, android.graphics.Rect from) {
     super.onFocusChanged(on, dir, from);
+    if (!on) letters(false);
     tab.lost = !on && tab.held;
     if (tab.session != null && !tab.lost) tab.session.setFocused(on);
   }
@@ -439,7 +448,54 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
     return true;
   }
 
+  // ---- Link Letters ---- While the letters are shown, the keys choose one of them. They are taken before the engine and
+  // the keyboard app, so the page's own shortcuts do not see them. Key codes do not depend on the layout, so it also works
+  // with an Arabic keyboard.
+  void letters(boolean on) {
+    if (on == tab.letters) return;
+    tab.letters = on;
+    if (!on) Qaws.tell(tab, Qaws.j("t", "letters"));
+  }
+
+  private boolean letterKey(int code, KeyEvent e) {
+    if (!tab.letters) return false;
+    if (code != KeyEvent.KEYCODE_BACK && e.isSystem()) return false;           // volume and the like
+    // some keyboards send an unknown key with every report
+    if (code == KeyEvent.KEYCODE_UNKNOWN || KeyEvent.isModifierKey(code) || e.getAction() != KeyEvent.ACTION_DOWN) return true;
+    boolean plain = !e.isCtrlPressed() && !e.isAltPressed() && !e.isMetaPressed();
+    if (plain && code >= KeyEvent.KEYCODE_A && code <= KeyEvent.KEYCODE_Z)
+      Qaws.tell(tab, Qaws.j("t", "letters", "c", String.valueOf((char) ('a' + code - KeyEvent.KEYCODE_A)), "shift", e.isShiftPressed()));
+    else if (plain && code == KeyEvent.KEYCODE_DEL) Qaws.tell(tab, Qaws.j("t", "letters", "c", "back"));
+    else {
+      letters(false);
+      // the same shortcut, Esc and Back only close the letters
+      return code == KeyEvent.KEYCODE_ESCAPE || code == KeyEvent.KEYCODE_BACK || (code == KeyEvent.KEYCODE_F && e.isAltPressed());
+    }
+    return true;
+  }
+
+  /** Taps the page at a point given as a part of its width. A real touch: the page may open windows or start media, which
+   *  a script may not. */
+  void tapAt(double x, double y) {
+    final float px = (float) (x * getWidth()), py = (float) (y * getWidth());
+    final long at = android.os.SystemClock.uptimeMillis();
+    touch(at, at, MotionEvent.ACTION_DOWN, px, py);
+    Qaws.ui.postDelayed(() -> touch(at, android.os.SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, px, py), 50);
+  }
+
+  private void touch(long down, long when, int what, float x, float y) {
+    if (tab.session == null) return;
+    MotionEvent.PointerProperties[] who = {new MotionEvent.PointerProperties()};
+    who[0].toolType = MotionEvent.TOOL_TYPE_FINGER;
+    MotionEvent.PointerCoords[] at = {new MotionEvent.PointerCoords()};
+    at[0].x = x; at[0].y = y; at[0].pressure = 1; at[0].size = 1;
+    MotionEvent e = MotionEvent.obtain(down, when, what, 1, who, at, 0, 0, 1, 1, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0);
+    pointer(e, null);
+    e.recycle();
+  }
+
   @Override public boolean onKeyPreIme(int code, KeyEvent e) {
+    if (letterKey(code, e)) return true;
     return tab.session != null && tab.session.getTextInput().onKeyPreIme(code, e);
   }
   @Override public boolean onKeyDown(int code, KeyEvent e) {

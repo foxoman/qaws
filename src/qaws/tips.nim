@@ -34,6 +34,8 @@ const Tips: seq[Tip] = @[
   ("qr", "qr-code", "This Page on Your Phone", "Tap QR Code on the site card and scan it with your phone. The frame button in the command bar scans a code.", false, true),
   ("home", "house-plus", "A Site on Your Home Screen", "Tap To Home on the site card to add the site to your home screen.", true, true),
   ("bring", "key-round", "Passwords From Chrome or Firefox", "Type import passwords in the command bar. Qaws reads the file exported by the other browser and deletes it afterwards.", true, true),
+  ("letters", "keyboard", "Open Links With the Keyboard", "Press Alt+F and type the letters shown on a link. Hold Shift with the last letter to open it in the background.", false, true),
+  ("drop", "upload", "Drag Files Onto a Page", "Put your file manager beside Qaws in split screen and drag files onto the page's upload area.", false, true),
   ("devices", "smartphone", "Tabs From Your Other Devices", "Turn on Your Other Devices in the settings to see their tabs and send tabs to them.", true, true)]
 
 const
@@ -74,6 +76,8 @@ proc due(key: string): bool =
   of "qr": l != nil and l.painted and history.len >= 70
   of "home": l != nil and l.painted and history.len >= 80
   of "bring": history.len >= 8 and prefs.logins
+  of "letters": l != nil and l.painted and keysUsed >= 8
+  of "drop": l != nil and l.painted and history.len >= 100
   of "devices": not prefs.syncOn and history.len >= 90
   else: false
 
