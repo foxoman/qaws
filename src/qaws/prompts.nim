@@ -10,23 +10,23 @@ import model, omni, engine, state, look, acts, easel
 proc permWords(p: string): string =
   ## Readable text for an add-on permission (empty = not worth showing).
   case p
-  of "tabs": "See your tabs and their addresses"
+  of "tabs": "See your open tabs and their addresses"
   of "history": "See your browsing history"
   of "bookmarks": "See and change your bookmarks"
   of "downloads", "downloads.open": "Download files and see your downloads"
   of "notifications": "Show notifications"
-  of "webRequest", "webRequestBlocking", "webRequestFilterResponse", "webRequestFilterResponse.serviceWorkerScript": "See and stop what pages load"
-  of "declarativeNetRequest", "declarativeNetRequestFeedback", "declarativeNetRequestWithHostAccess": "Stop what pages load"
-  of "clipboardRead": "Read what you copied"
-  of "clipboardWrite": "Put text on the clipboard"
-  of "geolocation": "Know where you are"
+  of "webRequest", "webRequestBlocking", "webRequestFilterResponse", "webRequestFilterResponse.serviceWorkerScript": "See and block what pages load"
+  of "declarativeNetRequest", "declarativeNetRequestFeedback", "declarativeNetRequestWithHostAccess": "Block what pages load"
+  of "clipboardRead": "Read the clipboard"
+  of "clipboardWrite": "Write to the clipboard"
+  of "geolocation": "Know your location"
   of "privacy": "Change the browser's privacy settings"
-  of "proxy": "Choose the way your traffic goes"
-  of "nativeMessaging": "Talk to other apps"
+  of "proxy": "Control the proxy settings"
+  of "nativeMessaging": "Exchange messages with other apps"
   of "management": "See and change your other add-ons"
   of "browsingData": "Clear your browsing data"
   of "cookies": "Read and change sites' cookies"
-  of "unlimitedStorage": "Keep as much as it likes on this device"
+  of "unlimitedStorage": "Store unlimited data on this device"
   of "scripting", "userScripts": "Run scripts in pages"
   of "tabHide": "Hide tabs"
   of "find": "Read the text of every tab"
@@ -85,11 +85,11 @@ proc mayWords(what: string): (string, string, string) =
   of "camera": ("camera", "use your camera", "camera")
   of "mic": ("mic", "use your microphone", "mic")
   of "camera+mic": ("video", "use your camera and microphone", "camera")
-  of "place": ("map-pin", "know where you are", "place")
+  of "place": ("map-pin", "know your location", "place")
   of "notify": ("bell", "send you notifications", "notify")
   of "storage": ("cookie", "use its cookies here", "")
   of "vr": ("eye", "use a headset", "")
-  of "network": ("globe", "reach devices on this network", "")
+  of "network": ("globe", "connect to devices on your network", "")
   else: ("settings", "use this device's hardware", "")
 
 proc head(glyph, title: string; site = "") =
@@ -237,7 +237,7 @@ proc drawAsks*() =
     else: discard
   of "auth":
     head("key-round", tr("Sign in"), from0)
-    if j{"wrong"}.getBool: label("That name or password was not right", color = badColor())
+    if j{"wrong"}.getBool: label("Wrong username or password", color = badColor())
     if j{"text"}.getStr.len > 0: paragraph(j{"text"}.getStr, color = pal.soft)
     if not j{"only"}.getBool: discard edit(q.text, w = w - dp(44), h = dp(44), hint = tr("Name"))
     discard edit(q.text2, w = w - dp(44), h = dp(44), password = true, hint = tr("Password"))
@@ -307,7 +307,7 @@ proc drawAsks*() =
                  of "datetime": day & "T12:00"
                  else: ""
     if q.kind == "week":
-      paragraph("The week, as 2026-W52", color = pal.soft)
+      paragraph("Week, like 2026-W52", color = pal.soft)
       discard edit(q.text, w = w - dp(44), h = dp(44))
     if q.kind in ["date", "month", "datetime"]:
       var d = today()
@@ -354,7 +354,7 @@ proc drawAsks*() =
     of 2: no = true
     else: discard
   of "clipboard":
-    head("clipboard", tr("Read what you copied?"), from0)
+    head("clipboard", tr("Let this page read the clipboard?"), from0)
     case two("Allow", "Don't Allow")
     of 1: ans = %*{"ok": true}
     of 2: no = true
@@ -368,14 +368,14 @@ proc drawAsks*() =
     else: discard
   of "leave":
     head("triangle-alert", tr("Leave this page?"))
-    paragraph("What you typed there may be lost.")
+    paragraph("Text you typed there may be lost.")
     case two("Leave", "Stay")
     of 1: ans = %*{"ok": true, "yes": true}
     of 2: ans = %*{"ok": true, "yes": false}
     else: discard
   of "repost":
     head("triangle-alert", tr("Send the form again?"))
-    paragraph("Loading this page again sends what you filled in once more -- an order could be placed twice.")
+    paragraph("Reloading this page sends the form data again. For example, an order could be placed twice.")
     case two("Send Again", "Cancel")
     of 1: ans = %*{"ok": true, "yes": true}
     of 2: ans = %*{"ok": true, "yes": false}
@@ -386,10 +386,10 @@ proc drawAsks*() =
   of "savelogin":
     # the username is already saved for this site: update the password
     let known = j{"known"}.getBool
-    head("key-round", tr(if known: "Change the kept password?" else: "Keep this password?"), from0)
+    head("key-round", tr(if known: "Update the saved password?" else: "Save this password?"), from0)
     paragraph(tr("For") & " " & (if j{"user"}.getStr.len > 0: j{"user"}.getStr else: tr("this site")) & ". " &
-              tr(if known: "The one kept before is replaced." else: "It is encrypted, and stays on this device."))
-    case two(if known: "Change" else: "Keep", "Not Now")
+              tr(if known: "This replaces the saved one." else: "It is encrypted and stays on this device."))
+    case two(if known: "Change" else: "Save", "Not Now")
     of 1: ans = %*{"ok": true}
     of 2: no = true
     else: discard
@@ -400,17 +400,17 @@ proc drawAsks*() =
   of "saveplace":
     # address from a submitted form, can be corrected before saving
     placeRead(j{"place"}, q.at)
-    head("contact", tr("Keep this address?"), from0)
+    head("contact", tr("Save this address?"), from0)
     placeEdit()
-    paragraph("It is encrypted, and stays on this device. Qaws fills it in where a form asks.", color = pal.soft)
-    case two("Keep", "Not Now")
+    paragraph("It is encrypted and stays on this device. Qaws uses it to fill in forms.", color = pal.soft)
+    case two("Save", "Not Now")
     of 1: ans = %*{"ok": true, "place": placeJson("")}
     of 2: no = true
     else: discard
   of "place":
     placeRead(j{"place"}, q.at)
     let guid = j{"place"}{"guid"}.getStr
-    head("contact", tr(if guid.len > 0: "Change This Address" else: "New Address"))
+    head("contact", tr(if guid.len > 0: "Edit Address" else: "New Address"))
     placeEdit()
     case two("Save", "Cancel", ok = (placeNow[0] & placeNow[2] & placeNow[3] & placeNow[7] & placeNow[8]).strip.len > 0)
     of 1:
@@ -425,7 +425,7 @@ proc drawAsks*() =
     if q.marks.len == 0: q.marks = @[false]
     discard edit(q.text, w = w - dp(44), h = dp(44), hint = tr("Name"))
     if j{"url"}.getStr != q.text2: discard toggle("Open at this page", q.marks[0])
-    paragraph("Pressing it opens the site's tab in Qaws.", color = pal.soft)
+    paragraph("It opens the site's tab in Qaws.", color = pal.soft)
     case two("Add", "Cancel", ok = q.text.strip.len > 0)
     of 1:
       let o = %*{"url": (if q.marks[0]: q.text2 else: j{"url"}.getStr), "name": q.text.strip, "icon": j{"icon"}.getStr,
@@ -437,9 +437,9 @@ proc drawAsks*() =
   of "nofilm":
     # DRM video failed: explain the reason and the options
     let id = (try: parseInt(q.text) except ValueError: 0)
-    head("video", tr("This film did not start"), siteOf(hostOf(rowUrl(id))))
-    paragraph(if j{"why"}.getStr == "refused": "The site asked for a stronger protection than Firefox's engine has on Android. Its own app may play it."
-              else: "It is a protected film, and the site or the device did not let it begin. Its own app may play it.", color = pal.soft)
+    head("video", tr("The video did not start"), siteOf(hostOf(rowUrl(id))))
+    paragraph(if j{"why"}.getStr == "refused": "The site needs a higher DRM level than the Firefox engine has on Android. Try the app of the service."
+              else: "The site or the device did not allow this DRM video to play. Try the app of the service.", color = pal.soft)
     space(dp(4))
     if button(tr("Open in Another App..."), isDefault = true, accent = true, w = w - dp(44), h = dp(44)):
       ask("elsewhere", rowUrl(id))
@@ -450,7 +450,7 @@ proc drawAsks*() =
     if button(tr("Not Now"), w = w - dp(44), h = dp(44)): no = true
   of "login":
     # edit a saved address
-    head("key-round", tr("Change This Sign-In"), from0)
+    head("key-round", tr("Edit Password"), from0)
     discard edit(q.text, w = w - dp(44), h = dp(44), hint = tr("Name"))
     discard edit(q.text2, w = w - dp(44), h = dp(44), password = not (q.marks.len > 0 and q.marks[0]), hint = tr("Password"))
     if q.marks.len == 0: q.marks = @[false]
@@ -474,11 +474,11 @@ proc drawAsks*() =
     of 2: ans = %*{"ok": true, "yes": false}
     else: discard
   of "addon", "addonmore", "addonupdate":
-    head("puzzle", tr(if q.kind == "addon": "Put in" elif q.kind == "addonupdate": "Update" else: "Allow more to") & " " & j{"name"}.getStr & "?")
+    head("puzzle", tr(if q.kind == "addon": "Put in" elif q.kind == "addonupdate": "Update" else: "Allow more permissions for") & " " & j{"name"}.getStr & "?")
     let l = addonPerms(j{"perms"}, j{"sites"})
-    if l.len == 0: paragraph("It asks for nothing special.", color = pal.soft)
+    if l.len == 0: paragraph("It needs no special permissions.", color = pal.soft)
     else:
-      label("It will be able to:", color = pal.soft)
+      label("It can:", color = pal.soft)
       for x in l:
         let rr = place(0, max(dp(30), dp(30)), fill = true)
         icon("check", rtl(rect(rr.x, rr.y, dp(18), rr.h), rr).x + dp(9), rr.y + rr.h div 2, dp(15), pal.accent)
@@ -486,11 +486,11 @@ proc drawAsks*() =
     if j{"data"}.getElems.len > 0 and j{"data"}.getElems[0].getStr != "none":
       var what: seq[string]
       for x in j{"data"}.getElems: what.add x.getStr
-      paragraph(tr("Its maker says it collects:") & " " & what.join(", "), color = warnColor())
+      paragraph(tr("The developer says it collects:") & " " & what.join(", "), color = warnColor())
     if q.kind == "addon":
       if q.marks.len == 0: q.marks = @[false]
-      discard toggle("Let it work in private spaces", q.marks[0])
-    case two(if q.kind == "addon": "Put In" else: "Allow", "Cancel")
+      discard toggle("Allow in private spaces", q.marks[0])
+    case two(if q.kind == "addon": "Install" else: "Allow", "Cancel")
     of 1: ans = %*{"ok": true, "private": q.marks.len > 0 and q.marks[0]}
     of 2: no = true
     else: discard
@@ -514,23 +514,23 @@ proc drawAsks*() =
     let id = (try: parseInt(q.text) except ValueError: 0)
     let site = j{"site"}.getStr
     let desk = isDesktop(id)
-    head("video", site & " " & tr("will not play here"))
-    paragraph(if site.endsWith("netflix.com"): tr("Netflix sends films only to browsers and devices on its own list, and no browser on an Android tablet or phone is on it. Its app is.")
-              else: tr("This service checks the browser before it sends a film, and it turned this one down."), color = pal.soft)
-    if j{"code"}.getStr.len > 0: label(tr("Its code:") & " " & j{"code"}.getStr, color = pal.soft)
+    head("video", site & " " & tr("does not play here"))
+    paragraph(if site.endsWith("netflix.com"): tr("Netflix works only in browsers it supports, and it supports none on Android tablets and phones. Use the Netflix app.")
+              else: tr("This service checks the browser before it plays a video, and it rejected this one."), color = pal.soft)
+    if j{"code"}.getStr.len > 0: label(tr("Error code:") & " " & j{"code"}.getStr, color = pal.soft)
     space(dp(4))
-    if button(tr("Open Its App"), isDefault = true, accent = true, w = w - dp(44), h = dp(44)):
+    if button(tr("Open the App"), isDefault = true, accent = true, w = w - dp(44), h = dp(44)):
       ask("app", rowUrl(id))
       no = true
-    if button((if desk: (if smallScreen: tr("Try Once as a Phone") else: tr("Try Once as a Tablet")) else: tr("Try Once as a Computer")), w = w - dp(44), h = dp(44)):
+    if button((if desk: (if smallScreen: tr("Try the Mobile Site") else: tr("Try the Tablet Site")) else: tr("Try the Desktop Site")), w = w - dp(44), h = dp(44)):
       setDesktop(id, not desk)
       no = true
     if button(tr("Not Now"), w = w - dp(44), h = dp(44)): no = true
   of "unliked":
     # the page rejects this browser: suggest another user agent
     let id = (try: parseInt(q.text) except ValueError: 0)
-    head("globe", siteOf(hostOf(rowUrl(id))) & " " & tr("may not take this browser"))
-    paragraph("Told that Qaws is Chrome, most sites open as they should. You can change it on the site's card.", color = pal.soft)
+    head("globe", siteOf(hostOf(rowUrl(id))) & " " & tr("may not support this browser"))
+    paragraph("Most sites work when Qaws identifies as Chrome. You can change it on the site card.", color = pal.soft)
     space(dp(4))
     if button(tr("Open as Chrome"), isDefault = true, accent = true, w = w - dp(44), h = dp(44)):
       setSeen(id, if smallScreen: SeenChromePhone else: SeenChrome)

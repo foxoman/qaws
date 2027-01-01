@@ -92,6 +92,9 @@ proc davAsk(where, name, verb: string; body = ""): HttpResponse {.gcsafe.} =
   let base = ($u).strip(leading = false, chars = {'/'}) & "/"
   httpRequest(verb, base & name, h, body, 20)
 
+const
+  MostFiles = 40                     # device files read in one sync
+  MostBytes = 5_000_000              # larger files are not from Qaws
 const Index = "qaws-devices.txt"     # WebDAV: index file with one name per line, because not every server allows
                                      # listing a folder
 
@@ -101,7 +104,7 @@ proc davNames(where: string): seq[string] {.gcsafe.} =
   if a.status notin 200 .. 299: raise newException(IOError, if a.status == 0: a.error else: "HTTP " & $a.status)
   for x in a.body.splitLines:
     let n = x.strip
-    if n.endsWith(Ends) and '/' notin n and n.len < 80: result.add n
+    if n.endsWith(Ends) and '/' notin n and n.len < 80 and n notin result and result.len < MostFiles: result.add n
 
 proc davTell(where: string; names: seq[string]) {.gcsafe.} =
   let a = davAsk(where, Index, "PUT", names.join("\n") & "\n")
@@ -132,12 +135,14 @@ proc droidOpen(tree, id, how: string): File {.gcsafe.} =
 proc readAt(where, id: string): string {.gcsafe.} =
   if where.startsWith("dav:"):
     let a = davAsk(where, encodeUrl(id, false), "GET")
-    if a.status == 200: a.body else: ""
+    if a.status == 200 and a.body.len <= MostBytes: result = a.body
   elif where.startsWith("tree:"):
     let f = droidOpen(where[5 .. ^1].split('\t')[0], id, "r")
     defer: f.close()
-    f.readAll
-  else: readFile(id)
+    result = newString(MostBytes + 1)
+    result.setLen(max(0, f.readBuffer(addr result[0], result.len)))
+    if result.len > MostBytes: result = ""
+  elif getFileSize(id) <= MostBytes: result = readFile(id)
 
 proc writeAt(where, name, text: string) {.gcsafe.} =
   if where.startsWith("dav:"):
@@ -206,8 +211,11 @@ proc round(where, words, me, mine: string; had: seq[VaultKey]; own: VaultKey; ha
       if not hasOwn: result.keys.insert(k, 0)
       writeAt(where, me & Ends, k.seal(mine))
     var closed = 0
+    var seen = 0
     for (name, id) in listAt(where):
       if name == me & Ends: continue
+      inc seen
+      if seen > MostFiles: break
       try:
         let sealed = readAt(where, id)
         if not isSealed(sealed): continue
@@ -221,7 +229,13 @@ proc round(where, words, me, mine: string; had: seq[VaultKey]; own: VaultKey; ha
         let text = k.unseal(sealed)
         {.cast(gcsafe).}:
           let d = deviceOf(text)
-          result.devices.add d
+          # A sync app keeps a second copy of a file after a conflict: use only the newest one of each device, and none
+          # of this device.
+          if d.id == me or d.id.len == 0: continue
+          var at = 0
+          while at < result.devices.len and result.devices[at].id != d.id: inc at
+          if at == result.devices.len: result.devices.add d
+          elif d.at > result.devices[at].at: result.devices[at] = d
           for x in parseJson(text){"sent"}.getElems:
             if x{"to"}.getStr == me: result.sent.add (d.name, Sent(url: x{"u"}.getStr, title: x{"t"}.getStr, key: x{"k"}.getStr, at: dated(x{"at"}), far: x{"f"}.getFloat))
       except VaultError: inc closed
@@ -306,6 +320,8 @@ proc beginSync*(where, words, name: string) =
   discard saveSecret("qaws", "sync-words", words)
   prefs.syncName = name
   prefs.syncOn = true
+  # A new id each time: data copied from another device has the id of that device.
+  prefs.syncId = randomWord()
   prefsChanged()
   keys.setLen(0)
   ownKey = nil

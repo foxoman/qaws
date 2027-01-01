@@ -43,9 +43,9 @@ A browser talks to the sites you open, and to what those sites use. Beyond that,
 
 | When | Who is asked | What is sent | To turn it off |
 |---|---|---|---|
-| You type in the bar | your search engine | what is typed so far | Settings, General, Suggestions as You Type. Never in a private space |
+| You type in the bar | your search engine | what is typed so far | Settings, General, Search Suggestions. Never in a private space |
 | You search, or press Ask | the search engine or the assistant you chose | what you searched or asked | |
-| A page opens | Google's list of dangerous sites, by the engine's Safe Browsing | the lists are fetched whole; now and then a few letters of a scrambled address, never the address | Settings, Privacy, Warn of Dangerous Sites |
+| A page opens | Google's list of dangerous sites, by the engine's Safe Browsing | the lists are fetched whole; now and then a few letters of a scrambled address, never the address | Settings, Privacy, Warn About Dangerous Sites |
 | You put an add-on in, or it is renewed | addons.mozilla.org | which add-on | put none in |
 | You turn on Secure DNS | the service you choose there: Cloudflare at first | the names of the sites you open | Settings, Privacy, Secure DNS. It is off at first |
 | You type an amount of money in the bar | cdn.jsdelivr.net, twice a day at most | the question for the day's rates, not the amount | |
@@ -54,9 +54,9 @@ A browser talks to the sites you open, and to what those sites use. Beyond that,
 | You turn on Your Other Devices | the folder or the WebDAV address you give | this device's tabs, sealed with your words. Whoever carries the file cannot read it | turn it off there: the file is taken out |
 | A page is translated | Mozilla, once for each language | which language is needed. The page is translated on the device | do not translate |
 | A paid film plays, or you press Video on This Device | Google, by Android, the first time | the device asks for its own certificate for protected films (Widevine). The film's service is asked for the film's key each time | Settings, Privacy, Protected Video |
-| You press Update the Ad List | github.com, and the lists you added | nothing but the question | do not press it |
+| You press Update Block List | github.com, and the lists you added | nothing but the question | do not press it |
 | You made a live folder | the site it follows; GitHub or GitLab for a project | the question for its newest pages | delete the folder |
-| Once a day | github.com | the question for the newest version of Qaws | Settings, About, Look for New Versions. A copy from an app store never asks |
+| Once a day | github.com | the question for the newest version of Qaws | Settings, About, Check for Updates. A copy from an app store never asks |
 
 The engine is Mozilla's GeckoView. Its telemetry and its crash reporter are off in Qaws. It asks Mozilla for lists it
 needs to be safe, such as certificates that are no longer good and add-ons that do harm.

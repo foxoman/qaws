@@ -40,8 +40,8 @@ proc onBrought*(event: string; j: JsonNode) =
     waits = false
     if not j{"ok"}.getBool:
       case j{"why"}.getStr
-      of "none": tell2("There is no app here to pick a file with")
-      of "large": tell2("This file is too large for passwords")
+      of "none": tell2("There is no app to choose a file with")
+      of "large": tell2("This file is too large")
       of "unread": tell2("This file could not be read")
       else: discard
       return
@@ -56,17 +56,17 @@ proc onBrought*(event: string; j: JsonNode) =
   else:
     shut()
     if not j{"ok"}.getBool:
-      tell2("They could not be kept on this device")
+      tell2("The passwords could not be saved")
       return
     let n = j{"added"}.getInt + j{"changed"}.getInt
     loginsChanged = true
-    if j{"left"}.getBool: tell2(tr("Passwords kept:") & " " & $n & ". " & tr("The file could not be deleted: delete it yourself"))
-    else: tell2(tr("Passwords kept:") & " " & $n, proc () = act(acPasswords), "Show")
+    if j{"left"}.getBool: tell2(tr("Passwords saved:") & " " & $n & ". " & tr("The file could not be deleted. Delete it yourself"))
+    else: tell2(tr("Passwords saved:") & " " & $n, proc () = act(acPasswords), "Show")
 
 proc drawBring*() =
   ## called once per frame, with the other cards
   if not bringOn: return
-  card("bring", "Bring Passwords", 480, bringOn):
+  card("bring", "Import Passwords", 480, bringOn):
     template wide(): int = cardW - dp(40)
     if into:
       spin(cardR.x + cardR.w div 2, place(0, dp(90), fill = true).y + dp(45), dp(28), pal.accent)
@@ -75,15 +75,15 @@ proc drawBring*() =
       if gotName.len > 0: label(gotName, color = pal.soft)
       space(dp(4))
       if fresh < got.list.len:
-        paragraph(tr("New here:") & " " & $fresh & (if other > 0: ".  " & tr("Here with another password:") & " " & $other else: "") & ".", color = pal.soft)
-      if got.apps > 0: paragraph(tr("Of apps, not of sites, and so left out:") & " " & $got.apps & ".", color = pal.soft)
+        paragraph(tr("New:") & " " & $fresh & (if other > 0: ".  " & tr("Different from the saved ones:") & " " & $other else: "") & ".", color = pal.soft)
+      if got.apps > 0: paragraph(tr("Skipped (apps, not sites):") & " " & $got.apps & ".", color = pal.soft)
       space(dp(4))
-      if other > 0: discard tableSwitch(tr("Take the File's Where They Differ"), over)
-      if goes: discard tableSwitch(tr("Delete the File Afterwards"), wipe, subtitle = tr("Whoever opens it can read them all."))
-      else: paragraph("Delete the file yourself afterwards: whoever opens it can read every password.", color = pal.soft)
+      if other > 0: discard tableSwitch(tr("Replace the Saved Ones That Differ"), over)
+      if goes: discard tableSwitch(tr("Delete the File After the Import"), wipe, subtitle = tr("Anyone who opens it can read all passwords."))
+      else: paragraph("Delete the file yourself afterwards. Anyone who opens it can read all passwords.", color = pal.soft)
       space(dp(8))
       let n = fresh + (if over: other else: 0)
-      if button(if n > 0: "Keep Them in Qaws" else: "Nothing New: Delete the File", isDefault = true, accent = true, w = wide(), h = dp(46), enabled = n > 0 or (goes and wipe)):
+      if button(if n > 0: "Import" else: "Nothing New, Delete the File", isDefault = true, accent = true, w = wide(), h = dp(46), enabled = n > 0 or (goes and wipe)):
         into = true
         var l = newJArray()
         for x in got.list: l.add %*{"origin": x.origin, "user": x.user, "pass": x.pass, "realm": x.realm, "form": x.form}
@@ -95,9 +95,9 @@ proc drawBring*() =
         ask("bring.pick")
     else:
       if gotName.len > 0:
-        paragraph(if got.known: "There are no passwords of sites in this file." else: "This is not a file of passwords. It is a table (CSV), with a line for each.", color = badColor())
+        paragraph(if got.known: "There are no website passwords in this file." else: "This is not a password file. It should be a CSV file exported by a browser or a password manager.", color = badColor())
         space(dp(6))
-      paragraph("The other browser writes them into a file, and Qaws reads it. Nothing leaves this device.")
+      paragraph("Export the passwords in the other browser, then choose the file here. Nothing leaves this device.")
       space(dp(4))
       for (name, how) in [("Chrome", "Settings, Google Password Manager, Settings, Export Passwords. Save the file to Downloads."),
                           ("Firefox", "On a computer: Passwords in the menu, the three dots, Export Passwords. Then move the file to this device."),

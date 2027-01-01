@@ -46,19 +46,21 @@ proc make(then: proc (data: string)) =
   if making: return
   making = true
   if beforeKeep != nil: beforeKeep()
-  let (dir, a, b, c, d, e) = (dataDir(), m.toText, $prefs.toJson, historyText(history), picks.toText, aboutNow())
+  var p = prefs
+  p.serveKey = ""                    # the key of the `qaws` command stays on this device
+  let (dir, a, b, c, d, e) = (dataDir(), m.toText, $p.toJson, historyText(history), picks.toText, aboutNow())
   var j: Job[string]
   j = job(proc (): string {.gcsafe.} =
     try: archiveOf(dir, a, b, c, d, e)
     except CatchableError: "",
     onDone = proc () =
       making = false
-      if j.value.len > 0: then(j.value) else: tell2("The backup was not made")
+      if j.value.len > 0: then(j.value) else: tell2("The backup failed")
       j = nil)
 
 proc backUp*() =
   ## Creates the backup, then asks where to save it.
-  tell2("Making the backup")
+  tell2("Creating the backup")
   make(proc (data: string) =
     made = data
     savePath = "qaws-backup-" & now().format("yyyy-MM-dd") & ".zip"
@@ -134,11 +136,9 @@ proc replaceWith(path: string): bool =
     forgetStates()
     m = n
     let was = prefs
-    prefs = Prefs()
-    try: prefs.fromJson(parseJson(t.getOrDefault("prefs.json", "{}")), Joptions(allowMissingKeys: true, allowExtraKeys: true))
-    except CatchableError: prefs = was
-    # keep the settings that belong to this device
-    (prefs.apart, prefs.locked, prefs.addonsIn, prefs.draw, prefs.listAt, prefs.listSites, prefs.met) = (was.apart, was.locked, was.addonsIn, was.draw, was.listAt, was.listSites, true)
+    try: prefs = prefsOf(t.getOrDefault("prefs.json", "{}"))
+    except CatchableError, Defect: prefs = was
+    keepDevice(was)
     history = historyOf(t.getOrDefault("history.txt"))
     discard m.house(history, m.firstOpen)
     try: picks = picksOf(t.getOrDefault("picks.json", "{}"))
@@ -186,15 +186,13 @@ proc addFrom(path: string): bool =
     for s in o.splits.mitems:
       s.id = other(s.id)
       for p in s.panes.mitems: p = other(p)
-    let first = m.spaces.len
-    m.spaces.add o.spaces
-    m.splits.add o.splits
     var have: HashSet[string]
     for f in m.favs: have.incl f.row.home
+    var favs: typeof(m.favs)
     for f in o.favs.mitems:
       if f.row.home in have or f.profile.len > 0: continue
       move0(f.row)
-      m.favs.add f
+      favs.add f
     for n in o.notes.mitems:
       n.id = other(n.id)
       for p in n.pics.mitems: p = dir / "notes" / ($n.id & "-" & p.extractFilename)
@@ -214,6 +212,11 @@ proc addFrom(path: string): bool =
       if k == 0: return ""
       let n = known.getOrDefault(parseInt(name[0 ..< k]))
       if n > 0: $n & name[k .. ^1] else: "")
+    # Nothing is added before all files are written. With a full disk the backup is not added in part.
+    let first = m.spaces.len
+    m.spaces.add o.spaces
+    m.splits.add o.splits
+    m.favs.add favs
     m.notes.add o.notes
     m.easels.add o.easels
     m.later.add o.later
@@ -263,7 +266,7 @@ proc earlierDays*() =
       days = j.value
       if days.len == 0:
         daysOpen = false
-        tell2("There is no copy of a day before yet")
+        tell2("There are no daily copies yet")
       j = nil)
 
 proc goBackTo*(text: string): bool =
@@ -277,8 +280,8 @@ proc goBackTo*(text: string): bool =
   true
 
 proc backupDialogs*() =
-  dialog(daysOpen, "Go Back to an Earlier Day", 440):
-    paragraph("Spaces, tabs and notes as they were then. Settings and history stay as they are.", color = pal.soft)
+  dialog(daysOpen, "Restore an Earlier Day", 440):
+    paragraph("Restores spaces, tabs and notes. Settings and history do not change.", color = pal.soft)
     space(dp(4))
     for i, d in days:
       withId(i):
@@ -289,7 +292,7 @@ proc backupDialogs*() =
             if beforeKeep != nil: beforeKeep()
             let was = m.toText
             let ok = try: goBackTo(readFile(d.file)) except CatchableError: false
-            if ok: tell2(tr("As it was on") & " " & dayWords(d.at), proc () = (if goBackTo(was): tell2("Back to how it was")))
+            if ok: tell2(tr("Restored the copy from") & " " & dayWords(d.at), proc () = (if goBackTo(was): tell2("Previous state restored")))
             else: tell2("The copy could not be read")
     row([-1]):
       if button("Cancel", h = dp(46)): daysOpen = false
@@ -297,7 +300,7 @@ proc backupDialogs*() =
     try:
       writeFully(savePath, made)
       tell2("Backed up")
-    except CatchableError as e: tell2(tr("Not written:") & " " & e.msg)
+    except CatchableError as e: tell2(tr("Could not write the file:") & " " & e.msg)
     made = ""
   if filePicker(readOpen, readPath, fmOpen, ["*.zip", "*"], "Restore a Backup"):
     let p = readPath
@@ -305,7 +308,7 @@ proc backupDialogs*() =
     j = job(proc (): Found0 {.gcsafe.} = look0(p),
       onDone = proc () =
         found = j.value
-        if found.why.len > 0: tell2("That file is not a Qaws backup") else: askOpen = true
+        if found.why.len > 0: tell2("This file is not a Qaws backup") else: askOpen = true
         j = nil)
   dialog(askOpen, "Restore a Backup", 440):
     var words = ""
@@ -317,7 +320,7 @@ proc backupDialogs*() =
     paragraph("A backup does not include sign-ins or passwords, so you will need to sign in to your sites again.", color = pal.soft)
     space(dp(6))
     row([-1]):
-      if button("Replace Everything Here", accent = true, h = dp(46)):
+      if button("Replace All Current Data", accent = true, h = dp(46)):
         askOpen = false
         let path = found.path
         let before = dataDir() / "before.zip"
@@ -327,10 +330,10 @@ proc backupDialogs*() =
           except CatchableError: kept = false
           if replaceWith(path):
             bringAddons()
-            tell2("Restored", (if kept: (proc () = (if replaceWith(before): tell2("Back to how it was"))) else: nil))
+            tell2("Restored", (if kept: (proc () = (if replaceWith(before): tell2("Previous state restored"))) else: nil))
           else: tell2("The backup could not be read"))
     row([-1]):
-      if button("Add to What Is Here", h = dp(46)):
+      if button("Merge With Current Data", h = dp(46)):
         askOpen = false
         tell2(if addFrom(found.path): "Added" else: "The backup could not be read")
     row([-1]):

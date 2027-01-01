@@ -3,7 +3,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
-import std/[math, tables, os, strutils, hashes, json, times, base64]
+import std/[math, tables, sets, os, strutils, hashes, json, times, base64]
 import retroui, retroui/[motion, jobs, imaging, picture]
 from retroui/uirelays/screen import getWindowLayout
 from retroui/platform import systemText
@@ -447,6 +447,7 @@ type SiteIcon = object
 
 var
   siteIcons: Table[string, SiteIcon]        # by icon URL
+  hiddenIcons: HashSet[string]              # seen only in a private space: never requested outside of it
   iconJobs = 0
 
 proc iconPath(url: string): string = dataDir() / "icons" / toHex(hash(url).uint64 and 0xFFFFFFFFFFFF'u64) & ".bin"
@@ -479,6 +480,8 @@ proc keepIcon*(url, page, data: string; toDisk = true) =
   if at < 0: return
   let host = hostOf(page)
   if not hostsRead: readHosts()
+  if toDisk: hiddenIcons.excl url
+  elif hiddenIcons.len < 5000: hiddenIcons.incl url
   let new = toDisk and host.len > 0 and hostIcons.getOrDefault(host) != url
   if new: hostIcons[host] = url
   let (path, hosts, u) = (iconPath(url), hostsPath(), url)
@@ -503,7 +506,9 @@ proc keepIcon*(url, page, data: string; toDisk = true) =
       j = nil)
 
 proc siteIcon*(url: string): Bitmap =
-  ## Favicon for `url` (nil = not available yet). Loaded from the cache or downloaded once, on a worker thread.
+  ## Favicon for `url` (nil = not available yet). Loaded from the cache on a worker thread. If it is not there, the
+  ## engine gets it once (event "icon"). The app never downloads it itself: the address comes from a page, and the
+  ## engine has the user's DNS and privacy settings and a size limit.
   if url.len == 0 or not url.startsWith("http"): return nil
   if siteIcons.hasKey(url): return siteIcons[url].pic
   if iconJobs >= 6:
@@ -513,23 +518,19 @@ proc siteIcon*(url: string): Bitmap =
   siteIcons[url] = SiteIcon(asked: true)
   inc iconJobs
   let path = iconPath(url)
-  var j: Job[Bitmap]
+  var j: Job[tuple[there: bool, pic: Bitmap]]
   let u = url
-  j = job(proc (): Bitmap {.gcsafe.} =
+  j = job(proc (): tuple[there: bool, pic: Bitmap] {.gcsafe.} =
     try:
-      var data = ""
-      if fileExists(path): data = readFile(path)
-      else:
-        let r = httpRequest("GET", u, timeoutSec = 12)
-        if r.status != 200 or r.body.len == 0 or r.body.len > 1_500_000: return nil
-        data = r.body
-        createDir(path.parentDir)
-        writeWhole(path, data, sync = false)
-      {.cast(gcsafe).}: pictureFromBytes(data, 96, 96)
-    except CatchableError: nil,
+      if not fileExists(path): return (false, nil)
+      let data = readFile(path)
+      {.cast(gcsafe).}: (true, pictureFromBytes(data, 96, 96))
+    except CatchableError: (true, nil),
     onDone = proc () =
       dec iconJobs
-      siteIcons[u].pic = j.value
+      let r = j.value
+      if siteIcons.getOrDefault(u).pic == nil: siteIcons[u] = SiteIcon(pic: r.pic, asked: true)
+      if not r.there and u notin hiddenIcons: ask("icon", u)
       ui.redraw = true)
 
 proc letterColor(host: string): Color =

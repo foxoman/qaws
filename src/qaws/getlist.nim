@@ -142,8 +142,8 @@ proc downWords(d: Down): string =
   of "paused": result = tr("Paused") & "   " & sizeWords(d.got) & (if d.size > 0: " / " & sizeWords(d.size) else: "")
   of "done": result = sizeWords(d.size) & (if d.url.len > 0: "   " & hostOf(d.url) else: "")
   of "stopped": result = tr("Stopped")
-  of "missing": result = tr("The file was moved or deleted. Press to download it again")
-  else: result = tr(if d.uri.len > 0 and d.got > 0: "Interrupted. Press to resume" else: "Failed. Press to try again")
+  of "missing": result = tr("The file was moved or deleted. Tap to download it again")
+  else: result = tr(if d.uri.len > 0 and d.got > 0: "Interrupted. Tap to resume" else: "Failed. Tap to try again")
 
 proc again(d: Down) =
   if d.url.len > 0: ask("fetch", d.url, "0")
@@ -154,7 +154,7 @@ proc downLine*(i: int; key: string) =
   let going = d.state == "going"
   let act = if going and d.parts: "pause" elif going: "circle-stop" elif d.state == "paused": "play" else: "ellipsis"
   let x = line(key & $d.id, d.name, downWords(d), glyph = Glyphs[kindOf(d.name, d.mime)], pic = thumbOf(d), act = act,
-               actTip = (if going and d.parts: "Pause" elif going: "Stop" elif d.state == "paused": "Go On" else: "More"),
+               actTip = (if going and d.parts: "Pause" elif going: "Stop" elif d.state == "paused": "Resume" else: "More"),
                right = (if d.state == "done" and d.when0 > 0: ago(d.when0) else: ""),
                meter = (if going or d.state == "paused": (if d.size > 0: float(d.got) / float(d.size) else: 0.02) else: -1.0))
   template menu() =
@@ -187,10 +187,10 @@ proc downsMenu*() =
           if menuItem("Open in a Tab"): viewHere(d)
         if menuItem("Open With an App"): openOut(d)
         if menuItem("Share"): ask("dl.share", d.uri, d.mime, d.name)
-        if menuItem("Open the Folder"): ask("dl.folder")
+        if menuItem("Open Folder"): ask("dl.folder")
         menuSeparator()
       elif d.state in ["paused", "failed"] and d.uri.len > 0:
-        if menuItem("Go On"): goOn(downs[i])
+        if menuItem("Resume"): goOn(downs[i])
       if d.state in ["going", "paused"]:
         if menuItem("Stop"):
           ask("dl.cancel", $d.id, d.uri)
@@ -198,10 +198,10 @@ proc downsMenu*() =
       if menuItem("Copy Link", enabled = d.url.len > 0): putClipboardText(d.url)
       if d.state != "going":
         if d.url.len > 0 and menuItem("Download Again"): again(d)
-        if d.uri.len > 0 and menuItem("Delete the File"):
+        if d.uri.len > 0 and menuItem("Delete File"):
           ask("dl.delete", d.uri)
           gone = i
-        if menuItem("Remove From the List"): gone = i
+        if menuItem("Remove From List"): gone = i
   if gone >= 0:
     downs.delete(gone)
     dirtyDowns = max(1, ui.now)
@@ -247,10 +247,10 @@ proc drawDowns*(whole: Rect) =
   let tr0 = rect(r.x + dp(18), r.y + dp(8), r.w - dp(36), dp(44))
   say(tr0.x, midY(tr0, st), tr("Downloads"), pal.ink, st, w = tr0.w - dp(90))
   if iconButton("downsx", "x", "Close", rtl(rect(r.x + r.w - dp(48), r.y + dp(11), dp(38), dp(38)), r), ink = pal.soft).clicked: downsOpen = false
-  if iconButton("downsfolder", "folder-open", "Open the Folder", rtl(rect(r.x + r.w - dp(88), r.y + dp(11), dp(38), dp(38)), r), ink = pal.soft).clicked: ask("dl.folder")
+  if iconButton("downsfolder", "folder-open", "Open Folder", rtl(rect(r.x + r.w - dp(88), r.y + dp(11), dp(38), dp(38)), r), ink = pal.soft).clicked: ask("dl.folder")
   pushFrame(rect(r.x + dp(8), r.y + dp(54), r.w - dp(16), 0))
   beginScroll(h - dp(54 + 62), "qaws:downs", framed = false)
-  if n == 0: emptyState("", tr("Nothing here"), h = dp(110), detail = tr("What you download goes to the device's Downloads."))
+  if n == 0: emptyState("", tr("Nothing here"), h = dp(110), detail = tr("Files are saved in the Downloads folder of this device."))
   for i in 0 ..< n:
     if i < downs.len: downLine(i, "c")
   endScroll()

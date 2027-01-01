@@ -35,19 +35,19 @@ final class QawsEnds {
   }
 
   private static String word(ApplicationExitInfo x) {
-    if (fell(x)) return "a crash, signal " + x.getStatus();
+    if (fell(x)) return "native crash, signal " + x.getStatus();
     switch (x.getReason()) {
-      case ApplicationExitInfo.REASON_CRASH: return "a crash in Java";
-      case ApplicationExitInfo.REASON_CRASH_NATIVE: return "a crash";
-      case ApplicationExitInfo.REASON_ANR: return "it did not answer";
-      case ApplicationExitInfo.REASON_LOW_MEMORY: return "no memory left";
-      case ApplicationExitInfo.REASON_INITIALIZATION_FAILURE: return "it could not begin";
-      case ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE: return "it used too much";
-      case ApplicationExitInfo.REASON_SIGNALED: return "ended with signal " + x.getStatus();
-      case ApplicationExitInfo.REASON_EXIT_SELF: return "ended itself, " + x.getStatus();
-      case ApplicationExitInfo.REASON_USER_REQUESTED: return "ended by the person or an update";
+      case ApplicationExitInfo.REASON_CRASH: return "Java crash";
+      case ApplicationExitInfo.REASON_CRASH_NATIVE: return "native crash";
+      case ApplicationExitInfo.REASON_ANR: return "not responding (ANR)";
+      case ApplicationExitInfo.REASON_LOW_MEMORY: return "killed, low memory";
+      case ApplicationExitInfo.REASON_INITIALIZATION_FAILURE: return "failed to start";
+      case ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE: return "killed, excessive resource use";
+      case ApplicationExitInfo.REASON_SIGNALED: return "killed by signal " + x.getStatus();
+      case ApplicationExitInfo.REASON_EXIT_SELF: return "exited with status " + x.getStatus();
+      case ApplicationExitInfo.REASON_USER_REQUESTED: return "closed by the user or an update";
       case ApplicationExitInfo.REASON_USER_STOPPED: return "the user's session ended";
-      case ApplicationExitInfo.REASON_DEPENDENCY_DIED: return "what it needs ended";
+      case ApplicationExitInfo.REASON_DEPENDENCY_DIED: return "a dependency died";
       case ApplicationExitInfo.REASON_PERMISSION_CHANGE: return "a permission was changed";
       case ApplicationExitInfo.REASON_OTHER: return "ended by Android";
       default: return "reason " + x.getReason();

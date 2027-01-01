@@ -39,7 +39,7 @@ proc drawScan() =
   if looked != nil and looked.done:
     scanned = looked.value
     looked = nil
-    if scanned.len == 0: tell2("There is no code in this picture")
+    if scanned.len == 0: tell2("No code found in this image")
   card("scan", "Scan a QR Code", 460, scanOn):
     if scanned.len == 0:
       let can = systemAllowed(spCamera)
@@ -50,12 +50,12 @@ proc drawScan() =
         space(dp(4))
         label("Hold the code in the frame.", color = pal.soft)
       else:
-        paragraph("Qaws needs the camera for this. The picture stays on this device, and nothing of it is kept.", color = pal.soft)
+        paragraph("Qaws needs the camera to scan codes. The image stays on this device and is not saved.", color = pal.soft)
         space(dp(4))
         if can in {paNo, paNone}:
-          if button("Open the Device's Settings", accent = true, w = cardW - dp(40), h = dp(44)): openSystemSettings(sspAppDetails)
-        elif button("Use the Camera", accent = true, w = cardW - dp(40), h = dp(44)): askSystem(spCamera)
-      if button("From a Picture...", w = cardW - dp(40), h = dp(44), enabled = looked == nil): picking = true
+          if button("Open Device Settings", accent = true, w = cardW - dp(40), h = dp(44)): openSystemSettings(sspAppDetails)
+        elif button("Use Camera", accent = true, w = cardW - dp(40), h = dp(44)): askSystem(spCamera)
+      if button("From an Image...", w = cardW - dp(40), h = dp(44), enabled = looked == nil): picking = true
     else:
       let s = scanned.strip
       let low = s.toLowerAscii
@@ -68,7 +68,7 @@ proc drawScan() =
         label(net, size = 1.2, bold = true)
         if pass.len > 0: label(tr("Password:") & " " & pass)
         space(dp(6))
-        if button("Copy the Password", accent = true, enabled = pass.len > 0, w = cardW - dp(40), h = dp(44)):
+        if button("Copy Password", accent = true, enabled = pass.len > 0, w = cardW - dp(40), h = dp(44)):
           ask("copysecret", pass)
           tell2("Password copied")
           shut()
@@ -114,7 +114,7 @@ proc drawQr() =
       if u.len < 2300:
         let q = qrEncode(u, ec)
         shown = qrBitmap(q, scale = max(2, side div (q.size + 8)))
-    if shown == nil: paragraph("This address is too long for one.", color = pal.soft)
+    if shown == nil: paragraph("This address is too long for a QR code.", color = pal.soft)
     else:
       # whole pixels per dot, easier to scan
       let q = place(0, shown.h, fill = true)

@@ -161,7 +161,7 @@ proc startPage*(r: Rect) =
   if h.clicked: startBar()
   if private:
     let nr = place(0, dp(64), fill = true)
-    say(nr.x, nr.y + dp(20), tr("Nothing from this space is kept after you close it"), pal.soft, w = nr.w, align = 1)
+    say(nr.x, nr.y + dp(20), tr("Nothing in this space is saved"), pal.soft, w = nr.w, align = 1)
   var goto0 = 0
   var url0 = ""
   var back0 = -1
@@ -274,7 +274,7 @@ proc startPage*(r: Rect) =
   discard popFrame()
   popupMenu "qaws:startsite":
     if menuItem("Open in a New Tab"): newTab("https://" & siteMenu & "/", front = false)
-    if menuItem("Remove From This Page"):
+    if menuItem("Remove From the Start Page"):
       prefs.startOff.add(if prefs.ownPast: offHere(siteMenu) else: siteMenu)
       sitesOf = (0, -1, "", 0'i64)
       prefsChanged()
@@ -284,4 +284,4 @@ proc startPage*(r: Rect) =
   elif back0 >= 0 and back0 < m.archive.len: show(m.restore(back0))
   # there is no page toolbar here, so show the sidebar button
   if not railNow and not phoneNow and (narrowNow or not prefs.side):
-    if iconButton("nside", (if prefs.right != arabic: "panel-right" else: "panel-left"), "Show the Sidebar", rect(r.x + dp(6), r.y + dp(4), dp(36), dp(36)), ink = pal.soft).clicked: act(acSide)
+    if iconButton("nside", (if prefs.right != arabic: "panel-right" else: "panel-left"), "Show Sidebar", rect(r.x + dp(6), r.y + dp(4), dp(36), dp(36)), ink = pal.soft).clicked: act(acSide)

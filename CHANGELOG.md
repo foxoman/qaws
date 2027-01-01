@@ -1,5 +1,52 @@
 # Changelog
 
+## 1.9.2
+
+Clearer names
+
+- Renamed about 400 buttons, settings and messages to the words other browsers use. Some examples: *Copy Diagnostics*,
+  *Link Rules*, *Awake Tabs*, *Developer Tools*, *Import Passwords*, *Block Ads and Trackers*.
+- Rewrote about 500 Arabic texts so they say the same as the English ones.
+- Shorter descriptions in the settings, so they are not cut off.
+
+Command bar
+
+- Fixed: the list could move under your finger when search suggestions arrived, so the wrong row opened.
+- Fixed: a row chosen with the arrow keys was lost when suggestions arrived, and ignored when editing an address.
+- Fixed: tabs that were just archived or closed stayed in the list, and tapping them did nothing.
+- On a phone, and when editing an address, no row is selected before you type.
+
+Phone
+
+- The number on the tabs button also counts open pinned tabs.
+- A tip waits while a menu, the downloads or the tab list is open.
+
+Pages
+
+- Fixed: the toolbar kept the old color when a page switched between light and dark without a reload.
+
+Sync, backup and updates
+
+- Fixed: after restoring a backup from another device, both devices used the same sync id and hid each other's tabs. A
+  restored backup now keeps the sync, update and `qaws` command settings of this device.
+- Fixed: duplicate devices when a sync app like Syncthing keeps a second copy of a file after a conflict.
+- Fixed: settings out of range in a backup could crash the app.
+- Adding a backup is now all or nothing. If the storage is full, nothing is added.
+- A backup no longer contains the key of the `qaws` command.
+- The sync page shows the time of the last sync, says when the server rejects the password, and warns about a WebDAV
+  address without https.
+
+Network
+
+- Favicons are only loaded by the engine, with the user's DNS and privacy settings. Before, the app loaded missing ones
+  itself. Addresses in the local network are not loaded for other sites.
+- A new block list is checked before it replaces the old one.
+- Size limits for favicons, sync files, feeds, suggestions, updates and `qaws` command requests.
+
+Under the hood
+
+- Updated to Retro Nim UI 0.99.60, with smoother scaled images.
+
 ## 1.9.1
 
 Stability

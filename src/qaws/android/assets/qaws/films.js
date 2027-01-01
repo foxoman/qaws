@@ -24,7 +24,7 @@
       return new page.Promise(exportFunction((ok, no) => {
         const engine = () => {
           if (own) own.call(keys, policy).then(ok, no);
-          else no(new page.DOMException("The device does not say", "NotSupportedError"));
+          else no(new page.DOMException("The device does not report it", "NotSupportedError"));
         };
         if (!want) { engine(); return; }
         ask({ t: "hdcp" }).then(has => {

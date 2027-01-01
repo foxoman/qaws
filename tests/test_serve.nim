@@ -15,7 +15,7 @@ proc say(body: string): string =
   got
 doAssert "a.test" in say("""{"cmd":"tabs"}""") and "secret" notin got and "Hidden" notin got and "A page" in got
 doAssert say("""{"cmd":"close","tab":""" & $s & "}").startsWith("error") and m.has(s)
-doAssert say("""{"cmd":"text","tab":""" & $s & "}") == "error: there is no such tab"
+doAssert say("""{"cmd":"text","tab":""" & $s & "}") == "error: no such tab"
 doAssert say("""{"cmd":"open","url":"javascript:alert(1)"}""").startsWith("error") and say("""{"cmd":"open","url":"file:///etc/passwd"}""").startsWith("error")
 doAssert say("""{"cmd":"open","url":"https://b.test/","space":"Hidden"}""").startsWith("error")
 doAssert say("""{"cmd":"open","url":"https://b.test/"}""").startsWith("opened") and "b.test" in say("""{"cmd":"tabs"}""")

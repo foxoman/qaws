@@ -33,7 +33,7 @@ proc photoMade*(j: JsonNode) =
   ## resized by the Java side, event `iconmade`
   making = 0
   if j{"ok"}.getBool: wear(j{"id"}.getStr.parseInt, j{"out"}.getStr.extractFilename)
-  else: tell2("That photo could not be read")
+  else: tell2("The photo could not be read")
 
 proc make(id: int; src: string) =
   try: createDir(photoDir())

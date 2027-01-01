@@ -251,13 +251,13 @@ proc write(path: string): bool =
   try:
     writeFully(path, m.spaceText(giving, giveToday, giveStyles, givePrivate, photoText(m.spaces[giving].icon)))
     result = true
-  except CatchableError as e: tell2(tr("Not written:") & " " & e.msg)
+  except CatchableError as e: tell2(tr("Could not write the file:") & " " & e.msg)
 
 proc moveDialogs*() =
   var open = giving in 0 .. m.spaces.high
   if open:
     let i = giving
-    dialog(open, "A Space as a File", 460):
+    dialog(open, "Export Space", 460):
       var n, risky = 0
       for l in [m.spaces[i].pinned, (if giveToday: m.spaces[i].today else: @[])]:
         for r in l:
@@ -265,12 +265,12 @@ proc moveDialogs*() =
           inc n
           if telling(if r.home.len > 0: r.home else: r.url): inc risky
       label(m.spaces[i].name, bold = true)
-      label("Its color, icon, folders and tabs. No sign-ins, passwords or history: who opens it signs in themselves.", color = pal.soft)
-      discard toggle("Today's tabs too", giveToday)
-      discard toggle("Its sites' own styles, without scripts", giveStyles)
+      label("Contains the color, icon, folders and tabs. No sign-ins, passwords or history.", color = pal.soft)
+      discard toggle("Include today's tabs", giveToday)
+      discard toggle("Include site styles, without scripts", giveStyles)
       if risky > 0:
-        discard toggle(trn(risky, "{n} address that may let others in, too", "{n} addresses that may let others in, too"), givePrivate)
-        label("They have a key or a ticket in them, or are of your own network.", color = pal.soft)
+        discard toggle(trn(risky, "Include {n} private address", "Include {n} private addresses"), givePrivate)
+        label("They contain a key, or belong to your own network.", color = pal.soft)
       label(trn(n - (if givePrivate: 0 else: risky), "{n} tab in the file", "{n} tabs in the file"), color = pal.soft)
       row:
         spring()
@@ -284,9 +284,9 @@ proc moveDialogs*() =
           saveOpen = true
     if not open and not saveOpen: giving = -1
   if filePicker(saveOpen, savePath, fmSave, ["*.qaws"], "Save"):
-    if write(savePath): tell2("The space is in the file")
+    if write(savePath): tell2("Space exported")
     giving = -1
-  dialog(taking, "Bring In a Space", 460):
+  dialog(taking, "Import Space", 460):
     var folders, tabs = 0
     for r in took.space.pinned & took.space.today: (if r.folder: inc folders else: inc tabs)
     label(took.space.name, bold = true)
@@ -297,11 +297,11 @@ proc moveDialogs*() =
       let h = siteOf(hostOf(r.url))
       if h.len > 0 and h notin hosts: hosts.add h
     if hosts.len > 0: paragraph(hosts[0 ..< min(12, hosts.len)].join(", ") & (if hosts.len > 12: " ..." else: ""), color = pal.soft)
-    discard toggle("Its own sign-ins and cookies", ownJar)
+    discard toggle("Separate sign-ins and cookies", ownJar)
     row:
       spring()
       if button("Cancel"): taking = false
-      if button("Bring It In", isDefault = true, accent = true):
+      if button("Import", isDefault = true, accent = true):
         taking = false
         let i = m.putIn(took, ownJar)
         if took.photo.len in 1 .. 2_000_000:

@@ -237,7 +237,7 @@ proc easelPanel*(r: Rect) =
         if m.easels[easelAt].title.len == 0: m.easels[easelAt].title = rowTitle(activeId())
         tool = 0
         ink0 = 1
-    except CatchableError as e: tell2(tr("Not kept:") & " " & e.msg)
+    except CatchableError as e: tell2(tr("Could not save:") & " " & e.msg)
   let dark = pal.dark
   roundRect(r, dpf(12), pal.card)
   # phone: the tools are below the sheet, in two rows
@@ -303,7 +303,7 @@ proc easelPanel*(r: Rect) =
     save0()
     onTop = pnNone
   x += dp(6)
-  const tools = [("pen", "Pen"), ("highlighter", "Marker"), ("eraser", "Rubber"), ("minus", "Line"), ("move-up-right", "Arrow"), ("square", "Box"), ("circle", "Oval"), ("type", "Words")]
+  const tools = [("pen", "Pen"), ("highlighter", "Marker"), ("eraser", "Eraser"), ("minus", "Line"), ("move-up-right", "Arrow"), ("square", "Rectangle"), ("circle", "Ellipse"), ("type", "Text")]
   let low = rect(r.x + dp(8), r.y + r.h - feet, r.w - dp(16), feet)
   if tight: fill(rect(r.x, low.y, r.w, max(1, dp(1))), withAlpha(pal.ink, 26))
   for i, (g, n) in tools:
@@ -335,22 +335,22 @@ proc easelPanel*(r: Rect) =
   if iconButton("ezshare", "share-2", "Share", atE(), ink = pal.soft, enabled = marks.len > 0).clicked:
     let f = exportIt("easel")
     if f.len > 0: discard share(files = [f], title = m.easels[easelAt].title)
-  if iconButton("ezsave", "download", "Save as a Picture", atE(), ink = pal.soft, enabled = marks.len > 0).clicked:
+  if iconButton("ezsave", "download", "Save as Image", atE(), ink = pal.soft, enabled = marks.len > 0).clicked:
     let f = exportIt("easel")
     if f.len > 0 and copyToShared(f, name = "Qaws easel " & getTime().local.format("yyyy-MM-dd HH.mm") & ".png").len > 0: tell2("Saved in Pictures")
-    else: tell2("The picture could not be saved")
+    else: tell2("The image could not be saved")
   if iconButton("ezredo", "redo-2", "Redo", atE(), ink = pal.soft, enabled = undone.len > 0).clicked or keyHit(KeyY) and CtrlPressed in ui.mods and undone.len > 0:
     marks.add undone.pop()
     touched()
   if iconButton("ezundo", "undo-2", "Undo", atE(), ink = pal.soft, enabled = marks.len > 0).clicked or keyHit(KeyZ) and CtrlPressed in ui.mods and marks.len > 0:
     undone.add marks.pop()
     touched()
-  dialog(wordsOpen, "Words", 420):
+  dialog(wordsOpen, "Text", 420):
     discard editArea(words, lines = 3)
     row:
       spring()
       if button("Cancel"): wordsOpen = false
-      if button("Put", isDefault = true, accent = true):
+      if button("Add", isDefault = true, accent = true):
         wordsOpen = false
         if words.strip.len > 0: put(Mark(kind: mkText, ink: ink0, size: size, pts: @[wordsAt], text: words.strip))
   if dirtyAt > 0:

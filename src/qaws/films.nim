@@ -11,7 +11,7 @@ proc hdcpWords(): string =
   case filmCheck.hdcp
   of "own": tr("None")
   of "none": tr("Not protected")
-  of "": tr("Not known")
+  of "": tr("Unknown")
   else: "HDCP " & filmCheck.hdcp
 
 proc filmText*(): string =
@@ -51,22 +51,22 @@ proc drawFilms*() =
       fill(rect(r.x, r.y + r.h - 1, r.w, 1), onGround(16))
     proc how(n: int): int = (if n == 0: 2 else: n)
     if not prefs.drm:
-      paragraph("Protected video is turned off in the settings. Paid films and series need it.", color = pal.soft)
+      paragraph("DRM video is turned off in the settings. Paid movies and series need it.", color = pal.soft)
       if button("Turn It On", accent = true, w = cardW - dp(40), h = dp(44)):
         prefs.drm = true
         prefsChanged()
         lookNow()
     fact("Plays video", (if filmCheck.film > 0: tr("Yes") elif filmCheck.film < 0: tr("No") else: "..."), how(filmCheck.film))
     if prefs.drm:
-      fact("Unlocks protected video", (if filmCheck.key > 0: tr("Yes") elif filmCheck.key < 0: tr("No") else: "..."), how(filmCheck.key))
-      fact("Protection in Qaws", "Widevine L3", about = "Many services keep HD for their own app.")
-    fact("Protection in the device", (if filmCheck.level.len > 0: "Widevine " & filmCheck.level elif filmCheck.told: tr("None") else: "..."), about = "What a service's own app can use.")
-    fact("Connected screens (HDCP)", (if filmCheck.told: hdcpWords() else: "..."), about = "Sites that ask get this answer.")
+      fact("DRM key test", (if filmCheck.key > 0: tr("Yes") elif filmCheck.key < 0: tr("No") else: "..."), how(filmCheck.key))
+      fact("DRM level in Qaws", "Widevine L3", about = "Many services play HD only in their own app.")
+    fact("DRM level of the device", (if filmCheck.level.len > 0: "Widevine " & filmCheck.level elif filmCheck.told: tr("None") else: "..."), about = "Available to the app of a service.")
+    fact("Connected screens (HDCP)", (if filmCheck.told: hdcpWords() else: "..."), about = "Reported to sites that ask for it.")
     for c in filmCheck.codecs:
       fact(c.name, tr(["No", "In software", "In hardware"][clamp(c.has, 0, 2)]))
     space(dp(8))
     if filmCheck.key < 0 and prefs.drm:
-      paragraph("No key came. The first one needs the internet: check the connection and try again.", color = pal.soft)
+      paragraph("No key received. Check the internet connection and try again.", color = pal.soft)
       space(dp(4))
     row([-1, -1]):
       if button("Copy", h = dp(44)):

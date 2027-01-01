@@ -1,5 +1,5 @@
 // Viewer for plain text pages: Markdown with an outline, and JSON as a collapsible tree. Nothing in the text is
-// executed, only images are loaded. "As It Came" shows the original text.
+// executed, only images are loaded. "Original" shows the original text.
 // Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 (() => {
   const pre = document.querySelector("body > pre") || document.body;
@@ -149,7 +149,7 @@
     t.dir = "ltr";
     if (!document.title) try { document.title = decodeURIComponent(location.pathname.split("/").pop()) || location.hostname; } catch (e) { }
     main.append(bar, t);
-    btn(say("Fold All", "طيّ الكل"), () => { for (const d of t.querySelectorAll("details details")) d.open = false; });
+    btn(say("Collapse All", "طيّ الكل"), () => { for (const d of t.querySelectorAll("details details")) d.open = false; });
     btn(say("Copy", "نسخ"), b => { navigator.clipboard.writeText(JSON.stringify(v, null, 2)).then(() => { b.textContent = say("Copied", "نُسخ"); }); });
   } else {
     const body = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/^---\n[\s\S]*?\n---\n/, "");
@@ -163,14 +163,14 @@
       page.append(nav);
     }
     if (heads.length) document.title = heads[0][1].textContent;
-    if (window.qawsSend) btn(say("Keep as a Note", "حفظ كملاحظة"), b => { window.qawsSend({ t: "tonote", title: document.title, text: body.slice(0, 200000) }); b.textContent = say("Kept", "حُفظت"); });
+    if (window.qawsSend) btn(say("Save as Note", "حفظ كملاحظة"), b => { window.qawsSend({ t: "tonote", title: document.title, text: body.slice(0, 200000) }); b.textContent = say("Kept", "حُفظت"); });
   }
   const style = el("style", "", css);
-  btn(say("As It Came", "كما هو"), b => {
+  btn(say("Original", "كما هو"), b => {
     const raw = page.contains(main) && !page.hidden;
     page.hidden = raw; pre.hidden = !raw;
     style.disabled = raw;
-    if (raw) { b.remove(); document.body.prepend(bar); bar.replaceChildren(b); b.textContent = say("As a Page", "كصفحة"); } else location.reload();
+    if (raw) { b.remove(); document.body.prepend(bar); bar.replaceChildren(b); b.textContent = say("Formatted", "كصفحة"); } else location.reload();
   });
   page.append(main);
   document.head.append(style);

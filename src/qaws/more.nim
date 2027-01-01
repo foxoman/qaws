@@ -10,18 +10,18 @@ import model, omni, engine, state, look, acts, panels, getlist, devices, serve, 
 # ---- what is awake ---------------------------------------------------------------------------------------
 
 proc whyAwake(id: int; l: ptr Live): string =
-  if id in panes(): "On the screen"
-  elif l.media.playing: "It plays"
-  elif l.loading: "It is loading"
+  if id in panes(): "Visible"
+  elif l.media.playing: "Playing"
+  elif l.loading: "Loading"
   else:
     var held = false
     withRow(m, id, r): held = r.awake
-    if held: "You keep it awake" else: "Used a moment ago"
+    if held: "Kept awake by you" else: "Used recently"
 
 proc awakePanel*(r: Rect) =
   ## Lists the open tabs and the sleeping ones with the reason and actions.
   frame0(r)
-  pushFrame(title0(r, "What Is Awake"))
+  pushFrame(title0(r, "Awake Tabs"))
   scrollPage("qaws:awake", dp(680), 0, dp(24)):
     var up, down: seq[(int, int)]
     for id, l in lives:
@@ -29,11 +29,11 @@ proc awakePanel*(r: Rect) =
       if l.started and not l.asleep: up.add (-l.shownAt, id) elif l.asleep: down.add (-l.shownAt, id)
     up.sort()
     down.sort()
-    paragraph("A tab awake holds its page in memory and may work in the background. Asleep, it holds nothing, and is where you left it when you go to it.", color = pal.soft)
+    paragraph("Awake tabs use memory and can work in the background. Sleeping tabs use no memory and open again where you left them.", color = pal.soft)
     space(dp(4))
-    row(buttonsRow("Free Memory Now", "Pause Everything")):
+    row(buttonsRow("Free Memory Now", "Pause All")):
       if button(tr("Free Memory Now"), accent = true, enabled = up.len > panes().len, h = dp(42)): act(acSleepAll)
-      if button(tr("Pause Everything"), h = dp(42)): act(acPauseAll)
+      if button(tr("Pause All"), h = dp(42)): act(acPauseAll)
     label(trn(up.len, "{n} awake", "{n} awake") & (if lowPower: "  -  " & tr("saving battery") else: ""), color = pal.soft)
     space(dp(6))
     var sleep0, close0 = 0
@@ -58,13 +58,13 @@ proc awakePanel*(r: Rect) =
         elif hit.pressed: show(id)
     space(dp(8))
     tableGroup "":
-      if go0("How Long They Stay Awake", key = "awakeset"):
+      if go0("Sleep Settings", key = "awakeset"):
         onTop = pnSettings
         setTab = 1
     if sleep0 != 0:
       keepState(sleep0)
       sleepTab(sleep0)
-      whySlept[sleep0] = "You put it to sleep"
+      whySlept[sleep0] = "Put to sleep by you"
     if close0 != 0: closeRow(close0)
   discard popFrame()
 
@@ -77,9 +77,9 @@ var
 
 proc rulesPanel*(r: Rect) =
   frame0(r)
-  pushFrame(title0(r, "Rules for Links"))
+  pushFrame(title0(r, "Link Rules"))
   scrollPage("qaws:rules", dp(680), 0, dp(24)):
-    paragraph("Where a link goes when another app opens it, or when it is shared here: the first rule that fits. Nothing fits: as Links From Other Apps says in the settings.", color = pal.soft)
+    paragraph("Where links from other apps open. The first matching rule is used. Without a match, the setting Links From Other Apps applies.", color = pal.soft)
     space(dp(4))
     var gone = -1
     var up0 = -1
@@ -91,9 +91,9 @@ proc rulesPanel*(r: Rect) =
         places.add s.name
         ids.add s.id
     let own = places.len
-    places.add tr("The space used last")
-    places.add tr("The quick window")
-    places.add tr("A new tab here")
+    places.add tr("Last used space")
+    places.add tr("Quick window")
+    places.add tr("New tab in this space")
     if m.routes.len == 0: emptyState("", tr("No rules yet"), h = dp(90), detail = tr("For example: github.com/yourteam always in Work."))
     else:
       tableGroup "":
@@ -102,15 +102,15 @@ proc rulesPanel*(r: Rect) =
           var to = own + max(0, x.to - 1)
           if x.to == 0: to = ids.find(x.space)
           let how = case x.how
-                    of 1: tr("anywhere in the address")
-                    of 2: tr("the whole address")
+                    of 1: tr("part of the address")
+                    of 2: tr("exact address")
                     else: ""
           let rr = place(0, dp(56), fill = true)
           let h = control(idOfLabel("qaws:rule", $i), rr, arListItem, x.site, focusable = false)
           if pressSeen(h) or (h.hover and canHover()): fill(rr, onGround(if pressSeen(h): 20 else: 9))
           let ink = if x.off: withAlpha(pal.ink, 110) else: pal.ink
           say(rr.x + dp(16), rr.y + dp(8), x.site, ink, style(bold = true), w = rr.w - dp(140))
-          say(rr.x + dp(16), rr.y + dp(8) + FontH + dp(2), (if x.off: tr("Off") else: "→ ".replace("→", if arabic: "←" else: "→") & (if to in 0 .. places.high: places[to] else: tr("a space that is gone"))) & (if how.len > 0: "  (" & how & ")" else: ""),
+          say(rr.x + dp(16), rr.y + dp(8) + FontH + dp(2), (if x.off: tr("Off") else: "→ ".replace("→", if arabic: "←" else: "→") & (if to in 0 .. places.high: places[to] else: tr("a deleted space"))) & (if how.len > 0: "  (" & how & ")" else: ""),
               pal.soft, style(size = 0.88), w = rr.w - dp(140))
           let b = dp(36)
           template at(k: int): Rect = rtl(rect(rr.x + rr.w - dp(8) - k * b, rr.y + dp(10), b, b), rr)
@@ -124,16 +124,16 @@ proc rulesPanel*(r: Rect) =
       let at = gone
       m.routes.delete(gone)
       changed()
-      tell2("The rule is gone", proc () = (m.routes.insert(was, min(at, m.routes.len)); changed()))
+      tell2("Rule deleted", proc () = (m.routes.insert(was, min(at, m.routes.len)); changed()))
     if up0 > 0:
       swap(m.routes[up0], m.routes[up0 - 1])
       changed()
     space(dp(10))
-    label("A new rule", bold = true)
+    label("New Rule", bold = true)
     let w = min(dp(680), r.w - dp(if phoneNow: 30 else: 48))
     discard edit(ruleSite, hint = tr("example.com, or example.com/team"), h = dp(42), w = w)
-    accessName(tr("A new rule"))
-    discard choices([tr("A site"), tr("Anywhere in the address"), tr("The whole address")], ruleHow, w)
+    accessName(tr("New Rule"))
+    discard choices([tr("A site"), tr("Part of the address"), tr("Exact address")], ruleHow, w)
     ruleTo = clamp(ruleTo, 0, places.high)
     row([-1, 0]):
       accessName(tr("Space"))
@@ -144,11 +144,11 @@ proc rulesPanel*(r: Rect) =
         ruleSite = ""
         changed()
     space(dp(10))
-    label("Try an address", bold = true)
+    label("Test an address", bold = true)
     discard edit(ruleTry, hint = "https://", h = dp(42), w = w)
     if ruleTry.strip.len > 3:
       let i = m.ruleFor(toUrl(ruleTry))
-      label(if i < 0: tr("No rule fits it") else: tr("It follows:") & " " & m.routes[i].site, color = pal.soft)
+      label(if i < 0: tr("No matching rule") else: tr("Matching rule:") & " " & m.routes[i].site, color = pal.soft)
   discard popFrame()
 
 # ---- other devices -----------------------------------------------------------------------------------------
@@ -170,7 +170,7 @@ proc begun(where: string) =
   beginSync(where, setWords.strip, (if setName.strip.len > 0: setName.strip else: deviceName()))
   setWords = ""
   setWords2 = ""
-  tell2("Your tabs will be on your other devices")
+  tell2("Your tabs are synced now")
 
 proc devicesPanel*(r: Rect) =
   frame0(r)
@@ -178,31 +178,34 @@ proc devicesPanel*(r: Rect) =
   let w = min(dp(680), r.w - dp(if phoneNow: 30 else: 48))
   scrollPage("qaws:devices", dp(680), 0, dp(24)):
     if not prefs.syncOn:
-      paragraph("See the tabs open on your phone here and this device's there, open one where you were reading, or send a tab over.", color = pal.soft)
-      paragraph("There is no account and no server of mine. Each device writes one file into a folder of yours, locked with words only you know: Syncthing, Nextcloud or any app that keeps a folder the same on your devices carries it. Or a WebDAV address of your own.", color = pal.soft)
+      paragraph("See the open tabs of your other devices, and send tabs between them.", color = pal.soft)
+      paragraph("No account and no server needed. Each device writes one encrypted file to a folder that you sync with Syncthing, Nextcloud or a similar app, or to your own WebDAV server.", color = pal.soft)
       space(dp(6))
       if setName.len == 0: setName = deviceName()
       label("This device's name", bold = true)
       discard edit(setName, h = dp(42), w = w)
-      label("Your words", bold = true)
-      discard edit(setWords, hint = tr("Four words or more, the same on every device"), h = dp(42), w = w, password = true)
-      discard edit(setWords2, hint = tr("Again"), h = dp(42), w = w, password = true)
-      label("Without them nobody can read the file. They cannot be brought back: keep them somewhere.", color = pal.soft)
+      label("Passphrase", bold = true)
+      discard edit(setWords, hint = tr("At least four words, the same on every device"), h = dp(42), w = w, password = true)
+      discard edit(setWords2, hint = tr("Repeat"), h = dp(42), w = w, password = true)
+      label("The file cannot be read without the passphrase. It cannot be recovered, so keep it in a safe place.", color = pal.soft)
       discard segmented([tr("A folder"), tr("WebDAV")], setWay, w = w)
       let same = setWords.strip.len >= 8 and setWords == setWords2
       if setWay == 0:
         if button("Choose the Folder...", accent = true, enabled = same, h = dp(44), w = w): askTree()
       else:
         discard edit(setDav, hint = "https://name:password@cloud.example.com/dav/qaws", h = dp(42), w = w)
-        if button("Begin", accent = true, enabled = same and (setDav.startsWith("https://") or setDav.startsWith("http://")), h = dp(44), w = w): begun("dav:" & setDav.strip)
-      if setWords.len > 0 and setWords.strip.len < 8: label("Longer words, please", color = badColor())
-      elif setWords2.len > 0 and setWords != setWords2: label("The two are not the same", color = badColor())
+        if button("Start", accent = true, enabled = same and (setDav.startsWith("https://") or setDav.startsWith("http://")), h = dp(44), w = w): begun("dav:" & setDav.strip)
+        if setDav.startsWith("http://") and '@' in setDav: label("This address is not encrypted. Others on the network can read the server password. Use https if you can.", color = badColor())
+      if setWords.len > 0 and setWords.strip.len < 8: label("The passphrase is too short", color = badColor())
+      elif setWords2.len > 0 and setWords != setWords2: label("The passphrases do not match", color = badColor())
     else:
       if syncWhy.len > 0:
-        label(if syncWhy == "words": tr("The other device used other words: turn this off here and on again with the same ones.") else: tr("The folder could not be read:") & " " & syncWhy, color = badColor())
+        label(if syncWhy == "words": tr("The other device uses a different passphrase. Turn this off and on again with the same one.")
+              elif syncWhy in ["HTTP 401", "HTTP 403"]: tr("The server does not accept this user name or password. Turn this off and on again to change them.")
+              else: tr("The folder could not be read:") & " " & syncWhy, color = badColor())
       if others.len == 0:
         if syncBusy(): spin(r.x + r.w div 2, place(0, dp(80), fill = true).y + dp(40), dp(28), pal.accent)
-        else: emptyState("", tr("No other device yet"), h = dp(130), detail = tr("Turn this on in Qaws on your phone or your other tablet, with the same folder and words."))
+        else: emptyState("", tr("No other device yet"), h = dp(130), detail = tr("Turn this on in Qaws on your other device, with the same folder and passphrase."))
       var drop = -1
       for i, d in others:
         space(dp(6))
@@ -221,9 +224,9 @@ proc devicesPanel*(r: Rect) =
       tableGroup "":
         if tableRow(tr("This device's name"), detail = prefs.syncName, key = "syncname").clicked: discard
         if tableRow(tr("Where"), detail = whereWords(), key = "syncwhere").clicked: discard
-        if go0("Look Again Now", detail = (if syncBusy(): tr("Looking") elif syncAt > 0: tr("Looked a moment ago") else: "")): look()
+        if go0("Sync Now", detail = (if syncBusy(): tr("Syncing") elif syncAt == 0: "" elif ui.now - syncAt < 60_000: tr("Synced just now") else: ago(nowSec() - (ui.now - syncAt) div 1000))): look()
         if go0("Send This Tab to a Device"): act(acSendTo)
-        if go0("Turn This Off"): endSync()
+        if go0("Turn Off"): endSync()
   discard popFrame()
   when not defined(android):
     var p {.global.} = ""
@@ -248,22 +251,22 @@ var
 
 proc devPanel*(r: Rect) =
   frame0(r)
-  pushFrame(title0(r, "For Developers"))
+  pushFrame(title0(r, "Developer Tools"))
   scrollPage("qaws:dev", dp(680), 0, dp(24)):
-    tableGroup("The qaws Command", "For a terminal on this device, Termux for one: qaws tabs, qaws open nim-lang.org, qaws text, qaws shot page.jpg. qaws mcp speaks MCP to a program that works a browser. Private spaces and password boxes are never within its reach."):
-      if sw("Answer the qaws Command", prefs.serve, about = "Only programs on this device, only with the key in the command."):
+    tableGroup("The qaws Command", "Controls Qaws from a terminal on this device, such as Termux: qaws tabs, qaws open nim-lang.org, qaws text, qaws shot page.jpg. qaws mcp is for MCP clients. It has no access to private spaces or passwords."):
+      if sw("Enable the qaws Command", prefs.serve, about = "Only for apps on this device that have the key."):
         prefsChanged()
         serveNow()
       if prefs.serve:
-        if go0("Copy the Command to Install It", subtitle = tr("Paste it in the terminal once")):
+        if go0("Copy the Install Command", subtitle = tr("Paste it in the terminal once")):
           putClipboardText(command(prefs.serveKey))
           tell2("Copied. Paste it in the terminal")
-        if go0("A New Key", subtitle = tr("The command put in before stops working")):
+        if go0("New Key", subtitle = tr("The installed command stops working")):
           prefs.serveKey = ""
           serveNow()
-          tell2("The key is new: copy the command again")
+          tell2("New key created. Copy the install command again")
         if tableRow(tr("Last used"), detail = (if servedAt == 0: tr("Not yet") else: $max(0, (ui.now - servedAt) div 60_000) & " " & tr("min ago")), key = "served").clicked: discard
-    tableGroup("Your Scripts", "Run on the sites they are for, once the page is there. Only run what you wrote or trust: a script reads the page as you see it."):
+    tableGroup("User Scripts", "Scripts run on their sites after the page has loaded. Only add scripts you trust. They can read everything on the page."):
       for i, l in prefs.scripts:
         let x = scriptOf(l)
         if tableRow((if x.name.len > 0: x.name else: tr("Script")), detail = (if x.on: x.sites else: tr("Off")), accessory = taChevron, key = "script" & $i).clicked:
@@ -276,15 +279,15 @@ proc devPanel*(r: Rect) =
         scriptOpen = true
     tableGroup "":
       if go0("Page Source"): (onTop = pnNone; act(acSource))
-      if go0("Every Setting of the Engine", key = "devconfig"): newTab("about:config")
-      if go0("Copy the Diagnostics", key = "devdiag"):
+      if go0("Engine Settings (about:config)", key = "devconfig"): newTab("about:config")
+      if go0("Copy Diagnostics", key = "devdiag"):
         putClipboardText(diagnostics())
-        tell2("Copied. Paste it where you report it")
+        tell2("Copied. Paste it into your report")
   discard popFrame()
   dialogRoom: dialog(scriptOpen, "Script", 560):
     label("Name")
     discard edit(scriptNow.name, h = dp(40))
-    label("Sites (a space between; * is every site)")
+    label("Sites (separated by spaces, * = all sites)")
     discard edit(scriptNow.sites, hint = "example.com news.test", h = dp(40))
     label("JavaScript")
     discard editArea(scriptNow.code, lines = 9, wrap = false)
@@ -297,9 +300,9 @@ proc devPanel*(r: Rect) =
         scriptOpen = false
       spring()
       if button("Cancel"): scriptOpen = false
-      if button("Keep", isDefault = true, accent = true, enabled = scriptNow.code.strip.len > 0 and scriptNow.sites.strip.len > 0):
+      if button("Save", isDefault = true, accent = true, enabled = scriptNow.code.strip.len > 0 and scriptNow.sites.strip.len > 0):
         if scriptAt in 0 .. prefs.scripts.high: prefs.scripts[scriptAt] = toLine(scriptNow) else: prefs.scripts.add toLine(scriptNow)
         prefsChanged()
         tellStyles()
         scriptOpen = false
-        tell2("It runs on the next page you open")
+        tell2("Runs on the next page you open")

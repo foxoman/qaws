@@ -25,7 +25,11 @@ proc tabsButton(r: Rect) =
   if h.down: roundRect(r, dpf(12), onGround(28))
   let s = dp(21)
   roundFrame(rect(r.x + (r.w - s) div 2, r.y + (r.h - s) div 2, s, s), dpf(6), dpf(1.9), pal.ink)
-  let n = m.cur.today.len
+  var n = m.cur.today.len
+  for id, l in lives:            # open pinned tabs and favorites count too, a page is never "0 tabs"
+    if not l.started or id <= 0: continue
+    let w = m.find(id)
+    if w.i >= 0 and (w.section == scPinned and w.space == m.at or w.section == scFavorites and id == activeId()): inc n
   let st = style(bold = true, size = if n > 9: 0.66 else: 0.76)
   let words = if n > 99: "99" else: $n
   text(r.x + (r.w - textWidth(words, st)) div 2, r.y + (r.h - lineHeight(st)) div 2, words, pal.ink, st)
@@ -157,7 +161,7 @@ proc footMenus*() =
     pastItems()
     menuSeparator()
     if menuItem("Forward", enabled = l != nil and l.canForward): act(acForward)
-    if menuItem("Back to the Top"): act(acTop)
+    if menuItem("Scroll to Top"): act(acTop)
     if menuItem("Reopen Closed Tab"): act(acReopen)
     if menuItem("Close Tab", enabled = a > 0): act(acClose)
   popupMenu "qaws:footaddress":
@@ -256,9 +260,9 @@ proc videoDeck*(r: Rect; id: int) =
   if iconButton("deckplay", if l.media.playing: "pause" else: "play", "Play or Pause", rect(cx - b div 2, y, b, b), ink = ink, size = 30, radius = 30, on = true).clicked:
     tell(id, "media", if not l.media.here: "toggle" elif l.media.playing: "pause" else: "play")
   if of0 > 1:
-    if iconButton("deckback", "undo-2", "Ten Seconds Back", rect(cx - b div 2 - b - dp(12), y, b, b), ink = ink, size = 24, radius = 30).clicked: jump(-10)
-    if iconButton("deckon", "redo-2", "Ten Seconds On", rect(cx + b div 2 + dp(12), y, b, b), ink = ink, size = 24, radius = 30).clicked: jump(10)
-  if iconButton("deckout", "minimize-2", "Leave the Full Screen", rect(cx + b div 2 + b + dp(24), y, b, b), ink = soft, size = 21, radius = 30).clicked: tell(id, "exitfull")
-  if iconButton("deckpip", "picture-in-picture-2", "Video in a Small Window", rect(cx - b div 2 - 2 * b - dp(24), y, b, b), ink = soft, size = 21, radius = 30).clicked:
+    if iconButton("deckback", "undo-2", "10 Seconds Back", rect(cx - b div 2 - b - dp(12), y, b, b), ink = ink, size = 24, radius = 30).clicked: jump(-10)
+    if iconButton("deckon", "redo-2", "10 Seconds Forward", rect(cx + b div 2 + dp(12), y, b, b), ink = ink, size = 24, radius = 30).clicked: jump(10)
+  if iconButton("deckout", "minimize-2", "Exit Full Screen", rect(cx + b div 2 + b + dp(24), y, b, b), ink = soft, size = 21, radius = 30).clicked: tell(id, "exitfull")
+  if iconButton("deckpip", "picture-in-picture-2", "Picture in Picture", rect(cx - b div 2 - 2 * b - dp(24), y, b, b), ink = soft, size = 21, radius = 30).clicked:
     tell(id, "exitfull")
     act(acPip)

@@ -135,7 +135,7 @@ final class QawsGet {
         b.clear();
         got.set(p);
       }
-      if (!off && !rest && size > 0 && p < size) throw new IOException("cut short");
+      if (!off && !rest && size > 0 && p < size) throw new IOException("connection lost");
       end(off ? "stopped" : rest ? "failed" : "done");
     } catch (Throwable x) {
       why = String.valueOf(x.getMessage());
@@ -176,7 +176,7 @@ final class QawsGet {
         while (at[i] < length(i)) {
           if (off || rest) return;
           int k = in.read(b, 0, (int) Math.min(b.length, length(i) - at[i]));
-          if (k < 0) throw new IOException("cut short");
+          if (k < 0) throw new IOException("connection lost");
           put(i, b, k);
           read += k;
         }
@@ -254,7 +254,7 @@ final class QawsGet {
       h.setRequestProperty("User-Agent", as.length() > 0 ? as : GeckoSession.getDefaultUserAgent());
       line(h, true);
       int code = h.getResponseCode();
-      if (code == 429 || code >= 500) { h.disconnect(); throw new IOException("the server said " + code); }
+      if (code == 429 || code >= 500) { h.disconnect(); throw new IOException("server error " + code); }
       check(code, h.getHeaderField("Content-Range"), markOf(h.getHeaderField("ETag"), h.getHeaderField("Last-Modified")));
       in = h.getInputStream();
     } else {
@@ -262,8 +262,8 @@ final class QawsGet {
       WebResponse r;
       try { r = new GeckoWebExecutor(Qaws.runtime).fetch(q, priv ? GeckoWebExecutor.FETCH_FLAGS_PRIVATE : GeckoWebExecutor.FETCH_FLAGS_NONE).poll(40000); }
       catch (Throwable x) { throw new IOException(String.valueOf(x.getMessage())); }
-      if (r == null || r.body == null) throw new IOException("no answer");
-      if (r.statusCode == 429 || r.statusCode >= 500) { r.body.close(); throw new IOException("the server said " + r.statusCode); }
+      if (r == null || r.body == null) throw new IOException("no response");
+      if (r.statusCode == 429 || r.statusCode >= 500) { r.body.close(); throw new IOException("server error " + r.statusCode); }
       try { check(r.statusCode, QawsFiles.header(r, "Content-Range"), markOf(QawsFiles.header(r, "ETag"), QawsFiles.header(r, "Last-Modified"))); }
       catch (Refused x) { r.body.close(); throw x; }
       r.setReadTimeoutMillis(30000);
@@ -275,7 +275,7 @@ final class QawsGet {
       while (at[i] < length(i)) {
         if (off || rest) return;
         int k = in.read(b, 0, (int) Math.min(b.length, length(i) - at[i]));
-        if (k < 0) throw new IOException("cut short");
+        if (k < 0) throw new IOException("connection lost");
         put(i, b, k);
       }
     } finally {
@@ -299,7 +299,7 @@ final class QawsGet {
   }
 
   private void check(int code, String range, String its) throws Refused {
-    if (code != 206 || range == null || !range.endsWith("/" + size)) throw new Refused("the server said " + code);
+    if (code != 206 || range == null || !range.endsWith("/" + size)) throw new Refused("server error " + code);
     if (mark.length() > 0 && its.length() > 0 && !mark.equals(its)) throw new Refused("the file has changed");
     boolean first;
     synchronized (this) { first = !proven; proven = true; }

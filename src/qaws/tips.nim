@@ -11,29 +11,30 @@ type
   Tip = tuple[key, glyph, title, text: string; phone, tablet: bool]
 
 const Tips: seq[Tip] = @[
-  ("spaces", "layers", "Switch Spaces", "Swipe the sidebar sideways, or press a space at the bottom of it. Hold a space to change its name, color and icon.", true, true),
+  ("spaces", "layers", "Switch Spaces", "Swipe the sidebar sideways, or tap a space at the bottom of it. Hold a space to change its name, color and icon.", false, true),
+  ("spaces", "layers", "Switch Spaces", "Open the tab list and swipe it sideways, or tap a space at the bottom of it. Hold a space to change its name, color and icon.", true, false),
   ("tabs", "panels-top-left", "Hold a Tab", "Pin it, rename it, move it to another space, or open it beside this one.", true, true),
   ("address", "search", "Swipe the Address", "Swipe it sideways for the next tab, or up for all of them. Hold it to copy, share or paste and go.", true, false),
   ("pull", "rotate-cw", "Pull Down to Reload", "Pull the page down from its top and let go.", true, false),
-  ("back", "arrow-left", "Hold Back", "It lists the pages you came from, to go straight to one of them.", true, true),
+  ("back", "arrow-left", "Tab History", "Hold the Back button to see the pages you came from and go straight to one of them.", true, true),
   ("split", "columns-2", "Two Pages Side by Side", "Drag a tab from the sidebar to the page's edge.", false, true),
   ("link", "external-link", "Hold a Link", "Open it beside the page, in a quick peek, or in another space.", true, true),
-  ("film", "picture-in-picture-2", "Videos Follow You", "Switch tabs while a video plays, and it continues in a small window.", true, true),
-  ("article", "book-open", "Read Without Clutter", "The open book button shows only the article, and can read it aloud.", true, true),
-  ("archive", "archive", "Where Old Tabs Go", "Tabs you have not used for a while move to the Archive, in the Library. Pinned tabs stay.", true, true),
-  ("bar", "search", "More From the Command Bar", "Type a sum, the name of a tab, or a setting such as dark or passwords.", true, true),
-  ("notes", "notebook-pen", "Notes Beside the Page", "Select text in a page and press Add to Note. It is kept with the page's address.", true, true),
-  ("away", "panel-left", "More Room for the Page", "The first button hides the sidebar and leaves small icons. Press it again to bring the sidebar back.", false, true),
-  ("sitesearch", "search", "Search Inside a Site", "In the command bar type a site's name, press its button, and search there: YouTube, Maps, or a site you visit.", true, true),
+  ("film", "picture-in-picture-2", "Automatic Picture in Picture", "Switch tabs while a video plays, and it continues in a small window.", true, true),
+  ("article", "book-open", "Read Without Clutter", "The book button shows only the article, and can read it aloud.", true, true),
+  ("archive", "archive", "Old Tabs", "Tabs you have not used for a while move to the Archive, in the Library. Pinned tabs stay.", true, true),
+  ("bar", "search", "More From the Command Bar", "Type a calculation, the name of a tab, or a setting such as dark or passwords.", true, true),
+  ("notes", "notebook-pen", "Notes Beside the Page", "Select text on a page and tap Add to Note. It is saved with the page's address.", true, true),
+  ("away", "panel-left", "More Room for the Page", "The first button hides the sidebar and leaves small icons. Tap it again to show the sidebar.", false, true),
+  ("sitesearch", "search", "Site Search", "Type a site name in the command bar, tap its button and search there: YouTube, Maps, or a site you visit.", true, true),
   ("answers", "sparkles", "Answers in the Command Bar", "Try 100 usd, 5 km, 72 f, or :fire for an emoji. Enter copies the answer.", true, true),
-  ("recent", "history", "The Tabs You Used Last", "Ctrl+Tab shows them with their pictures. With no keyboard: Recent Tabs, in the command bar.", false, true),
-  ("part", "scan", "A Picture of a Part", "On the site's card press Part, then draw round what you want. Copy it, share it or draw on it.", true, true),
-  ("contents", "list", "A Long Page's Contents", "On the site's card press Contents: the page's headings, to jump between them.", true, true),
-  ("several", "check-check", "Several Tabs at Once", "Hold a tab and press Choose Several Tabs: move, share or close them together.", true, true),
-  ("qr", "qr-code", "This Page on Your Phone", "On the site's card press QR Code, and point the phone's camera at it. In the command bar, the small frame reads one.", false, true),
-  ("home", "house-plus", "A Site on Your Home Screen", "On the site's card press To Home: its icon opens its tab.", true, true),
-  ("bring", "key-round", "Your Passwords From Chrome or Firefox", "Type bring in the command bar: Qaws reads the file the other browser exports, then deletes it.", true, true),
-  ("devices", "smartphone", "Your Tabs on Your Phone", "Turn on Your Other Devices in the settings: see each one's tabs, and send a tab over.", true, true)]
+  ("recent", "history", "Recent Tabs", "Ctrl+Tab shows them with previews. Without a keyboard, type recent tabs in the command bar.", false, true),
+  ("part", "scan", "Area Screenshot", "Tap Area on the site card and select a part of the page. Copy it, share it or draw on it.", true, true),
+  ("contents", "list", "Page Outline", "Tap Outline on the site card to see the headings and jump between them.", true, true),
+  ("several", "check-check", "Select Several Tabs", "Hold a tab and tap Select Tabs to move, share or close several together.", true, true),
+  ("qr", "qr-code", "This Page on Your Phone", "Tap QR Code on the site card and scan it with your phone. The frame button in the command bar scans a code.", false, true),
+  ("home", "house-plus", "A Site on Your Home Screen", "Tap To Home on the site card to add the site to your home screen.", true, true),
+  ("bring", "key-round", "Passwords From Chrome or Firefox", "Type import passwords in the command bar. Qaws reads the file exported by the other browser and deletes it afterwards.", true, true),
+  ("devices", "smartphone", "Tabs From Your Other Devices", "Turn on Your Other Devices in the settings to see their tabs and send tabs to them.", true, true)]
 
 const
   First = when defined(android): 45_000 else: 3000       # delay before the first tip
@@ -99,6 +100,10 @@ proc tipsTend*(quiet: bool) =
       return
 
 proc tipOpen*(): bool = tipNow >= 0
+
+proc tipWaits*() =
+  ## Something covers the place of the tip: show it later, for its full time.
+  if tipNow >= 0: tipAt = ui.now
 
 proc drawTip*(area: Rect) =
   ## Tip card at the bottom of the page. Closes by itself.

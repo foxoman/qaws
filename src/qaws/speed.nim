@@ -146,27 +146,27 @@ proc speedText*(): string =
   ## Report as text for the diagnostics. It contains no visited pages.
   template put(name, v: string) = result.add name & ": " & v & "\n"
   result = "Speed\n"
-  put("Start", "window " & $windowAt & " ms, engine " & $engineAt & ", first page asked " & $askedAt &
-      (if answeredAt > 0: ", answered " & $answeredAt else: "") & ", seen " & $seenAt & (if ofVersion: " (the first of this version)" else: ""))
+  put("Start", "window " & $windowAt & " ms, engine " & $engineAt & ", first page requested " & $askedAt &
+      (if answeredAt > 0: ", response " & $answeredAt else: "") & ", first paint " & $seenAt & (if ofVersion: " (first start of this version)" else: ""))
   if starts.len > 1:
     var l: seq[string]
-    for i in 1 .. starts.high: l.add $starts[i].asked & "/" & $starts[i].seen & (if starts[i].first: " (first of " & starts[i].version & ")" else: "")
-    put("Starts before", l.join(", "))
-  put("Tabs gone to", "awake " & $middle(switches) & " ms (" & $switches.len & "), asleep " & $middle(wakes) & " ms (" & $wakes.len & ")")
+    for i in 1 .. starts.high: l.add $starts[i].asked & "/" & $starts[i].seen & (if starts[i].first: " (first start of " & starts[i].version & ")" else: "")
+    put("Previous starts, requested/painted", l.join(", "))
+  put("Tab switching", "awake " & $middle(switches) & " ms (" & $switches.len & "), asleep " & $middle(wakes) & " ms (" & $wakes.len & ")")
   var a, s, d: seq[int]
   for x in loads: (a.add x.answer; s.add x.seen; d.add x.done)
-  put("Pages", "answered " & $middle(a) & " ms, seen " & $middle(s) & ", all there " & $middle(d) & " (" & $loads.len & ")")
+  put("Pages", "response " & $middle(a) & " ms, first paint " & $middle(s) & ", loaded " & $middle(d) & " (" & $loads.len & ")")
   if probed != nil:
-    put("Scrolled by a script", formatFloat(rateNow(), ffDecimal, 0) & " frames a second, " & $probed{"late"}.getInt & " of " & $probed{"frames"}.getInt &
-        " late, the longest " & $probed{"worst"}.getFloat & " ms; the screen " & $shownFps & " of " & $topFps & " Hz")
+    put("Scrolling, test", formatFloat(rateNow(), ffDecimal, 0) & " frames a second, " & $probed{"late"}.getInt & " of " & $probed{"frames"}.getInt &
+        " late, longest " & $probed{"worst"}.getFloat & " ms; screen " & $shownFps & " of " & $topFps & " Hz")
     put("Work", "scripts " & $probed{"js"}.getInt & " ms, layout " & $probed{"layout"}.getInt & " ms")
   if slid.n > 60:
-    put("Scrolled by a finger", $(slid.n * 1000 div max(1, slid.ms)) & " frames a second, " & $slid.late & " of " & $slid.n & " late")
+    put("Scrolling, by touch", $(slid.n * 1000 div max(1, slid.ms)) & " frames a second, " & $slid.late & " of " & $slid.n & " late")
   if processes.len > 0:
     var l: seq[string]
     for p in processes: l.add p.name & " " & $p.mb
-    put("Memory", $total() & " MB: " & l.join(", ") & (if unseen > 0: "; " & $unseen & " more processes Android does not measure" else: "") &
-        (if allMb > 0: "; the device has " & $freeMb & " of " & $allMb & " MB free" else: ""))
+    put("Memory", $total() & " MB: " & l.join(", ") & (if unseen > 0: "; " & $unseen & " more processes without a value from Android" else: "") &
+        (if allMb > 0: "; device memory free: " & $freeMb & " of " & $allMb & " MB" else: ""))
 
 type Advice = tuple[text, press: string; what: int]
 
@@ -174,21 +174,21 @@ proc advice(): seq[Advice] =
   ## Advice based on the current settings.
   let drawn = gpuDescription().toLowerAscii
   if "swiftshader" in drawn or "llvmpipe" in drawn or "software" in drawn:
-    result.add ("The processor draws, not the graphics chip. Try the other choice.", "", 0)
-  if not prefs.smooth and topFps > shownFps: result.add ("The screen can refresh faster than it does now.", "Fastest Screen Rate", 1)
+    result.add ("The CPU renders instead of the GPU. Try the other renderer.", "", 0)
+  if not prefs.smooth and topFps > shownFps: result.add ("The screen can refresh faster than it does now.", "Highest Refresh Rate", 1)
   let slow = (probed != nil and probed{"late"}.getInt * 4 > max(40, probed{"frames"}.getInt)) or (slid.n > 200 and slid.late * 4 > slid.n)
-  if not prefs.less and slow: result.add ("Pages come late to the screen as they scroll. With fewer points each is ready sooner.", "Smoother Pages", 8)
-  if not prefs.touch: result.add ("Touches take the slower way to the page.", "Direct Touch", 2)
-  if prefs.helpers == 1: result.add ("Pages are prepared for a screen reader all the time.", "Only When One Is On", 3)
-  if not prefs.ads: result.add ("Ads and trackers are loaded with every page.", "Keep Ads Out", 4)
-  if not prefs.ahead: result.add ("Links are looked up only after you press them.", "Look Up Links Ahead", 5)
+  if not prefs.less and slow: result.add ("Scrolling is not smooth. Rendering fewer pixels helps.", "Smoother Pages", 8)
+  if not prefs.touch: result.add ("Direct Touch is off.", "Direct Touch", 2)
+  if prefs.helpers == 1: result.add ("Screen reader support is always on.", "Set to Automatic", 3)
+  if not prefs.ads: result.add ("Ad blocking is off, so pages load ads and trackers.", "Block Ads", 4)
+  if not prefs.ahead: result.add ("Preconnect to Links is off.", "Preconnect to Links", 5)
   var on = 0
   for a in addons:
     if a.on: inc on
-  if on > 3: result.add ("More than three add-ons are on. Each takes some time on every page.", "See the Add-ons", 6)
+  if on > 3: result.add ("More than three add-ons are on. Each one slows pages down.", "Show Add-ons", 6)
   let gb = float(deviceMemory()) / 1e9
-  if gb > 0 and gb < 5 and prefs.power == 2: result.add ("The engine is set to use more memory than this device can spare.", "Balanced", 7)
-  if gb > 7 and prefs.power == 0: result.add ("This device has memory to spare, but the engine is set to use little.", "Balanced", 7)
+  if gb > 0 and gb < 5 and prefs.power == 2: result.add ("The memory mode is too high for this device.", "Balanced", 7)
+  if gb > 7 and prefs.power == 0: result.add ("This device has enough memory for a faster memory mode.", "Balanced", 7)
 
 proc follow(what: int) =
   case what
@@ -261,7 +261,7 @@ proc speedPage*(r: Rect) =
   beginScroll(r.h, "qaws:speed", framed = false)
   let w = min(r.w, dp(760))
   pushFrame(rect(layoutX(), layoutY(), w, 0))
-  paragraph("Measured on this device and sent to nobody. The first numbers come from your own browsing. The test adds how smoothly a page scrolls.", color = pal.soft)
+  paragraph("Measured on this device and not sent anywhere. The first numbers come from your own browsing. The test adds scrolling.", color = pal.soft)
   space(dp(6))
   let cols = if w >= dp(560): 3 else: 2
   let gap = dp(10)
@@ -291,23 +291,23 @@ proc speedPage*(r: Rect) =
   space(dp(2))
   row([-1, -1]):
     if button(if probed == nil: "Start the Test" else: "Test Again", accent = true, h = dp(46)): probeBegin()
-    if button("Copy the Numbers", h = dp(46)):
+    if button("Copy Results", h = dp(46)):
       putClipboardText("Qaws " & Version & ", " & deviceName() & "\n" & speedText())
       tell2("Copied")
   let l = advice()
   if l.len > 0:
     space(dp(8))
-    tableGroup "What Would Help":
+    tableGroup "Suggestions":
       for a in l:
         if a.press.len > 0:
           if tableRow(tr(a.press), subtitle = tr(a.text), lines = 4, accessory = taChevron, key = "advice" & $a.what).clicked: follow(a.what)
-        else: (discard tableRow(tr("Draw With"), subtitle = tr(a.text), lines = 4, key = "advice" & $a.what))
+        else: (discard tableRow(tr("Renderer"), subtitle = tr(a.text), lines = 4, key = "advice" & $a.what))
   elif probed != nil:
     space(dp(8))
-    paragraph("Everything that makes Qaws faster is already on.", color = pal.soft)
+    paragraph("All speed settings are already on.", color = pal.soft)
   if processes.len > 0:
     space(dp(4))
-    tableGroup("Memory, by Process", "Web pages may use more than one process. Each includes its share of the memory they have in common."):
+    tableGroup("Memory, by Process", "Pages can use more than one process. Shared memory is split between them."):
       for i, p in processes: (discard tableRow(tr(p.name), detail = $p.mb & " MB", key = "proc" & $i))
   space(dp(20))
   discard popFrame()

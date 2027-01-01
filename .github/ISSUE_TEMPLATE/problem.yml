@@ -21,6 +21,6 @@ body:
   - type: textarea
     id: facts
     attributes:
-      label: Diagnostics (Settings > About > Copy the Diagnostics)
+      label: Diagnostics (Settings > About > Copy Diagnostics)
       description: Contains the device model, versions and recent errors. Please check it before you paste it.
       render: text

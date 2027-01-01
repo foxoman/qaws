@@ -132,7 +132,7 @@ proc takeIn() =
         let to = folder() / $id & "-" & $nowSec() & "-" & $m.notes[i].pics.len & notePicture.splitFile.ext
         copyFully(notePicture, to)
         m.notes[i].pics.add to
-      except CatchableError as e: tell2(tr("Not kept:") & " " & e.msg)
+      except CatchableError as e: tell2(tr("Could not save:") & " " & e.msg)
       notePicture = ""
       m.notes[i].at = nowSec()
       changed()
@@ -294,7 +294,7 @@ proc cell(n: Note; on: bool): (bool, bool) =
   say(x + pw, r.y + dp(10), name, pal.ink, st, w = w - rw - pw)
   say(x + w - rw, r.y + dp(12), right, pal.soft, sm, w = rw, align = 2)
   let g = n.gist
-  let under = if g.len > 0: g elif n.url.len > 0: shown(n.url) else: tr("Nothing more")
+  let under = if g.len > 0: g elif n.url.len > 0: shown(n.url) else: tr("No text yet")
   say(x, r.y + y2, under, pal.soft, sm, w = w - (if n.pics.len > 0: dp(24) else: 0))
   if n.pics.len > 0: icon("image", rtl(rect(x + w - dp(18), r.y, dp(16), r.h), r).x + dp(8), r.y + y2 + dp(9), dp(15), pal.soft)
   (h.clicked, h.held or (h.hover and ui.rpressed))
@@ -323,7 +323,7 @@ proc list(r: Rect) =
       cmp(y.at, x.at))
   if m.notes.len == 0:
     space(dp(20))
-    emptyState("", tr("Write it down"), h = dp(170), detail = tr("A note stands beside the page. Choose words on a page and press Add to Note, and they are kept with where they came from."))
+    emptyState("", tr("No notes yet"), h = dp(170), detail = tr("Notes open next to the page. Select text on a page and tap Add to Note to save it with its source."))
   else:
     var go = 0
     beginScroll(max(dp(60), r.y + r.h - layoutY()), "qaws:notes", framed = false)
@@ -398,7 +398,7 @@ proc tools(r: Rect; i: int) =
         dress(doc)
         touched()
         ui.focus = noteField
-  tool("ntodo", "list-checks", "Things to Do", bx > 0):
+  tool("ntodo", "list-checks", "Checklist", bx > 0):
     let (a, z) = doc.richSelection
     for y in a.para .. z.para: setBox(doc, y, if bx > 0: 0 else: 1)
   tool("nhead", "heading", "Heading", k == pkHeading):
@@ -411,7 +411,7 @@ proc tools(r: Rect; i: int) =
   tool("npaste", "clipboard", "Paste", false):
     # paste button, no context menu needed
     let t = getClipboardText().replace("\r", "")
-    if t.len > 0: richInsert(doc, t) else: tell2("Nothing is copied yet")
+    if t.len > 0: richInsert(doc, t) else: tell2("The clipboard is empty")
   tool("nlink", (if s.link.len > 0: "external-link" else: "link"), (if s.link.len > 0: "Open This Link" else: "Link"), s.link.len > 0):
     if s.link.len > 0: newTab(toUrl(s.link)) else: richAskLink(doc)
   if iconButton("nundo", "undo-2", "Undo", at0(), ink = pal.soft, enabled = richCanUndo(doc)).clicked:
@@ -449,7 +449,7 @@ proc write(r: Rect; i: int) =
     roundRect(c, dpf(15), onGround(if h.down: 34 else: 14))
     drawSite(m.notes[i].url, "", rtl(rect(c.x + dp(8), c.y + dp(7), dp(16), dp(16)), c))
     say(c.x + dp(30), midY(c, style(size = 0.9)), words, pal.ink, style(size = 0.9), w = w - dp(60))
-    if iconButton("notepagex", "x", "Not About This Page", rtl(rect(c.x + w - dp(28), c.y + dp(2), dp(26), dp(26)), c), ink = pal.soft, size = 13, radius = 13).clicked:
+    if iconButton("notepagex", "x", "Remove the Page Link", rtl(rect(c.x + w - dp(28), c.y + dp(2), dp(26), dp(26)), c), ink = pal.soft, size = 13, radius = 13).clicked:
       m.notes[i].url = ""
       m.notes[i].site = ""
       changed()
@@ -555,7 +555,7 @@ proc notesColumn*(r: Rect; large: bool) =
     if i >= 0: write(wr, i)
     else:
       pushFrame(rect(wr.x, wr.y + wr.h div 3, wr.w, dp(160)))
-      emptyState("", tr("Choose a note, or begin one"), h = dp(100))
+      emptyState("", tr("Choose a note, or create one"), h = dp(100))
       discard popFrame()
   elif i >= 0: write(body, i)
   else: list(body)
@@ -582,7 +582,7 @@ proc noteMenus*() =
       if m.notes[i].url.len > 0:
         if menuItem("Open the Page"): newTab(m.notes[i].url)
       elif activeId() > 0 and not privateRow(activeId()):
-        if menuItem("Make It About This Page"):
+        if menuItem("Link to This Page"):
           m.notes[i].url = rowUrl(activeId())
           m.notes[i].site = rowTitle(activeId())
           changed()
@@ -598,7 +598,7 @@ proc noteMenus*() =
         flush()
         savePath = nameOf(m.notes[i])[0 ..< min(40, nameOf(m.notes[i]).len)].multiReplace(("/", "-"), (":", " "), ("\\", "-"), ("?", ""), ("*", "")) & ".html"
         saveOpen = true
-      if menuItem("Copy as a New Note"):
+      if menuItem("Duplicate Note"):
         flush()
         var n = m.notes[i]
         n.id = m.newId
@@ -612,34 +612,34 @@ proc noteMenus*() =
   popupMenu "qaws:noteadd":
     let a = activeId()
     let open0 = a > 0
-    if menuItem("The Words Chosen on the Page", enabled = sel.on and sel.text.strip.len > 0):
+    if menuItem("Selected Text on the Page", enabled = sel.on and sel.text.strip.len > 0):
       addToNote(sel.text)
       sel.on = false
-    if menuItem("The Page's Link", enabled = open0):
+    if menuItem("Page Link", enabled = open0):
       append(doc, @[plain(rowTitle(a), link = rowUrl(a))])
       touched()
-    if menuItem("A Picture of the Page", enabled = open0 and onTop == pnNone):
+    if menuItem("Page Screenshot", enabled = open0 and onTop == pnNone):
       noteSnap = noteId
       tell(a, "snap", capturePath(), "1600")
-    if menuItem("A Picture from the Device..."): pickOpen = true
+    if menuItem("Image from the Device..."): pickOpen = true
     menuSeparator()
-    if menuItem("Every Open Tab, as Links", enabled = m.cur.today.len > 0):
+    if menuItem("Links to All Open Tabs", enabled = m.cur.today.len > 0):
       var l: seq[RichPara]
       for t in m.cur.today: l.add RichPara(kind: pkBullet, runs: @[RichRun(text: t.label, style: RichStyle(link: t.url))])
       append(doc, l)
       touched()
-    if menuItem(if richParaKind(doc) == pkQuote: "Not a Quote" else: "Quote"):
+    if menuItem(if richParaKind(doc) == pkQuote: "Remove Quote" else: "Quote"):
       richList(doc, pkQuote)
       dress(doc)
       touched()
-    if menuItem("The Date and Time"):
+    if menuItem("Date and Time"):
       richInsert(doc, now().format("yyyy-MM-dd HH:mm") & " ")
       touched()
   popupMenu "qaws:notepic":
     let i = noteOf(noteId)
     if i >= 0 and picOf in 0 .. m.notes[i].pics.high:
       let f = m.notes[i].pics[picOf]
-      if menuItem("Draw on It"):
+      if menuItem("Draw on Image"):
         let c = capturePath()
         try:
           copyFully(f, c)
@@ -647,12 +647,12 @@ proc noteMenus*() =
         except CatchableError: discard
       if menuItem("Share"): discard share(files = [f])
       if menuItem("Save in Pictures"):
-        tell2(if copyToShared(f).len > 0: "Saved in Pictures" else: "The picture could not be saved")
-      if menuItem("Take It Away"):
+        tell2(if copyToShared(f).len > 0: "Saved in Pictures" else: "The image could not be saved")
+      if menuItem("Remove"):
         m.notes[i].pics.delete(picOf)
         changed()
   if saveOpen or savePath.len > 0:
-    if filePicker(saveOpen, savePath, fmSave, ["*.html"], "Save the Note"):
+    if filePicker(saveOpen, savePath, fmSave, ["*.html"], "Save Note"):
       let i = noteOf(menuOf)
       if i >= 0:
         try:
@@ -662,12 +662,12 @@ proc noteMenus*() =
             (if n.url.len > 0: "<p><a href=\"" & n.url.multiReplace(("&", "&amp;"), ("\"", "&quot;")) & "\">" & shown(n.url) & "</a></p>" else: "") &
             (if n.html.len > 0: n.html else: toHtml(richDoc(n.text))))
           tell2("Saved")
-        except CatchableError as e: tell2(tr("Not kept:") & " " & e.msg)
+        except CatchableError as e: tell2(tr("Could not save:") & " " & e.msg)
     if not saveOpen: savePath = ""
   if pickOpen or pickPath.len > 0:
-    if filePicker(pickOpen, pickPath, fmOpen, ["*.jpg", "*.jpeg", "*.png", "*.webp", "*"], "Add a Picture"):
+    if filePicker(pickOpen, pickPath, fmOpen, ["*.jpg", "*.jpeg", "*.png", "*.webp", "*"], "Add Image"):
       if pickPath.splitFile.ext.toLowerAscii in [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]:
         notePicture = pickPath
         noteAdds.add (noteId, "", "", "")
-      else: tell2("That is not a picture")
+      else: tell2("This file is not an image")
     if not pickOpen: pickPath = ""

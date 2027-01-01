@@ -1,6 +1,7 @@
 ## Every setting in the search list exists on its page, and every setting on a page is in the search list. nim r
 ## tests/test_setlist.nim
-import std/[strutils, sequtils, os]
+import std/[strutils, sequtils, os, unicode]
+import ../src/qaws/words
 
 let dir = currentSourcePath().parentDir / ".." / "src" / "qaws"
 
@@ -68,5 +69,16 @@ for tab, p in pages:
       if s.len > 0 and s[0].len > 0 and l[at + r.len] == '"' and not known.anyIt(it[1] == s[0]):
         echo "not to be found, page ", tab, ": ", s[0]
         inc bad
+# a switch row shows three lines of description, longer ones are cut on a phone
+for p in pages:
+  for l in p:
+    for r in ["told sw(", "if sw("]:
+      let at = l.find(r)
+      if at < 0: continue
+      for t in strings(l[at .. ^1]):
+        for (en, ar) in Arabic:
+          if en == t and max(en.runeLen, ar.runeLen) > 76:
+            echo "too long for a switch row: ", en, " | ", ar
+            inc bad
 doAssert bad == 0
 echo "setlist: ", known.len, " settings, each on its page"

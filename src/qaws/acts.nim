@@ -365,7 +365,7 @@ proc throughTabs*(d: int) =
   var i = trailAt + d
   while i in 0 .. trail.high and passed(trail[i]): i += d
   if i notin 0 .. trail.high:
-    tell2(if d < 0: "This is the first tab you were in" else: "This is the last tab you were in")
+    tell2(if d < 0: "There is no earlier tab" else: "There is no later tab")
     return
   trailAt = i
   trailing = true
@@ -517,7 +517,7 @@ proc reopen*() =
     if not m.archive[i].auto and inSpace(m.archive[i].space):
       show(m.restore(i))
       return
-  tell2(if prefs.ownPast and m.spaces.len > 1: "Nothing was closed in this space" else: "Nothing was closed")
+  tell2(if prefs.ownPast and m.spaces.len > 1: "No closed tabs in this space" else: "No closed tabs")
 
 proc dropRow*(id: int) =
   undoPoint("Delete")
@@ -649,7 +649,7 @@ proc askSplit*(a, b: int; before = false; down = false) =
   if m.join(a, b, before, down):
     for p in panes(): wake(p)
     changed()
-  else: tell2("A split holds four tabs at most")
+  else: tell2("Split view holds up to four tabs")
 
 proc splitWith*(down = false) =
   ## Opens the active tab side by side with the last used one.
@@ -947,7 +947,7 @@ proc readLater*() =
   if a == 0 or not rowUrl(a).startsWith("http"): return
   for x in m.later:
     if x.url == rowUrl(a) and inSpace(x.space):
-      tell2("It is in your reading list already")
+      tell2("Already in your reading list")
       return
   laterFor = a
   tell(a, "tell", """{"t":"reader"}""")
@@ -966,7 +966,7 @@ proc keepLater(id: int; j: JsonNode) =
       true)
   m.later.insert(e, 0)
   changed()
-  tell2("Kept to read later", proc () = (onTop = pnLibrary; libTab = ltLater; libAll = private), "Show")
+  tell2("Saved to the reading list", proc () = (onTop = pnLibrary; libTab = ltLater; libAll = private), "Show")
 
 proc openLater*(i: int) =
   if i notin 0 .. m.later.high: return
@@ -1032,7 +1032,7 @@ proc refreshFeed*(folder: int; url = ""; tries = 0) =
       if not m.has(folder): return
       var items: seq[FeedItem]
       var marks: Table[string, string]
-      if j.value.status == 200:
+      if j.value.status == 200 and j.value.body.len <= 5_000_000:
         if forge.len > 0 and not forge.endsWith(".atom"):
           for x in forgeOf(j.value.body):
             items.add (x.title, x.url)
@@ -1052,7 +1052,7 @@ proc refreshFeed*(folder: int; url = ""; tries = 0) =
       elif tries == 0 and j.value.status == 200 and feedIn(j.value.body, at).len > 0: refreshFeed(folder, feedIn(j.value.body, at), 1)
       else:
         withRow(m, folder, r):
-          if r.fed == 0: tell2(if j.value.status in [403, 429]: "That site asks to wait a while" elif j.value.status == 404: "There is nothing at that address" else: "No feed was found at that address")
+          if r.fed == 0: tell2(if j.value.status in [403, 429]: "The site asks to try again later" elif j.value.status == 404: "Nothing was found at this address" else: "No feed was found at this address")
           r.fed = nowSec())
 
 proc newLive*(address: string) =
@@ -1077,18 +1077,18 @@ proc openFolder*(id: int) =
     let r = m.spaces[w.space].pinned[k]
     if r.folder: continue
     if n < 5: (wake(r.id); setActive(r.id, false); inc n) else: inc left
-  if left > 0: tell2(trn(left, "{n} more opens when you go to it", "{n} more open when you go to them"))
+  if left > 0: tell2(trn(left, "{n} more loads when you open it", "{n} more load when you open them"))
   changed()
 
 proc tidyTabs*() =
   ## Groups today's tabs by site and closes duplicates.
-  undoPoint("Tidy Today's Tabs")
+  undoPoint("Sort Today's Tabs by Site")
   let was = m.cur.today
   let (same) = m.tidy(m.at)
   for id in same: closeRow(id, quiet = true)
   changed()
   let sp = m.cur.id
-  tell2(if same.len > 0: trn(same.len, "Tidy. {n} tab open twice closed", "Tidy. {n} tabs open twice closed") else: tr("Tidy: each site's tabs together"), proc () =
+  tell2(if same.len > 0: trn(same.len, "Sorted by site. {n} duplicate closed", "Sorted by site. {n} duplicates closed") else: tr("Tabs sorted by site"), proc () =
     for i in 0 ..< m.spaces.len:
       if m.spaces[i].id == sp and same.len == 0: m.spaces[i].today = was
     if same.len > 0: comeBack(same)
@@ -1197,7 +1197,7 @@ proc freeMemory*(but: HashSet[int]): int {.discardable.} =
   for id in l:
     keepState(id)
     sleepTab(id)
-    whySlept[id] = "You freed memory"
+    whySlept[id] = "Memory was freed"
     inc result
 
 proc restTabs*() =
@@ -1216,7 +1216,7 @@ proc restTabs*() =
     if held: continue
     keepState(awake[i][1])
     sleepTab(awake[i][1])
-    whySlept[awake[i][1]] = "Qaws was left"
+    whySlept[awake[i][1]] = "Qaws was in the background"
 
 # ---- action list ---------------------------------------------------------------------------------------
 
@@ -1237,16 +1237,16 @@ const Acts*: seq[Act] = @[
   (acReopen, "Reopen Closed Tab", "undo-2", "Ctrl+Shift+T", "restore undo"), (acClose, "Close Tab", "x", "Ctrl+W", ""),
   (acPin, "Pin Tab", "pin", "Ctrl+D", "unpin"), (acFavorite, "Add to Favorites", "star", "", "remove"),
   (acDuplicate, "Duplicate Tab", "copy", "", ""), (acReload, "Reload", "rotate-cw", "Ctrl+R", "refresh"),
-  (acHardReload, "Reload Without the Cache", "rotate-cw", "Ctrl+Shift+R", "force refresh"),
-  (acSide, "Show or Hide the Sidebar", "panel-left", "Ctrl+S", "compact mode"),
-  (acSplit, "Split View", "columns-2", "Ctrl+\\", "side by side"), (acSplitDown, "Split View, One Over the Other", "rows-2", "Ctrl+Shift+\\", ""),
-  (acUnsplit, "Leave the Split", "maximize-2", "", ""), (acNextPane, "Next Page of the Split", "columns-2", "F6", "pane focus other side"), (acReader, "Reader", "book-open", "Ctrl+Alt+R", "read article"),
+  (acHardReload, "Reload Without Cache", "rotate-cw", "Ctrl+Shift+R", "force refresh"),
+  (acSide, "Show or Hide Sidebar", "panel-left", "Ctrl+S", "compact mode"),
+  (acSplit, "Split View", "columns-2", "Ctrl+\\", "side by side"), (acSplitDown, "Split View, Stacked", "rows-2", "Ctrl+Shift+\\", ""),
+  (acUnsplit, "Leave Split View", "maximize-2", "", ""), (acNextPane, "Next Page in Split View", "columns-2", "F6", "pane focus other side"), (acReader, "Reader", "book-open", "Ctrl+Alt+R", "read article"),
   (acFind, "Find on Page", "search", "Ctrl+F", ""), (acDesktop, "Desktop Site", "monitor", "Ctrl+Shift+D", "mobile tablet"),
-  (acTranslate, "Translate Page", "languages", "", "language arabic english"), (acPip, "Video in a Small Window", "picture-in-picture-2", "", "pip"),
-  (acShot, "Screenshot of the Whole Page", "camera", "Ctrl+Shift+E", "capture picture"), (acPdf, "Save as PDF", "file-text", "", ""),
+  (acTranslate, "Translate Page", "languages", "", "language arabic english"), (acPip, "Picture in Picture", "picture-in-picture-2", "", "pip"),
+  (acShot, "Full Page Screenshot", "camera", "Ctrl+Shift+E", "capture picture"), (acPdf, "Save as PDF", "file-text", "", ""),
   (acPrint, "Print", "printer", "Ctrl+P", ""), (acShare, "Share", "share-2", "", "send"), (acCopy, "Copy Link", "link", "Ctrl+Shift+C", "url address"),
-  (acStyle, "This Site's Own Style", "paintbrush", "", "boost theme css dark zap"), (acBlock, "Ads on This Site", "shield", "", "blocker allow"),
-  (acTop, "Back to the Top", "chevron-up", "", "scroll"), (acZoomIn, "Zoom In", "plus", "Ctrl+=", "larger"),
+  (acStyle, "Style for This Site", "paintbrush", "", "boost theme css dark zap"), (acBlock, "Ad Blocking on This Site", "shield", "", "blocker allow"),
+  (acTop, "Scroll to Top", "chevron-up", "", "scroll"), (acZoomIn, "Zoom In", "plus", "Ctrl+=", "larger"),
   (acZoomOut, "Zoom Out", "search", "Ctrl+-", "smaller"), (acZoomReset, "Zoom to 100%", "search", "Ctrl+0", ""),
   (acArchive, "Archive", "archive", "", "closed tabs"), (acHistory, "History", "history", "Ctrl+H", ""),
   (acDownloads, "Downloads", "download", "Ctrl+J", "files"), (acPasswords, "Passwords", "key-round", "", "logins"),
@@ -1255,40 +1255,40 @@ const Acts*: seq[Act] = @[
   (acNewSpace, "New Space", "layers", "", ""), (acNewFolder, "New Folder", "folder-plus", "", ""),
   (acClear, "Clear Today's Tabs", "archive", "", "close all"), (acSleepAll, "Free Memory", "moon", "", "sleep tabs"),
   (acDark, "Light or Dark", "sun", "", "theme night mode"), (acFull, "Full Screen", "maximize-2", "F11", ""),
-  (acSpaces, "Every Space at Once", "layout-grid", "Ctrl+Shift+A", "overview all tabs"), (acTidy, "Tidy Today's Tabs", "layers", "", "sort group duplicates"),
+  (acSpaces, "Space Overview", "layout-grid", "Ctrl+Shift+A", "overview all tabs"), (acTidy, "Sort Today's Tabs by Site", "layers", "", "sort group duplicates"),
   (acLater, "Read Later", "coffee", "Ctrl+Shift+L", "save offline reading list"), (acLaterList, "Reading List", "book-open", "", "later saved offline"),
   (acAsk, "Ask About This Page", "sparkles", "Ctrl+Shift+K", "ai chatgpt claude summarize"), (acLive, "New Live Folder", "newspaper", "", "rss feed news"),
   (acEasel, "New Easel", "palette", "", "draw sketch whiteboard board"), (acEasels, "Easels", "palette", "", "drawings"),
   (acCapture, "Capture to an Easel", "camera", "", "screenshot draw annotate"), (acSource, "Page Source", "code", "", "html view"),
   (acSpeed, "Speed Test", "gauge", "", "fast slow memory benchmark measure"), (acTips, "Tips and Gestures", "sparkles", "", "help how gestures"),
-  (acRecents, "Recent Tabs", "history", "Ctrl+Alt+Tab", "switcher last used switch"), (acTabBack, "Tab You Were In Before", "undo-2", "Ctrl+Alt+Up", "previous back through tabs"),
-  (acTabForward, "Tab You Were In After", "corner-down-left", "Ctrl+Alt+Down", "next forward through tabs"), (acUndo, "Undo in the Sidebar", "undo-2", "", "back move close rename"),
-  (acAwake, "What Is Awake", "battery-charging", "", "task manager memory sleep tabs"), (acRules, "Rules for Links", "route", "", "air traffic control space routing"),
+  (acRecents, "Recent Tabs", "history", "Ctrl+Alt+Tab", "switcher last used switch"), (acTabBack, "Back to the Previous Tab", "undo-2", "Ctrl+Alt+Up", "previous back through tabs"),
+  (acTabForward, "Forward to the Next Tab", "corner-down-left", "Ctrl+Alt+Down", "next forward through tabs"), (acUndo, "Undo Sidebar Change", "undo-2", "", "back move close rename"),
+  (acAwake, "Awake Tabs", "battery-charging", "", "task manager memory sleep tabs"), (acRules, "Link Rules", "route", "", "air traffic control space routing"),
   (acDevices, "Tabs on Your Other Devices", "smartphone", "", "sync phone tablet handoff send"), (acSendTo, "Send Tab to a Device", "send", "", "sync phone tablet"),
-  (acOutline, "Page's Contents", "list", "", "outline headings table of contents jump"), (acMarkdown, "Copy Page as Markdown", "clipboard-list", "", "text article"),
-  (acLinkMd, "Copy Link as Markdown", "link", "", "url title"), (acPart, "Picture of a Part", "scan", "", "capture crop region screenshot"),
+  (acOutline, "Page Outline", "list", "", "outline headings table of contents jump"), (acMarkdown, "Copy Page as Markdown", "clipboard-list", "", "text article"),
+  (acLinkMd, "Copy Link as Markdown", "link", "", "url title"), (acPart, "Area Screenshot", "scan", "", "capture crop region screenshot"),
   (acRepair, "Repair This Site", "wrench", "", "fix broken reload reset clear"),
-  (acSeen, "Open as Another Browser...", "globe", "", "user agent chrome edge safari firefox identity unsupported not supported browser"), (acDarkSites, "Dark for Every Site", "moon", "", "adaptive night mode force"),
-  (acPlaying, "What Is Playing", "volume-2", "", "media sound tabs music"), (acPauseAll, "Pause Everything", "pause", "", "stop media mute sound"),
-  (acGiveSpace, "This Space as a File...", "share-2", "", "export share space"), (acPasteLinks, "Open Links From the Clipboard", "clipboard-paste", "", "import list urls"),
-  (acSelect, "Choose Several Tabs", "check-check", "", "select multiple move close share"), (acDev, "For Developers", "code", "", "user scripts terminal command qaws mcp"),
-  (acCompact, "Closer Rows in the Sidebar", "rows-3", "", "compact density"), (acKeepAwake, "Keep This Tab Awake", "coffee", "", "never sleep"), (acHear, "Search by Voice", "mic", "", "speak dictate microphone"),
+  (acSeen, "Open as Another Browser...", "globe", "", "user agent chrome edge safari firefox identity unsupported not supported browser"), (acDarkSites, "Dark Mode for All Sites", "moon", "", "adaptive night mode force"),
+  (acPlaying, "Now Playing", "volume-2", "", "media sound tabs music"), (acPauseAll, "Pause All", "pause", "", "stop media mute sound"),
+  (acGiveSpace, "Export This Space...", "share-2", "", "export share space"), (acPasteLinks, "Open Links From the Clipboard", "clipboard-paste", "", "import list urls"),
+  (acSelect, "Select Tabs", "check-check", "", "select multiple move close share"), (acDev, "Developer Tools", "code", "", "user scripts terminal command qaws mcp"),
+  (acCompact, "Compact Sidebar", "rows-3", "", "compact density"), (acKeepAwake, "Keep This Tab Awake", "coffee", "", "never sleep"), (acHear, "Voice Search", "mic", "", "speak dictate microphone"),
   (acCheckSignIn, "Sign In to This Network", "wifi", "", "captive portal hotel wifi login"),
   (acScan, "Scan a QR Code", "scan-qr-code", "", "camera barcode reader"), (acQr, "Show as QR Code", "qr-code", "", "send to phone page link code"),
   (acHome, "Add to Home Screen", "house-plus", "", "shortcut install web app pwa icon"), (acFilms, "Video on This Device", "monitor-play", "", "drm hdcp widevine codec h264 check test protected film"),
   (acPlaces, "Addresses", "contact", "", "autofill form name phone"),
-  (acBring, "Bring Passwords...", "key-round", "", "import csv chrome firefox edge bitwarden logins"),
+  (acBring, "Import Passwords...", "key-round", "", "import csv chrome firefox edge bitwarden logins"),
   (acDefault, "Make Qaws the Default Browser", "check", "", ""), (acSettings, "Settings", "settings", "Ctrl+,", "preferences options")]
 
 const PageTools*: seq[tuple[kind: ActKind; name, icon: string]] = @[
   ## Page actions for the site card (the first `CardTools`) and for the toolbar.
   (acReader, "Reader", "book-open"), (acNotes, "Notes", "notebook-pen"), (acLater, "Later", "coffee"), (acAsk, "Ask", "sparkles"),
-  (acCapture, "Draw", "pen"), (acPip, "Small Video", "picture-in-picture-2"), (acShot, "Picture", "camera"), (acShare, "Share", "share-2"),
+  (acCapture, "Draw", "pen"), (acPip, "Small Video", "picture-in-picture-2"), (acShot, "Screenshot", "camera"), (acShare, "Share", "share-2"),
   (acFind, "Find", "search"), (acPdf, "PDF", "file-text"), (acPrint, "Print", "printer"), (acSource, "Source", "code"),
-  (acOutline, "Contents", "list"), (acPart, "Part", "scan"), (acMarkdown, "Markdown", "clipboard-list"), (acSendTo, "Send", "send"),
+  (acOutline, "Outline", "list"), (acPart, "Area", "scan"), (acMarkdown, "Markdown", "clipboard-list"), (acSendTo, "Send", "send"),
   (acQr, "QR Code", "qr-code"), (acHome, "To Home", "house-plus"), (acSplit, "Split View", "columns-2"), (acFull, "Full Screen", "maximize-2"),
   # toolbar only
-  (acTranslate, "Translate Page", "languages"), (acDesktop, "Desktop Site", "monitor"), (acSpaces, "Every Space", "layout-grid")]
+  (acTranslate, "Translate Page", "languages"), (acDesktop, "Desktop Site", "monitor"), (acSpaces, "All Spaces", "layout-grid")]
 
 const CardTools* = 20
 
@@ -1366,7 +1366,7 @@ proc pauseAll*() =
     if l.media.playing:
       tell(id, "media", "pause")
       inc n
-  tell2(if n == 0: tr("Nothing plays now") else: trn(n, "{n} tab paused", "{n} tabs paused"))
+  tell2(if n == 0: tr("Nothing is playing") else: trn(n, "{n} tab paused", "{n} tabs paused"))
 
 type Film* = object
   ## Video state of a tab, reported by its page.
@@ -1401,7 +1401,7 @@ proc keepAwake*(id: int) =
   ## Keeps tab `id` always awake, or not.
   withRow(m, id, r):
     r.awake = not r.awake
-    tell2(if r.awake: "This tab stays awake" else: "This tab sleeps like the others")
+    tell2(if r.awake: "This tab stays awake" else: "This tab can sleep again")
     changed()
 
 var portalAt = -10_000_000
@@ -1452,7 +1452,7 @@ proc act*(k: ActKind) =
       sideFloat = false
       if not prefs.side and prefs.away == 1 and not prefs.saidSide:
         prefs.saidSide = true
-        tell2("Its button is at the page's upper corner now, or draw it in from the edge", proc () = act(acSide), "Bring It Back")
+        tell2("Show it again with the button in the top corner, or swipe from the edge", proc () = act(acSide), "Bring Back")
       prefsChanged()
   of acSplit: splitWith()
   of acSplitDown: splitWith(down = true)
@@ -1467,7 +1467,7 @@ proc act*(k: ActKind) =
   of acDesktop:
     if a > 0:
       setDesktop(a, not isDesktop(a))
-      tell2(if isDesktop(a): "This site sees a computer" elif smallScreen: "This site sees a phone" else: "This site sees a tablet")
+      tell2(if isDesktop(a): "Showing the desktop site" elif smallScreen: "Showing the mobile site" else: "Showing the tablet site")
   of acTranslate:
     siteCard = true
     if langs.len == 0: ask("langs")
@@ -1484,7 +1484,7 @@ proc act*(k: ActKind) =
     let h = hostOf(rowUrl(a))
     if h.len > 0:
       spare(h, h notin prefs.spared)
-      tell2(if h in prefs.spared: tr("Ads are let be on") & " " & h else: tr("Ads are kept out of") & " " & h)
+      tell2(if h in prefs.spared: tr("Ads are allowed on") & " " & h else: tr("Ads are blocked on") & " " & h)
   of acArchive: openLib(ltArchive)
   of acHistory: openLib(ltHistory)
   of acDownloads: openLib(ltDownloads)
@@ -1508,7 +1508,7 @@ proc act*(k: ActKind) =
   of acClear: clearTabs()
   of acSleepAll:
     let n = freeMemory(panes().toHashSet)
-    tell2(if n == 0: tr("Every tab out of sight is asleep already") else: trn(n, "{n} tab put to sleep", "{n} tabs put to sleep"))
+    tell2(if n == 0: tr("All other tabs are asleep already") else: trn(n, "{n} tab put to sleep", "{n} tabs put to sleep"))
   of acDuplicate:
     if a > 0: newTab(rowUrl(a), under = a)
   of acDark:
@@ -1575,7 +1575,7 @@ proc act*(k: ActKind) =
   of acPart:
     if a > 0:
       siteCard = false
-      tell(a, "tell", $(%*{"t": "part", "words": tr("Draw round a part, or press a block")}))
+      tell(a, "tell", $(%*{"t": "part", "words": tr("Drag to select an area, or tap an element")}))
   of acRepair:
     if a > 0: repairOn = true
   of acSeen:
@@ -1584,14 +1584,14 @@ proc act*(k: ActKind) =
     prefs.darkSites = not prefs.darkSites
     prefsChanged()
     tellDark()
-    tell2(if prefs.darkSites: "Light sites turn dark while Qaws is dark" else: "Every site has its own colors")
+    tell2(if prefs.darkSites: "Light sites are shown in dark mode while Qaws is dark" else: "Sites use their own colors")
   of acPlaying: playingOn = true
   of acPauseAll: pauseAll()
   of acGiveSpace:
     if onGive != nil: onGive(m.at)
   of acPasteLinks:
     let n = if onLinks != nil: onLinks(getClipboardText()) else: 0
-    if n == 0: tell2("There are no links on the clipboard") elif n > 1: tell2(trn(n, "{n} link in a folder of its own", "{n} links in a folder of their own"))
+    if n == 0: tell2("No links on the clipboard") elif n > 1: tell2(trn(n, "{n} link added in a new folder", "{n} links added in a new folder"))
   of acSelect:
     choosing = not choosing
     chosen.clear()
@@ -1611,7 +1611,7 @@ proc act*(k: ActKind) =
     if a > 0 and hostOf(rowUrl(a)).len > 0: qrOn = true
   of acHome:
     if a > 0 and hostOf(rowUrl(a)).len > 0:
-      if hasEngine and ask("homes").len == 0: tell2("This home screen takes no icons from apps")
+      if hasEngine and ask("homes").len == 0: tell2("This home screen does not support shortcuts")
       else: tell(a, "tell", """{"t":"home"}""")
   of acFilms: filmOn = true
   of acBring: bringOn = true
@@ -1681,7 +1681,7 @@ proc hush*(id: int) =
     if asks[i].id > 0 and asks[i].kind in ["alert", "confirm", "text", "leave", "popup", "redirect"] and tabOf(asks[i].j{"k"}.getStr) == id:
       answer(asks[i].id, %*{"ok": asks[i].kind == "leave", "yes": asks[i].kind == "leave"})
       asks.delete(i)
-  tell2("This page's messages are off till you load it again")
+  tell2("Messages of this page are blocked until you reload it")
 
 proc quieted(id: int; kind: string; n: int): bool =
   ## Answers dialog `n` of a muted page automatically.
@@ -1888,12 +1888,12 @@ proc said(event: string; j: JsonNode) =
                             words: j{"words"}.getInt, rtl: j{"rtl"}.getBool, url: rowUrl(id))
         if reader.html.len < 200:
           onTop = pnNone
-          tell2("This page has no article to read")
+          tell2("No article found on this page")
     of "popped":
       if j{"ok"}.getBool: popped(id, j{"w"}.getInt, j{"h"}.getInt, j{"auto"}.getBool)
       else:
         popAsked = (0, 0)
-        if not j{"auto"}.getBool: tell2("There is no video to put in a small window here")
+        if not j{"auto"}.getBool: tell2("No video found on this page")
     of "far":
       let l = live(id)
       if l != nil:
@@ -1915,8 +1915,8 @@ proc said(event: string; j: JsonNode) =
         tell2("This page is too long for the clipboard")
       elif t.len > 0:
         putClipboardText(t)
-        tell2("The page is on the clipboard as Markdown")
-      else: tell2("There is no text on this page")
+        tell2("Page copied as Markdown")
+      else: tell2("No text on this page")
     of "film": films[id] = Film(asked: films.getOrDefault(id).asked, rate: j{"rate"}.getFloat(1), live: j{"live"}.getBool, has: j{"has"}.getBool, words: j{"words"}.getBool, at: j{"at"}.getFloat, long: j{"of"}.getFloat, since: ui.now)
     of "tonote":
       noteAdds.add (0, j{"text"}.getStr, (if privateRow(id): "" else: rowUrl(id)), j{"title"}.getStr)
@@ -2041,7 +2041,7 @@ proc said(event: string; j: JsonNode) =
     if j{"tapped"}.getBool:
       asks.add Asked(kind: "app", j: j, at: ui.now)
   of "openurl": newTab(j{"url"}.getStr)
-  of "noapp": tell2("No app here opens this")
+  of "noapp": tell2("No app can open this")
   of "toobig":
     # large image: its own app shows it better
     if id > 0:
@@ -2114,7 +2114,7 @@ proc said(event: string; j: JsonNode) =
     if id notin panes(): answer(n, %*{"ok": false})
     else:
       busyAsks.add (n, ui.now)
-      tell2("This page is busy and does not answer", proc () = answer(n, %*{"ok": true}), "Stop It")
+      tell2("This page is not responding", proc () = answer(n, %*{"ok": true}), "Stop It")
   of "gone":
     if pip.id == id:
       layOver(id, false)
@@ -2125,7 +2125,7 @@ proc said(event: string; j: JsonNode) =
       if fellEarly == 2:
         prefs.locked = false
         prefsChanged()
-        tell2("This device does not run pages in locked processes: Qaws uses ordinary ones the next time it opens")
+        tell2("Isolated processes do not work on this device. Qaws uses normal ones after a restart")
         return
     # The page process was killed or crashed. A hidden tab just becomes a sleeping tab. A visible one is reloaded at the
     # same position, unless it crashed twice within a minute. Then it waits for the user.
@@ -2136,7 +2136,7 @@ proc said(event: string; j: JsonNode) =
       if id notin panes() and id != peeked.id: l.gone = false
       elif not again:
         l.gone = false
-        if j{"how"}.getStr == "crash": tell2("This page stopped, and was loaded again")
+        if j{"how"}.getStr == "crash": tell2("This page crashed and was reloaded")
       ui.redraw = true
   of "filed":
     # the tab only started a download, so close it
@@ -2155,7 +2155,7 @@ proc said(event: string; j: JsonNode) =
       let old = if had >= 0: downs[had] else: Down()
       downs.insert(Down(id: n, at: ui.now, since: ui.now, private: privateRow(activeId())), 0)
       at = 0
-      if had >= 0: tell2("You downloaded this before. It comes once more", proc () = onOpenDown(old), "Open That One")
+      if had >= 0: tell2("You already have this file. Downloading it again", proc () = onOpenDown(old), "Open It")
       else: tell2(tr("Downloading") & " " & j{"name"}.getStr, proc () = openLib(ltDownloads), "Show")
     template d: untyped = downs[at]
     d.name = j{"name"}.getStr
@@ -2187,7 +2187,7 @@ proc said(event: string; j: JsonNode) =
     if d.state == "done":
       let x = d
       tell2(tr("Downloaded") & " " & d.name, proc () = onOpenDown(x), "Open")
-    elif d.state == "failed": tell2(tr("Not downloaded:") & " " & d.name, proc () = openLib(ltDownloads), "Show")
+    elif d.state == "failed": tell2(tr("Download failed:") & " " & d.name, proc () = openLib(ltDownloads), "Show")
   of "downlost":
     for i in 0 ..< downs.len:
       if downs[i].id == j{"id"}.getInt:
@@ -2198,9 +2198,9 @@ proc said(event: string; j: JsonNode) =
       if d.uri == j{"uri"}.getStr: d.state = "missing"
     dirtyDowns = max(1, ui.now)
     tell2("The file was moved or deleted")
-  of "nofolder": tell2("No file manager here can open the folder")
-  of "installthere": tell2("Install it from the folder")
-  of "allowinstall": tell2("Allow Qaws to install apps, then press the file again")
+  of "nofolder": tell2("No file manager can open the folder")
+  of "installthere": tell2("Open the file in your Downloads folder to install it")
+  of "allowinstall": tell2("Allow Qaws to install apps, then tap the file again")
   of "snap":
     if noteSnap > 0:
       noteAdds.add (noteSnap, "", "", "")
@@ -2251,11 +2251,11 @@ proc said(event: string; j: JsonNode) =
   of "addon":
     case j{"did"}.getStr
     of "in": 
-      if j{"name"}.getStr != "Qaws": tell2(j{"name"}.getStr & " " & tr("is in"))
-    of "out": tell2(j{"name"}.getStr & " " & tr("was taken out"))
+      if j{"name"}.getStr != "Qaws": tell2(j{"name"}.getStr & " " & tr("is installed"))
+    of "out": tell2(j{"name"}.getStr & " " & tr("was removed"))
     of "updated": tell2(j{"name"}.getStr & " " & tr("was updated"))
-    of "newest": tell2("It is the newest already")
-    of "stopped": tell2("Add-ons stopped working", proc () = ask("ext.restart"), "Start again")
+    of "newest": tell2("Already up to date")
+    of "stopped": tell2("Add-ons stopped working", proc () = ask("ext.restart"), "Restart")
     of "failed":
       let c = j{"code"}.getInt
       if c != -100:
@@ -2295,12 +2295,12 @@ proc said(event: string; j: JsonNode) =
   of "logins":
     loginsChanged = true
     let s = j{"saved"}.getStr
-    if s.len > 0: tell2(tr("Password kept for") & " " & hostOf(s))
+    if s.len > 0: tell2(tr("Password saved for") & " " & hostOf(s))
   of "places":
     placesChanged = true
-    if j{"saved"}.getBool: tell2("Address kept")
+    if j{"saved"}.getBool: tell2("Address saved")
   of "homeput":
-    if not j{"ok"}.getBool: tell2("This home screen takes no icons from apps")
+    if not j{"ok"}.getBool: tell2("This home screen does not support shortcuts")
   of "brought", "broughtin":
     if onBring != nil: onBring(event, j)
   of "reads": directTouch = prefs.touch or j{"on"}.getBool
@@ -2322,6 +2322,7 @@ proc said(event: string; j: JsonNode) =
       let ok = if j{"ok"}.getBool: 1 else: -1
       if j{"what"}.getStr == "film": (filmCheck.film = ok; filmCheck.filmWhy = j{"why"}.getStr)
       else: (filmCheck.key = ok; filmCheck.keyWhy = j{"why"}.getStr)
+    elif j{"t"}.getStr == "icon": keepIcon(j{"u"}.getStr, "", j{"data"}.getStr)
     elif j{"t"}.getStr == "badrules": troubles.add "rules: " & j{"why"}.getStr
     elif j{"t"}.getStr == "badstyle": troubles.add "style " & j{"site"}.getStr & ": " & j{"why"}.getStr
   of "trouble":
@@ -2399,7 +2400,7 @@ proc powerTend() =
   if now == lowPower: return
   lowPower = now
   tellEngine(isDark())
-  if now and prefs.saver == 0: tell2("The battery is low: Qaws does less in the background")
+  if now and prefs.saver == 0: tell2("Battery saver is on. Qaws does less in the background")
 
 proc awakeMost*(): int =
   ## Max awake tabs: from the settings or the device memory.
@@ -2447,7 +2448,7 @@ proc tend*() =
     if which != 0:
       keepState(which)
       sleepTab(which)
-      whySlept[which] = "Others were used after it"
+      whySlept[which] = "Too many awake tabs"
   # refresh live folders every 30 minutes, one at a time
   if feedsAsked.len == 0 and not ui.paused and not lowPower:
     let t = nowSec()

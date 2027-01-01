@@ -10,7 +10,9 @@ var
   found: seq[Found]
   foundFor = "\0"
   foundOf = 0
+  gathered = ""               ## text `found` was built for
   pick = 0
+  moved = false               ## the user chose the row with the arrow keys
   hints: seq[string]
   hintsFor = ""
   hintJob: Job[HttpResponse]
@@ -83,7 +85,7 @@ proc askRates(again = 0) =
   ratesJob = fetch(RatesAt[again], timeoutSec = 12, onDone = proc () =
     let a = ratesJob.value
     ratesJob = nil
-    let r = if a.status == 200: ratesOf(a.body) else: initTable[string, float]()
+    let r = if a.status == 200 and a.body.len < 1_000_000: ratesOf(a.body) else: initTable[string, float]()
     if r.len > 20:
       rates = r
       ratesDay = today
@@ -92,6 +94,11 @@ proc askRates(again = 0) =
       foundFor = "\0"
       ui.redraw = true
     elif again < RatesAt.high: askRates(again + 1))
+
+proc refind() =
+  ## Builds the results again, at once.
+  foundFor = "\0"
+  gathered = "\1"
 
 proc canHear*(): bool = ask("hears") == "1"
 
@@ -117,7 +124,7 @@ proc heard*(j: JsonNode) =
     pick = 0
   if j{"end"}.getBool:
     hearing = false
-    if t.len == 0 and j{"why"}.getStr.len > 0: tell2("Nothing was heard")
+    if t.len == 0 and j{"why"}.getStr.len > 0: tell2("No speech detected")
   ui.redraw = true
 
 proc askHints(q: string) =
@@ -136,7 +143,7 @@ proc askHints(q: string) =
   var j: Job[HttpResponse]
   j = job(proc (): HttpResponse {.gcsafe.} = httpRequest("GET", searchUrl(Engine(url: u), w), timeoutSec = 6),
     onDone = proc () =
-      if j.value.status == 200:
+      if j.value.status == 200 and j.value.body.len < 500_000:
         hints = hintsOf(j.value.body)
         hintsFor = asked
         foundFor = "\0", key = "qaws:hints", debounce = 110)
@@ -248,7 +255,7 @@ proc gather(q: string) =
         (if words.len >= 4 and (a.name.toLowerAscii.startsWith(words.toLowerAscii) or tr(a.name).startsWith(words)): 110.0 else: 0.0))
     for i, x in AllSettings:
       # already listed as a command
-      if x.title == "Bring Passwords...": continue
+      if x.title == "Import Passwords...": continue
       let f = settingFits(sq, x)
       if f > 0: found.add Found(kind: fkSetting, title: x.title, detail: SetTabs[x.tab], icon: "settings", id: i, score: f * 3.4 + picks.known(words, "set:" & x.title) +
         (if words.toLowerAscii == x.title.toLowerAscii.strip(chars = {'.'}) or words == tr(x.title) or (words.len >= 10 and x.title.toLowerAscii.startsWith(words.toLowerAscii)): 90.0 else: 0.0))
@@ -341,7 +348,7 @@ proc take(f: Found; behind: bool) =
     siteNow = site2Of(f.detail)
     barText = ""
     typed = false
-    foundFor = "\0"
+    refind()
     pick = 0
   of fkEmoji:
     putClipboardText(f.detail)
@@ -385,8 +392,9 @@ proc drawBar*() =
     return
   let id = idOfLabel("qaws", "bar")
   if barFresh:
-    foundFor = "\0"
+    refind()
     pick = 0
+    moved = false
     typed = false
     typedAt = 0
     hints.setLen(0)
@@ -405,12 +413,27 @@ proc drawBar*() =
   if ui.composing.len > 0 and ui.focus == fieldId: typed = true
   let q = wordsNow()
   let ask = if typed or barFor == 0: q else: ""       # editing a URL: show the default list until the user types
-  if ask != foundFor or foundOf != m.spaces.len:
-    let keep = if ask == foundFor: pick else: 0
+  var gone = false                                    # a listed tab was closed or archived
+  for f in found:
+    if f.kind in {fkTab, fkFav, fkPinned} and not m.has(f.id): gone = true
+  # New results for the same text, like search suggestions, wait while a finger is down: the rows would move under it.
+  let holds = ask == gathered and not gone and (ui.mouseDown or ui.pressed or ui.released)
+  if holds and ask != foundFor: wakeIn(50)
+  elif ask != foundFor or foundOf != m.spaces.len or gone:
+    let chosen = if moved and ask == gathered and pick in 0 ..< found.len: found[pick] else: Found()
     foundFor = ask
+    gathered = ask
     foundOf = m.spaces.len
     gather(ask)
-    pick = keep
+    # No row is selected until the user types or moves: when editing an address, and on a phone.
+    pick = if not typed and ((barFor != 0 and barText.len > 0) or (phoneNow and ask.len == 0 and siteNow.url.len == 0)): -1 else: 0
+    moved = false
+    if chosen.title.len > 0:
+      for i, f in found:
+        if f.kind == chosen.kind and f.id == chosen.id and f.title == chosen.title and f.detail == chosen.detail:
+          pick = i
+          moved = true
+          break
     if typed: typedAt = ui.now
   if typedAt > 0 and barFor == 0:
     # typing paused and the target is clear: preload it
@@ -438,7 +461,7 @@ proc drawBar*() =
   var leaveSite, enterSite = false
   let icoR = rtl(rect(r.x + dp(20), fy, dp(20), fh), r)
   if siteNow.url.len > 0: drawSite(homeOf(siteNow), "", rect(icoR.x, fy + (fh - dp(20)) div 2, dp(20), dp(20)))
-  elif n > 0 and found[pick].kind in {fkGo, fkHistory, fkTab, fkPinned, fkFav, fkArchive, fkFar} and typed and found[pick].icon notin MakeSigns:
+  elif pick in 0 ..< found.len and found[pick].kind in {fkGo, fkHistory, fkTab, fkPinned, fkFav, fkArchive, fkFar} and typed and found[pick].icon notin MakeSigns:
     let f = found[pick]
     let its = case f.kind
               of fkGo, fkHistory, fkFar: f.detail
@@ -488,7 +511,7 @@ proc drawBar*() =
     # URL keyboard: no auto space after a dot and no autocorrect
     textKeyboard((if siteNow.url.len > 0: kbText else: kbUrl), (if siteNow.url.len > 0: keSearch else: keGo), kcNone)
     accessName(tr("Search or enter an address"))
-    aboveKeys: did = edit(barText, w = fieldW, h = fh - dp(16), hint = (if q.len > 0: "" elif hearing: tr("Listening...") elif siteNow.url.len > 0: tr("What to look for") else: tr("Search, or enter an address")), style = style(size = if low: 1.08 else: 1.2))
+    aboveKeys: did = edit(barText, w = fieldW, h = fh - dp(16), hint = (if q.len > 0: "" elif hearing: tr("Listening...") elif siteNow.url.len > 0: tr("Search words") else: tr("Search or enter an address")), style = style(size = if low: 1.08 else: 1.2))
     if did:
       typed = true
       pick = 0
@@ -506,22 +529,22 @@ proc drawBar*() =
   discard popFrame()
   if leaveSite or (siteNow.url.len > 0 and barText.len == 0 and not typed and canInput() and keyHit(KeyBackspace)):
     siteNow = Site2()
-    foundFor = "\0"
+    refind()
   elif siteNow.url.len > 0 and barText.len == 0: typed = false
   if canInput():
     ui.takesEnter = true
-    if keyHit(KeyEsc) or backPressed(): (if siteNow.url.len > 0: (siteNow = Site2(); foundFor = "\0") else: barOpen = false)
+    if keyHit(KeyEsc) or backPressed(): (if siteNow.url.len > 0: (siteNow = Site2(); refind()) else: barOpen = false)
     elif enterSite or (chipW > 0 and ui.key == KeyTab and keyHit(KeyTab)):
       siteNow = siteNear
       siteNear = Site2()
       barText = ""
       typed = false
-      foundFor = "\0"
+      refind()
       pick = 0
-    elif keyHit(if low: KeyUp else: KeyDown) or (ui.key == KeyTab and keyHit(KeyTab)): pick = if n > 0: (pick + 1) mod n else: 0
-    elif keyHit(if low: KeyDown else: KeyUp): pick = if n > 0: (pick + n - 1) mod n else: 0
+    elif keyHit(if low: KeyUp else: KeyDown) or (ui.key == KeyTab and keyHit(KeyTab)): (pick = (if n > 0: (pick + 1) mod n else: 0); moved = true)
+    elif keyHit(if low: KeyDown else: KeyUp): (pick = (if n > 0: (max(pick, 0) + n - 1) mod n else: 0); moved = true)
     elif keyHit(KeyEnter):
-      if n > 0 and (typed or barText.strip.len == 0 or barFor == 0): take(found[pick], CtrlPressed in ui.mods)
+      if pick in 0 ..< n: take(found[pick], CtrlPressed in ui.mods)
       elif barText.strip.len > 0: take(Found(kind: fkGo, detail: go(barText, prefs.engine, prefs.ownSearch)), false)
       else: barOpen = false
     elif ui.pressed and not mouseIn(r) and takeAnyPress(): barOpen = false

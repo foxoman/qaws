@@ -53,6 +53,7 @@ public final class Qaws {
   static WebExtension.Port back;                  // port to its background script
   static JSONObject config = new JSONObject();    // settings from the app: speed, privacy, texts
   static final HashMap<String, String> kept = new HashMap<String, String>();  // background script data: rules, block
+  static final ArrayList<String> wanted = new ArrayList<>();   // icons requested before the background script was ready
                                                                               // list, scripts
   static final HashMap<Integer, Asked> asked = new HashMap<Integer, Asked>();
   static int nextAsk = 1, nextWindow = 1;
@@ -376,6 +377,7 @@ public final class Qaws {
             @Override public void onDisconnect(WebExtension.Port q) { if (back == q) back = null; }
           });
           synchronized (kept) { for (Map.Entry<String, String> x : kept.entrySet()) if (!x.getKey().equals("block") || !asRuled(x.getValue())) tellBack(x.getValue()); }
+          synchronized (kept) { for (String x : wanted) tellBack(x); wanted.clear(); }
           ui.postDelayed(Qaws::ruleMark, 25000);
         }
       }, "qawsBack");
@@ -667,6 +669,8 @@ public final class Qaws {
             if (!(m instanceof JSONObject)) return;
             JSONObject o = (JSONObject) m;
             try { o.put("k", t.key); } catch (Throwable x) { }
+            // the page changed its colors without a load, for example to dark: measure the top again
+            if (o.optString("t").equals("tone") && t.page != null) t.page.moved(true);
             post("page", o);
           }
           @Override public void onDisconnect(WebExtension.Port q) { if (t.port == q) t.port = null; }
@@ -723,7 +727,7 @@ public final class Qaws {
       default: break;
     }
     JSONArray w = words.optJSONArray(code);
-    String title = w == null ? "This page did not open" : w.optString(0), text = w == null ? "" : w.optString(1);
+    String title = w == null ? "This page could not be opened" : w.optString(0), text = w == null ? "" : w.optString(1);
     String again = words.optString("again", "Try again"), on = words.optString("anyway", "Continue anyway");
     String go = "location.replace(" + JSONObject.quote(url == null ? "" : url).replace("<", "\\u003c") + ")";
     String more = "";
@@ -936,7 +940,10 @@ public final class Qaws {
     if (runtime == null) return;
     GeckoRuntimeSettings s = runtime.getSettings();
     points();
-    s.setPreferredColorScheme(scheme());
+    if (s.getPreferredColorScheme() != scheme()) {
+      s.setPreferredColorScheme(scheme());
+      for (Tab t : tabs.values()) if (t.page != null) t.page.moved(true);       // the page's own message does not come for error pages
+    }
     s.setAllowInsecureConnections(httpsMode());
     s.setJavaScriptEnabled(cfg("js", true));
     s.setWebFontsEnabled(cfg("webfonts", true));
@@ -1103,6 +1110,12 @@ public final class Qaws {
       case "block": case "inject": case "inject.set": case "inject.names": case "visit":
         synchronized (kept) { kept.put(what, key); }
         if (!what.equals("block") || !asRuled(key)) tellBack(key);
+        return;
+      case "icon":
+        try {
+          String m = new JSONObject().put("t", "icon").put("u", key).toString();
+          if (back != null) tellBack(m); else synchronized (kept) { if (wanted.size() < 60) wanted.add(m); }
+        } catch (Throwable x) { }
         return;
       case "hosts": tellBack(key); return;                 // full block list: passed on, not kept in memory
       case "foot": {

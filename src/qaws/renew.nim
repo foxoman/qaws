@@ -37,7 +37,7 @@ proc lookForNewer*(asked = false) =
     let a = j.value
     var n: Newer
     try:
-      if a.status == 200: n = readNewer(a.body, Mine, Home, anywhere = defined(qawsLog))
+      if a.status == 200 and a.body.len < 1_000_000: n = readNewer(a.body, Mine, Home, anywhere = defined(qawsLog))
     except CatchableError: discard
     if a.status in [200, 404]:
       prefs.renewAt = nowSec()
@@ -50,11 +50,11 @@ proc lookForNewer*(asked = false) =
       if asked or prefs.renewSaid != n.version:
         prefs.renewSaid = n.version
         prefsChanged()
-        if not asked: tell2("Qaws " & n.version & " " & tr("is out"), openRenew, "See")
+        if not asked: tell2("Qaws " & n.version & " " & tr("is available"), openRenew, "Show")
       else: prefsChanged()
     else:
       renewing = if a.status in [200, 404]: rsNewest else: rsFailed
-      renewWhy = if a.status in [200, 404]: "" else: tr("GitHub did not answer. Try again later.")
+      renewWhy = if a.status in [200, 404]: "" else: tr("GitHub could not be reached. Try again later.")
     ui.redraw = true)
 
 proc renewTend*() =
@@ -95,8 +95,8 @@ proc renewTold*(j: JsonNode) =
   else:
     renewing = rsFailed
     let w = j{"why"}.getStr
-    renewWhy = if w == "otherkey": tr("That package has a different signature, so it was deleted.")
-               elif w == "older": tr("That package is older than this Qaws, so it was deleted.")
+    renewWhy = if w == "otherkey": tr("The file has a different signature, so it was deleted.")
+               elif w == "older": tr("The file is older than this version of Qaws, so it was deleted.")
                elif w == "damaged": tr("The download was damaged. Try again.") else: tr("The download did not finish. Try again to resume it.")
     troubles.add "renew: " & w
   ui.redraw = true
@@ -111,7 +111,7 @@ proc renewCard*() =
       let ir = rtl(rect(r.x + dp(14), r.y + dp(9), dp(40), dp(40)), r)
       drawMark(float(ir.x) + dpf(20), float(ir.y) + dpf(20), dpf(36), pal.accent)
       say(r.x + dp(68), r.y + dp(10), "Qaws " & newer.version, pal.ink, style(bold = true, size = 1.08), w = r.w - dp(80))
-      say(r.x + dp(68), r.y + dp(32), tr("You have") & " " & Version & "   " & sizeWords(newer.size), pal.soft, style(size = 0.86), w = r.w - dp(80))
+      say(r.x + dp(68), r.y + dp(32), tr("Installed:") & " " & Version & "   " & sizeWords(newer.size), pal.soft, style(size = 0.86), w = r.w - dp(80))
     if newer.notes.len > 0: paragraph(newer.notes, color = pal.soft)
     if renewing == rsComing:
       let r = place(0, dp(30), fill = true)
@@ -124,7 +124,7 @@ proc renewCard*() =
     elif renewing == rsReady:
       row([-1]):
         if button("Install", accent = true, h = dp(46)): ask("renew.install", packed0)
-      paragraph("Android asks once more, then replaces this version. Your tabs and sign-ins stay.", color = pal.soft)
+      paragraph("Android asks for confirmation, then replaces this version. Your tabs and sign-ins are kept.", color = pal.soft)
     else:
       row([-1, -1]):
         if button("Download and Install", accent = true, h = dp(46)): bring()
@@ -134,10 +134,10 @@ proc renewCard*() =
 
 proc renewWords*(): string =
   case renewing
-  of rsLooking: tr("Looking...")
-  of rsNewest: tr("This is the newest")
+  of rsLooking: tr("Checking...")
+  of rsNewest: tr("Up to date")
   of rsFailed: tr("Could not check")
-  of rsFound, rsComing, rsReady: newer.version & " " & tr("is out")
+  of rsFound, rsComing, rsReady: newer.version & " " & tr("is available")
   of rsNone: Version
 
 proc renewed*() =
@@ -160,4 +160,4 @@ proc renewed*() =
   # Migration: ten minutes was the old default, now it depends on the memory. A custom value is kept.
   if was.len > 0 and isNewer("1.4.1", was) and prefs.sleep == 10: prefs.sleep = -1
   prefsChanged()
-  if was.len > 0 and prefs.met: tell2(tr("Qaws is now") & " " & Version, proc () = newTab(Home & "/blob/main/CHANGELOG.md"), "What's New")
+  if was.len > 0 and prefs.met: tell2(tr("Qaws was updated to") & " " & Version, proc () = newTab(Home & "/blob/main/CHANGELOG.md"), "What's New")

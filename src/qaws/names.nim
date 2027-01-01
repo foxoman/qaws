@@ -6,7 +6,7 @@ import std/[strutils, json]
 
 const
   SeenNames* = ["Qaws", "Chrome on Windows", "Chrome on Android", "Edge on Windows", "Safari on a Mac", "Safari on an iPhone",
-                "Firefox on Windows", "Your Own Words"]
+                "Firefox on Windows", "Custom"]
   SeenOwn* = 0
   SeenChrome* = 1
   SeenChromePhone* = 2

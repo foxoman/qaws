@@ -125,7 +125,35 @@ port.onMessage.addListener(m => {
   else if (m.t === "visit") goneTo(m.hosts || []).catch(e => { port.postMessage({ t: "badrules", why: String(e) }); });
   else if (m.t === "inject") inject(m.items || []);
   else if (m.t === "set") settle(m);
+  // a favicon that is not in the app's cache, for example after a restored backup
+  else if (m.t === "icon") iconTurn = iconTurn.then(() => near(m.u) ? "" : draw({ u: m.u, omit: true })).catch(() => "")
+    .then(data => { if (data) port.postMessage({ t: "icon", u: m.u, data }); });
 });
+let iconTurn = Promise.resolve();
+
+// True for addresses on this device or in the local network. A page must not make Qaws request them: the router's page
+// or a printer could react to it.
+function near(u) {
+  let h = "";
+  try { h = new URL(u).hostname.toLowerCase(); } catch (e) { return true; }
+  return !h.includes(".") && !h.includes(":") || /\.(local|internal|home|lan|localhost)$/.test(h) ||
+    /^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./.test(h) || /^\[(::|f[cd]|fe[89ab])/.test(h);
+}
+
+// Reads at most 3 MB. A server could send data forever.
+async function part(r) {
+  const l = [], most = 3e6, from = r.body && r.body.getReader();
+  let n = 0;
+  if (!from) return new Blob();
+  for (;;) {
+    const { done, value } = await from.read();
+    if (done) break;
+    n += value.length;
+    if (n > most) { from.cancel(); return new Blob(); }
+    l.push(value);
+  }
+  return new Blob(l, { type: r.headers.get("content-type") || "" });
+}
 
 // Asks the app for the HDCP level of the device, for films.js.
 let hdcpAsked = 0;
@@ -174,9 +202,9 @@ async function draw(m) {
   if (drawnOnes.has(name)) return drawnOnes.get(name);
   let b = m.blob;
   if (!b) {
-    const r = await fetch(m.u, { credentials: "include" });
+    const r = await fetch(m.u, { credentials: m.omit ? "omit" : "include", signal: AbortSignal.timeout(15000) });
     if (!r.ok) return "";
-    b = await r.blob();
+    b = await part(r);
   }
   if (!b.size || b.size > 3e6 || /^text\/html/i.test(b.type)) return "";
   // some servers send SVG with a wrong type
@@ -218,7 +246,12 @@ async function draw(m) {
   } catch (e) { return ""; }
   finally { URL.revokeObjectURL(at); }
 }
-browser.runtime.onMessage.addListener(m => m.t === "draw" ? draw(m).catch(() => "") : undefined);
+browser.runtime.onMessage.addListener((m, from) => {
+  if (m.t !== "draw") return;
+  // from a page: only its own site may be in the local network
+  const own = (() => { try { return new URL(from.url).host === new URL(m.u).host; } catch (e) { return false; } })();
+  return !m.blob && /^http/.test(m.u) && !own && near(m.u) ? Promise.resolve("") : draw(m).catch(() => "");
+});
 
 // Reads the site search URL from its OpenSearch file.
 async function searches(u) {

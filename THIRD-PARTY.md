@@ -7,7 +7,7 @@
 | **Lucide** icons, some 155 of them, redrawn as lines (`src/qaws/icondata.nim`) | the program | ISC, © Lucide contributors; parts from Feather, MIT, © Cole Bemis |
 | **AdAway's default blocklist** | `src/qaws/blocklist.txt` | CC BY 3.0, https://adaway.org |
 | **Anudeep's blacklist** | `src/qaws/blocklist.txt` | MIT, © Anudeep ND, https://github.com/anudeepND/blacklist |
-| **StevenBlack/hosts** | only when "Update the Ad List" is pressed: fetched to the device | MIT |
+| **StevenBlack/hosts** | only when "Update Block List" is pressed: fetched to the device | MIT |
 | **AdGuard DNS filter**, **OISD**, **URLhaus** (abuse.ch, by way of malware-filter) | only when you add them: fetched to the device | GPL 3.0, OISD's own terms, CC0 |
 | **currency-api** (Fawaz Ahmed) | the day's rates, fetched when an amount is typed | CC0 |
 

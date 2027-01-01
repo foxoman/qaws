@@ -1,0 +1,5 @@
+• Clearer names for buttons, settings and messages
+• Command bar: rows no longer move under your finger
+• Fixed sync after restoring a backup from another device
+• Safer backups, block list updates and favicons
+• Fixes for tips and the tab counter on phones

@@ -74,7 +74,7 @@ final class QawsRenew {
           h.setInstanceFollowRedirects(true);
           if (got > 0) h.setRequestProperty("Range", "bytes=" + got + "-");
           int code = h.getResponseCode();
-          if (code != 200 && code != 206) throw new Exception("the server said " + code);
+          if (code != 200 && code != 206) throw new Exception("server error " + code);
           if (code == 200) got = 0;
           long said = 0;
           try (InputStream in = h.getInputStream(); FileOutputStream o = new FileOutputStream(part, code == 206)) {
@@ -83,6 +83,7 @@ final class QawsRenew {
             while ((k = in.read(b)) > 0) {
               o.write(b, 0, k);
               got += k;
+              if (size > 0 && got > size) { part.delete(); throw new Exception("damaged"); }
               long now = System.currentTimeMillis();
               if (now - said > 200) { said = now; tell("going", got, size, "", ""); }
               if (off) { tell("stopped", got, size, "", ""); return; }
@@ -90,7 +91,7 @@ final class QawsRenew {
           }
         }
         if (!sum(part).equals(sum)) { part.delete(); throw new Exception("damaged"); }
-        if (!part.renameTo(f)) throw new Exception("not kept");
+        if (!part.renameTo(f)) throw new Exception("could not save the file");
         String why = other(c, f);
         if (why.length() > 0) { f.delete(); throw new Exception(why); }
         tell("ready", got, size, "", f.getPath());

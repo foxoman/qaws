@@ -42,7 +42,11 @@ final class QawsServe {
           try {
             final Socket c = s.accept();
             some.execute(() -> { try { one(c); } catch (Throwable x) { } finally { try { c.close(); } catch (Throwable x) { } } });
-          } catch (Throwable x) { if (at == s && s.isClosed()) at = null; }
+          } catch (Throwable x) {
+            if (at == s && s.isClosed()) at = null;
+            // for example too many open files: wait, do not loop at full speed
+            try { Thread.sleep(200); } catch (InterruptedException y) { }
+          }
         }
         some.shutdown();
       }, "qaws command").start();
@@ -69,8 +73,9 @@ final class QawsServe {
     c.setSoTimeout(10000);
     InputStream in = new java.io.BufferedInputStream(c.getInputStream());
     String first = line(in), h, given = "", origin = "", host = "";
-    int size = 0;
+    int size = 0, lines = 0;
     while ((h = line(in)).length() > 0) {
+      if (++lines > 100) throw new Exception("too many headers");
       String l = h.toLowerCase();
       if (l.startsWith("authorization: bearer ")) given = h.substring(22).trim();
       else if (l.startsWith("content-length:")) size = Integer.parseInt(h.substring(15).trim());
@@ -79,9 +84,9 @@ final class QawsServe {
     }
     // Web pages can also send requests to localhost: reject everything with an Origin header or with another Host name
     // (DNS rebinding).
-    if (!first.startsWith("POST ") || origin.length() > 0 || !(host.equals("127.0.0.1:" + PORT) || host.equals("localhost:" + PORT))) { say(c, 403, "{\"error\":\"not from here\"}"); return; }
-    if (key.length() == 0 || !MessageDigest.isEqual(given.getBytes("UTF-8"), key.getBytes("UTF-8"))) { say(c, 401, "{\"error\":\"the key is another one: copy the command from Qaws again\"}"); return; }
-    if (size < 0 || size > 1000000) { say(c, 413, "{\"error\":\"too much\"}"); return; }
+    if (!first.startsWith("POST ") || origin.length() > 0 || !(host.equals("127.0.0.1:" + PORT) || host.equals("localhost:" + PORT))) { say(c, 403, "{\"error\":\"not allowed\"}"); return; }
+    if (key.length() == 0 || !MessageDigest.isEqual(given.getBytes("UTF-8"), key.getBytes("UTF-8"))) { say(c, 401, "{\"error\":\"wrong key, copy the install command from Qaws again\"}"); return; }
+    if (size < 0 || size > 1000000) { say(c, 413, "{\"error\":\"request too large\"}"); return; }
     ByteArrayOutputStream b = new ByteArrayOutputStream();
     byte[] q = new byte[8192];
     int n;
@@ -90,7 +95,7 @@ final class QawsServe {
     final String[] got = {null};
     int id = Qaws.ask(a -> { got[0] = a.optString("text", "{}"); done.countDown(); });
     Qaws.post("serve", Qaws.j("id", id, "body", b.toString("UTF-8")));
-    if (!done.await(40, TimeUnit.SECONDS)) { say(c, 504, "{\"error\":\"Qaws did not answer: is it open?\"}"); return; }
+    if (!done.await(40, TimeUnit.SECONDS)) { say(c, 504, "{\"error\":\"no response, is Qaws open?\"}"); return; }
     if (got[0].length() == 0) { say(c, 200, ""); return; }
     say(c, 200, got[0]);
   }

@@ -117,7 +117,7 @@ proc drawSwitch() =
     if hit.clicked: go = tab
   if accessOn: accessEnd()
   let on0 = canInput()
-  let (esc, next, prev, enter) = (on0 and (keyHit(KeyEsc) or (ui.pressed and not over(r))), on0 and (keyHit(KeyRight) or keyHit(KeyDown)), on0 and (keyHit(KeyLeft) or keyHit(KeyUp)), on0 and keyHit(KeyEnter))
+  let (esc, next, prev, enter) = (on0 and (keyHit(KeyEsc) or (ui.pressed and not over(r))), on0 and (keyHit(wayKey(KeyRight)) or keyHit(KeyDown)), on0 and (keyHit(wayKey(KeyLeft)) or keyHit(KeyUp)), on0 and keyHit(KeyEnter))
   let step = if on0 and hotkeyPressed("Ctrl+Tab"): 1 elif on0 and hotkeyPressed("Ctrl+Shift+Tab"): -1 else: 0
   popLayer()
   ui.curDialog = was
@@ -144,7 +144,7 @@ proc drawOutline() =
     outlineOn = false
     return
   var go = -1
-  card("outline", "Page's Contents", 420, outlineOn):
+  card("outline", "Page Outline", 420, outlineOn):
     var top = 6
     for x in headings: top = min(top, x.level)
     for i, x in headings:
@@ -188,31 +188,31 @@ proc drawRepair() =
       if h.clicked:
         doing
         repairOn = false
-    way("rotate-cw", "Load It All Again", "Nothing kept of it is used"): tell(a, "reload", "1")
-    if host notin prefs.spared: way("shield-off", "Let Its Ads and Trackers Be", "Some sites stop working without them"): spare(host, true)
-    if si >= 0 and m.styles[si].on: way("paintbrush", "Its Own Style Off", "As the site made it; your style is kept"):
+    way("rotate-cw", "Reload Without Cache", "Ignores all cached files"): tell(a, "reload", "1")
+    if host notin prefs.spared: way("shield-off", "Turn Off Ad Blocking", "Some sites do not work with ad blocking"): spare(host, true)
+    if si >= 0 and m.styles[si].on: way("paintbrush", "Turn Off Your Style", "The style stays saved"):
       m.styles[si].on = false
       tellStyles()
       changed()
       tell(a, "reload", "0")
-    if si >= 0 and m.styles[si].hidden.len > 0: way("scan", "Show the Hidden Parts Again", "What you took off this page"):
+    if si >= 0 and m.styles[si].hidden.len > 0: way("scan", "Show Hidden Elements", "Elements you have hidden on this page"):
       let was = m.styles[si].hidden
       m.styles[si].hidden.setLen(0)
       tellStyles()
       changed()
       tell(a, "reload", "0")
       let at = si
-      tell2("The parts are back", proc () =
+      tell2("Hidden elements are shown again", proc () =
         if at < m.styles.len: (m.styles[at].hidden = was; tellStyles(); changed(); tell(activeId(), "reload", "0")))
-    if prefs.darkSites and isDark() and siteOf(host) notin prefs.lightSites: way("sun", "Its Own Colors", "This site is not made dark"):
+    if prefs.darkSites and isDark() and siteOf(host) notin prefs.lightSites: way("sun", "Turn Off Dark Mode", "Shows the site in its own colors"):
       prefs.lightSites.add siteOf(host)
       prefsChanged()
       tellDark()
-    if seenWhat(host) == SeenOwn: way("globe", "Open as Chrome", "For a site that takes no other browser"): setSeen(a, if smallScreen: SeenChromePhone else: SeenChrome)
-    way("monitor", (if isDesktop(a): (if smallScreen: "As on a Phone" else: "As on a Tablet") else: "Desktop Site"), "Another version of the page"): setDesktop(a, not isDesktop(a))
+    if seenWhat(host) == SeenOwn: way("globe", "Open as Chrome", "For sites that reject this browser"): setSeen(a, if smallScreen: SeenChromePhone else: SeenChrome)
+    way("monitor", (if isDesktop(a): (if smallScreen: "Mobile Site" else: "Tablet Site") else: "Desktop Site"), "Another version of the page"): setDesktop(a, not isDesktop(a))
     if zoomOf(a) != 100: way("search", "Zoom to 100%", "The size it is made for"): zoomBy(0, 100)
-    if prefs.drm: way("monitor-play", "Check Its Video", "Whether protected films can play on this device"): filmOn = true
-    way("trash-2", "Clear What It Keeps Here", "You will be signed out of it"):
+    if prefs.drm: way("monitor-play", "Check Video", "Tests if DRM video plays on this device"): filmOn = true
+    way("trash-2", "Clear Site Data", "You will be signed out"):
       ask("clearsite", siteOf(host))
       tell(a, "reload", "1")
 
@@ -227,7 +227,7 @@ proc drawSeen() =
     seenOn = false
     return
   card("seen", "Open as Another Browser", 440, seenOn):
-    paragraph(tr("Some sites take only the browsers they know. Choose what this one is told:") & " " & siteOf(host), color = pal.soft)
+    paragraph(tr("Some sites support only certain browsers. Identify to this site as:") & " " & siteOf(host), color = pal.soft)
     space(dp(2))
     let now = seenWhat(host)
     for i, n in SeenNames:
@@ -235,13 +235,13 @@ proc drawSeen() =
       let r = place(0, dp(46), fill = true)
       let h = control(idOfLabel("qaws:seen", n), r, arButton, n, checked = i == now, focusable = false)
       if pressSeen(h) or (h.hover and canHover()): roundRect(r, dpf(12), onGround(if pressSeen(h): 24 else: 12))
-      say(r.x + dp(12), midY(r), (if i == SeenOwn: tr("Qaws, as It Is") else: tr(n)), pal.ink, w = r.w - dp(56))
+      say(r.x + dp(12), midY(r), (if i == SeenOwn: tr("Qaws (Default)") else: tr(n)), pal.ink, w = r.w - dp(56))
       if i == now: icon("check", rtl(rect(r.x + r.w - dp(32), r.y, dp(20), r.h), r).x + dp(10), r.y + r.h div 2, dp(18), pal.accent)
       if h.clicked and i != now:
         setSeen(a, i)
         seenOn = false
     space(dp(4))
-    paragraph("If it then asks again and again whether you are a person, go back to Qaws, as It Is.", color = pal.soft)
+    paragraph("If the site keeps asking whether you are human, switch back to Qaws (Default).", color = pal.soft)
     if not m.cur.private and button(tr("Open in Another App..."), w = cardW - dp(40), h = dp(42)):
       ask("elsewhere", rowUrl(a))
       seenOn = false
@@ -297,7 +297,7 @@ proc drawPart() =
     readPart(f2, partOf, true)
   let b = if framed and partFramed != nil: partFramed else: partPic
   let file = if framed: f2 else: partFile
-  card("part", (if partWords: "Picture of These Words" else: "Picture of a Part"), 560, partOn):
+  card("part", (if partWords: "Selected Text as Image" else: "Area Screenshot"), 560, partOn):
     if b == nil:
       # loaded on a worker thread, with space reserved for it
       let q = place(0, max(dp(120), partHigh), fill = true)
@@ -313,11 +313,11 @@ proc drawPart() =
       drawBitmap(r, b)
       endMask()
     space(dp(8))
-    discard toggle("On this space's colors", framed)
+    discard toggle("On Space Colors", framed)
     space(dp(4))
     row([-1, -1]):
       if button("Copy", h = dp(44)):
-        tell2(if copyFileAsPicture(file): "The picture is on the clipboard" else: "Not copied")
+        tell2(if copyFileAsPicture(file): "Image copied" else: "Not copied")
         partOn = false
       if button("Share", h = dp(44)):
         discard share(files = [file])
@@ -326,7 +326,7 @@ proc drawPart() =
       if button("Save", accent = true, h = dp(44)):
         ask("savepic", file)
         partOn = false
-      if button("Draw On It", h = dp(44)):
+      if button("Draw on Image", h = dp(44)):
         partOn = false
         startEasel(picture = file)
 
@@ -348,8 +348,8 @@ proc drawPlaying() =
   for id, x in lives:
     if x.media.here and (x.media.playing or x.media.title.len > 0) and (id > 0 or id == peeked.id) and not (id > 0 and behindLock(m.find(id).space)): l.add id
   var any = false
-  card("playing", "What Is Playing", 480, playingOn):
-    if l.len == 0: emptyState("", tr("Nothing plays now"), h = dp(110))
+  card("playing", "Now Playing", 480, playingOn):
+    if l.len == 0: emptyState("", tr("Nothing is playing"), h = dp(110))
     for id in l:
       let x = live(id)
       if x.media.playing: any = true
@@ -368,7 +368,7 @@ proc drawPlaying() =
       let b = dp(38)
       template at(i: int): Rect = rtl(rect(r.x + dp(48) + i * (b + dp(4)), r.y, b, b), r)
       if iconButton("plback" & $id, "rotate-ccw", "10 Seconds Back", at(0), ink = pal.soft, size = 17).clicked: film(id, "by", "-10")
-      if iconButton("plon" & $id, "rotate-cw", "10 Seconds On", at(1), ink = pal.soft, size = 17).clicked: film(id, "by", "10")
+      if iconButton("plon" & $id, "rotate-cw", "10 Seconds Forward", at(1), ink = pal.soft, size = 17).clicked: film(id, "by", "10")
       if f.has and iconButton("plwords" & $id, "captions", "Subtitles", at(2), ink = pal.soft, on = f.words, size = 18).clicked: film(id, "words")
       let rr = rtl(rect(r.x + dp(48) + (if f.has: 3 else: 2) * (b + dp(4)), r.y, dp(62), b), r)
       let rh = control(idOfLabel("qaws:rate", $id), rr, arButton, "Speed", rateWords(f.rate), focusable = false)
@@ -385,7 +385,7 @@ proc drawPlaying() =
         say(lr.x, midY(lr, st), tr("Live"), pal.ink, st, w = lr.w, align = 1)
         if lh.clicked: film(id, "live")
       wakeIn(500)
-    if l.len > 1 and any and button("Pause Everything", h = dp(44), w = cardW - dp(40)): pauseAll()
+    if l.len > 1 and any and button("Pause All", h = dp(44), w = cardW - dp(40)): pauseAll()
   popupMenu "qaws:rate":
     for v in Rates:
       if menuItem(rateWords(v), checked = films.getOrDefault(rateMenu).rate == v): film(rateMenu, "rate", $v)
@@ -402,7 +402,7 @@ proc drawSend() =
     label(rowTitle(a), color = pal.soft)
     if others.len == 0:
       if syncBusy(): spin(cardR.x + cardR.w div 2, place(0, dp(60), fill = true).y + dp(30), dp(26), pal.accent)
-      else: emptyState("", tr("No other device yet"), h = dp(110), detail = tr("Turn this on in Qaws on your phone or your other tablet, with the same folder and words."))
+      else: emptyState("", tr("No other device yet"), h = dp(110), detail = tr("Turn this on in Qaws on your other device, with the same folder and passphrase."))
     for d in others:
       if line("send" & d.id, d.name, ago(d.at), glyph = "smartphone").pressed:
         let l = live(a)

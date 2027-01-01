@@ -9,7 +9,7 @@ import model, omni, engine, names, keeping
 export names
 
 const
-  Version* = "1.9.1"
+  Version* = "1.9.2"
   AppId* = "net.foxoman.qaws"
   Home* = "https://github.com/foxoman/qaws"
   PolicyAt* = Home & "/blob/main/PRIVACY.md"
@@ -209,20 +209,51 @@ proc tryingFile*(): string = dataDir() / "trying"      ## exists until a start i
 proc prefsFile*(): string = dataDir() / "prefs.json"
 proc modelFile*(): string = dataDir() / "qaws.json"
 
+proc prefsOf*(text: string): Prefs =
+  ## Parses saved settings, from this device or from a backup. Values out of range are corrected.
+  result = Prefs()                   # Use Prefs(), `var p: Prefs` would lose the default values.
+  result.fromJson(parseJson(text), Joptions(allowMissingKeys: true, allowExtraKeys: true))
+  result.sideW = clamp(result.sideW, 220, 420)
+  result.engine = clamp(result.engine, 0, Engines.high)
+  result.textSize = clamp(result.textSize, 50, 200)
+  result.draw = clamp(result.draw, 0, 1)
+  result.power = clamp(result.power, 0, 2)
+  result.seen = clamp(result.seen, 0, SeenNames.high)
+  # Migration: page buttons are saved by name, and some had another name before 1.9.2.
+  for t in result.tools.mitems:
+    for (was, now) in [("Picture", "Screenshot"), ("Contents", "Outline"), ("Part", "Area"), ("Every Space", "All Spaces")]:
+      if t == was: t = now
+
 proc loadPrefs*() =
   var at: int64
   prefs = Prefs()
   discard readKept(prefsFile(), proc (text: string): bool =
     try:
-      var p = Prefs()                # Use Prefs(), `var p: Prefs` would lose the default values.
-      p.fromJson(parseJson(text), Joptions(allowMissingKeys: true, allowExtraKeys: true))
-      prefs = p
+      prefs = prefsOf(text)
       true
     except CatchableError, Defect: false, at)
-  prefs.sideW = clamp(prefs.sideW, 220, 420)
-  prefs.engine = clamp(prefs.engine, 0, Engines.high)
-  prefs.textSize = clamp(prefs.textSize, 50, 200)
-  prefs.draw = clamp(prefs.draw, 0, 1)
+
+proc keepDevice*(was: Prefs) =
+  ## After a restored backup: keeps the settings that belong to this device. Two devices with the same sync id would
+  ## overwrite each other's tabs.
+  template own(f: untyped) = prefs.f = was.f
+  own apart
+  own locked
+  own addonsIn
+  own draw
+  own listAt
+  own listSites
+  own syncOn
+  own syncName
+  own syncId
+  own serve
+  own serveKey
+  own renewAt
+  own renewSaid
+  own renewOf
+  own renewOn
+  own lastVersion
+  prefs.met = true
 
 proc siteZoom*(host: string): int =
   ## Zoom for site `host` in percent.
@@ -609,7 +640,7 @@ proc setAsComputer*(host: string; on: bool) =
 
 const DnsNames* = [("Cloudflare", "https://mozilla.cloudflare-dns.com/dns-query"), ("Quad9", "https://dns.quad9.net/dns-query"),
   ("AdGuard", "https://dns.adguard-dns.com/dns-query"), ("Mullvad", "https://dns.mullvad.net/dns-query"), ("Google", "https://dns.google/dns-query"),
-  ("NextDNS", "https://dns.nextdns.io/"), ("Your Own", "")]
+  ("NextDNS", "https://dns.nextdns.io/"), ("Custom", "")]
   ## DNS over HTTPS providers. The last one is a custom URL.
 
 proc dnsUrl*(): string =
@@ -632,17 +663,17 @@ proc tellEngine*(dark: bool) =
     "scheme": (if prefs.pageDark == 1: 1 elif prefs.pageDark == 2: 2 elif dark: 2 else: 1),
     "keys": ks, "prefs": speedSettings(), "locales": (if arabic: %*["ar", "en-US"] else: %*["en-US", "ar"]),
     "errors": {"dir": (if arabic: "rtl" else: "ltr"), "again": tr("Try again"), "anyway": tr("Continue anyway"),
-      "offline": [tr("You are offline"), tr("Check the Wi-Fi or the mobile data, then try again.")],
-      "host": [tr("This site was not found"), tr("Its address may be mistyped, or the network's name server does not know it.")],
-      "refused": [tr("The site did not answer"), tr("It is there, but it turned the connection down. It may be busy or being worked on.")],
+      "offline": [tr("You are offline"), tr("Check your Wi-Fi or mobile data, then try again.")],
+      "host": [tr("This site was not found"), tr("Check the address for typing mistakes. Your DNS server may also not know the site.")],
+      "refused": [tr("The site refused the connection"), tr("It may be overloaded or under maintenance.")],
       "timeout": [tr("The site took too long"), tr("It may be busy, or the connection is slow.")],
-      "reset": [tr("The connection was cut"), tr("Something between here and the site dropped it.")],
-      "loop": [tr("The page goes in circles"), tr("The site keeps sending you back and forth. Clearing its cookies often mends it.")],
-      "cert": [tr("This connection is not private"), tr("The site could not prove it is the one you asked for. Someone may be reading what you send.")],
-      "hsts": [tr("This connection is not private"), tr("The site could not prove it is the one you asked for, and it asks never to be opened that way.")],
-      "https": [tr("This site has no secure connection"), tr("What you read and send there can be seen on the way.")],
-      "unsafe": [tr("A dangerous site"), tr("It is known for stealing passwords or putting harmful apps on devices.")],
-      "other": [tr("This page did not open"), tr("Something went wrong on the way to it.")]}}
+      "reset": [tr("The connection was interrupted"), tr("The network or the site closed it.")],
+      "loop": [tr("Too many redirects"), tr("The site keeps redirecting. Clearing its cookies often helps.")],
+      "cert": [tr("This connection is not private"), tr("The site's certificate is not valid. Someone may be able to read what you send.")],
+      "hsts": [tr("This connection is not private"), tr("The site's certificate is not valid, and the site does not allow exceptions.")],
+      "https": [tr("This site has no secure connection"), tr("Others on the network can see what you read and send there.")],
+      "unsafe": [tr("Dangerous site"), tr("It is known for stealing passwords or spreading malware.")],
+      "other": [tr("This page could not be opened"), tr("Something went wrong while loading it.")]}}
   # Screen readers find pages through a touch overlay, see QawsPad.java.
   directTouch = prefs.touch or ask("reads") == "1"
   configure()

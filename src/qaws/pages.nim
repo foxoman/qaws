@@ -60,7 +60,7 @@ proc pageBar(r: Rect; id: int; single: bool; focused = true) =
   template atEnd(): Rect = (right -= b; rtl(rect(right, y, b, b), r))
   if single and not railNow and not phoneNow:
     # sidebar hidden: button to show it again, floating if there is no room
-    if iconButton("bside" & k, (if prefs.right != arabic: "panel-right" else: "panel-left"), "Show the Sidebar", atStart(), ink = soft).clicked: act(acSide)
+    if iconButton("bside" & k, (if prefs.right != arabic: "panel-right" else: "panel-left"), "Show Sidebar", atStart(), ink = soft).clicked: act(acSide)
   let br = atStart()
   let bk = iconButton("bback" & k, if arabic: "arrow-right" else: "arrow-left", "Back", br, ink = soft, enabled = l != nil and l.canBack)
   if bk.held: openPast(id, br.x, br.y + br.h)
@@ -70,7 +70,7 @@ proc pageBar(r: Rect; id: int; single: bool; focused = true) =
     if iconButton("brel" & k, if l != nil and l.loading: "x" else: "rotate-cw", "Reload", atStart(), ink = soft).clicked:
       if l != nil and l.loading: tell(id, "halt") else: tell(id, "reload", "0")
   if not single:
-    if iconButton("bx" & k, "x", "Leave the Split", atEnd(), ink = soft, size = 16).clicked:
+    if iconButton("bx" & k, "x", "Leave Split View", atEnd(), ink = soft, size = 16).clicked:
       leaves = id                          # after the panes are drawn, because it changes the split
   let tune = atEnd()
   if iconButton("bsite" & k, "sliders-horizontal", "This Site", tune, ink = soft, on = siteCard and activeId() == id).clicked:
@@ -143,15 +143,15 @@ proc page(r: Rect; id: int; focused, single, bar: bool; clear: bool) =
     fill(pr, pal.card)
     if l != nil and l.gone:
       pushFrame(rect(pr.x + (pr.w - dp(320)) div 2, pr.y + pr.h div 3, dp(320), 0))
-      emptyState("", tr("This page stopped working"), h = dp(90), detail = tr("Its part of the browser closed. Your other tabs are fine."))
-      if button("Load It Again", accent = true, isDefault = focused, w = dp(320), h = dp(44)): wake(id)
+      emptyState("", tr("This page crashed"), h = dp(90), detail = tr("Your other tabs are not affected."))
+      if button("Reload", accent = true, isDefault = focused, w = dp(320), h = dp(44)): wake(id)
       discard popFrame()
   elif pip.id == id:
     # the video is in picture in picture, and the page with it
     fill(pr, pal.card)
     pushFrame(rect(pr.x + (pr.w - dp(320)) div 2, pr.y + pr.h div 3, dp(320), 0))
-    emptyState("", tr("Its video is in the small window"), h = dp(70))
-    if button("Bring It Back", w = dp(320), h = dp(44)): endPip()
+    emptyState("", tr("The video plays in picture in picture"), h = dp(70))
+    if button("Bring Back", w = dp(320), h = dp(44)): endPip()
     discard popFrame()
   else:
     pageRects.add (id, pr)
@@ -354,7 +354,7 @@ proc drawSelection*() =
     if not isUrl: items.add ("search", "Search")
     items.add ("note", "Add to Note")
     items.add ("ask", "Ask")
-    if words.len >= 12: items.add ("quote", "Picture")
+    if words.len >= 12: items.add ("quote", "Image")
     items.add ("share", "Share")
   if items.len == 0: return
   let st = style(bold = true, size = 0.95)
@@ -534,7 +534,7 @@ proc pageMenus*() =
     if l.len > 0:
       if menuItem("Open in New Tab"):
         newTab(l, front = false, under = from0)
-        tell2("Opened behind this one")
+        tell2("Opened in the background")
       if menuItem("Peek"): openPeek(l, from0 = from0)
       if menuItem("Open Side by Side", enabled = activeId() > 0):
         let a = activeId()
@@ -551,7 +551,7 @@ proc pageMenus*() =
       if menuItem("Copy Link"):
         putClipboardText(l)
         tell2("Link copied")
-      if menuFor.text.len > 0 and menuItem("Copy the Link's Words"): putClipboardText(menuFor.text)
+      if menuFor.text.len > 0 and menuItem("Copy Link Text"): putClipboardText(menuFor.text)
       if menuItem("Copy Link as Markdown"):
         putClipboardText("[" & (if menuFor.text.len > 0: menuFor.text.multiReplace(("[", "("), ("]", ")"), ("\n", " ")) else: hostOf(l)) & "](" & l & ")")
         tell2("Link copied")
@@ -560,10 +560,10 @@ proc pageMenus*() =
     if menuFor.src.len > 0:
       if l.len > 0: menuSeparator()
       let k = clamp(menuFor.kind - 1, 0, 2)
-      if menuItem(["Open Picture in New Tab", "Open Video in New Tab", "Open Sound in New Tab"][k]): newTab(menuFor.src, under = from0)
-      if menuItem(["Save Picture", "Save Video", "Save Sound"][k]): ask("fetch", menuFor.src, if m.cur.private: "1" else: "0")
-      if menuItem(["Copy Picture's Address", "Copy Video's Address", "Copy Sound's Address"][k]): putClipboardText(menuFor.src)
-      if menuFor.kind == 1 and menuItem("Search for This Picture"):
+      if menuItem(["Open Image in New Tab", "Open Video in New Tab", "Open Audio in New Tab"][k]): newTab(menuFor.src, under = from0)
+      if menuItem(["Save Image", "Save Video", "Save Audio"][k]): ask("fetch", menuFor.src, if m.cur.private: "1" else: "0")
+      if menuItem(["Copy Image Address", "Copy Video Address", "Copy Audio Address"][k]): putClipboardText(menuFor.src)
+      if menuFor.kind == 1 and menuItem("Search for This Image"):
         newTab("https://lens.google.com/uploadbyurl?url=" & searchUrl(Engine(url: "%s"), menuFor.src), under = from0)
 
 proc rowSwitch(title: string; on: bool; key: string; glyph: string): bool =
@@ -654,7 +654,7 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
     let (words, c) = case l.security
                      of seSafe: (tr("Secure connection"), pal.soft)
                      of seOpen: (tr("Not secure"), badColor())
-                     of seBroken: (tr("Its certificate cannot be trusted"), badColor())
+                     of seBroken: (tr("The certificate is not valid"), badColor())
                      else: ("", pal.soft)
     # load times: first paint and complete
     proc sec(ms: int): string = formatFloat(float(ms) / 1000, ffDecimal, 2)
@@ -725,8 +725,8 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
           ask("ext.click", e, "t" & $a)
   if host.len > 0:
     let on = host notin prefs.spared
-    if rowSwitch("Keep Ads and Trackers Out", on and (prefs.ads or prefs.tracking > 0), "ads", if on: "shield-check" else: "shield-off"): spare(host, on)
-    if on and l.kept > 0: label(trn(l.kept, "{n} kept out of this page", "{n} kept out of this page"), color = pal.soft)
+    if rowSwitch("Block Ads and Trackers", on and (prefs.ads or prefs.tracking > 0), "ads", if on: "shield-check" else: "shield-off"): spare(host, on)
+    if on and l.kept > 0: label(trn(l.kept, "{n} blocked on this page", "{n} blocked on this page"), color = pal.soft)
   if sitePerms.id == a:
     # permissions allowed or denied, can be changed here
     for i, p in sitePerms.l.mpairs:
@@ -734,7 +734,7 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
       if rowSwitch(name, p.on, "perm" & $i, glyph):
         p.on = not p.on
         tell(a, "perm", $i, if p.on: "1" else: "0")
-        tell2("It counts from the next time the page loads", proc () = tell(a, "reload", "0"), "Reload")
+        tell2("Applies when the page is loaded again", proc () = tell(a, "reload", "0"), "Reload")
   if host.len > 0 and rowSwitch("Desktop Site", isDesktop(a), "desk", "monitor"): setDesktop(a, not isDesktop(a))
   if host.len > 0 and rowPress((if seenWhat(host) == SeenOwn: "Open as Another Browser" else: "Opened as"), "globe", "seen",
                                 (if seenWhat(host) == SeenOwn: "" else: tr(SeenNames[seenWhat(host)]))):
@@ -743,7 +743,7 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
   if host.len > 0 and prefs.darkSites and isDark():
     # forced dark mode is on: option to exclude this site
     let s = siteOf(host)
-    if rowSwitch("Made Dark", s notin prefs.lightSites, "madedark", "moon"):
+    if rowSwitch("Dark Mode", s notin prefs.lightSites, "madedark", "moon"):
       let i = prefs.lightSites.find(s)
       if i >= 0: prefs.lightSites.delete(i) else: prefs.lightSites.add s
       prefsChanged()
@@ -753,7 +753,7 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
   if host.len > 0:
     if not (prefs.darkSites and isDark()) and rowSwitch("Dark Page", m.styles[si].on and m.styles[si].dark, "dark", "moon"):
       # inverting a dark page would make it light
-      if not m.styles[si].dark and l.tone.a > 0 and luma(l.tone) < 0.3: tell2("This page is dark already")
+      if not m.styles[si].dark and l.tone.a > 0 and luma(l.tone) < 0.3: tell2("This page is already dark")
       else:
         m.styles[si].dark = not (m.styles[si].on and m.styles[si].dark)
         m.styles[si].on = true
@@ -761,7 +761,7 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
         tell(a, "tell", $(%*{"t": "try", "css": dragStyle(m.styles[si])}))
         if not m.styles[si].dark: tell(a, "reload", "0")
         changed()
-    if rowPress("This Site's Own Style", "paintbrush", "style", if styled0: tr("On") else: ""): startStyle()
+    if rowPress("Style for This Site", "paintbrush", "style", if styled0: tr("On") else: ""): startStyle()
   # language
   if l.langNow.len > 0:
     if rowPress("Show the Original", "languages", "untrans", l.lang & " > " & l.langNow): tell(a, "untranslate")
@@ -773,8 +773,8 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
     if rowPress("Translate Page", "languages", "trans", (if l.lang.len > 0: l.lang & " > " else: "") & to):
       if l.lang.len > 0 and l.lang.split('-')[0] != to:
         tell(a, "translate", l.lang.split('-')[0], to)
-        tell2("Translating. The first time it downloads the language")
-      else: tell2("This page's language is not known, or it is yours already")
+        tell2("Translating. The language is downloaded the first time")
+      else: tell2("The language of this page is unknown, or already yours")
     if langs.len > 0:
       var names: seq[string]
       var at = 0
@@ -783,7 +783,7 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
         if c == to: at = i
       if combo(names, at, w = w - dp(24)): transTo = langs[at][0]
   if host.len > 0:
-    if not m.cur.private and rowPress("Always Open Here", "route", "route", if m.spaceFor(host) >= 0: m.spaces[m.spaceFor(host)].name else: ""):
+    if not m.cur.private and rowPress("Always Open in This Space", "route", "route", if m.spaceFor(host) >= 0: m.spaces[m.spaceFor(host)].name else: ""):
       let site = siteOf(host)
       var had = -1
       for i, x in m.routes:
@@ -792,12 +792,12 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
       else:
         if had >= 0: m.routes.delete(had)
         m.routes.add Route(site: site, space: m.cur.id)
-        tell2(tr("Links to it open in") & " " & m.cur.name)
+        tell2(tr("Links to this site open in") & " " & m.cur.name)
       changed()
     if rowPress("Repair This Site", "wrench", "repair"):
       siteCard = false
       repairOn = true
-    if rowPress("Clear What It Keeps Here", "trash-2", "clear"):
+    if rowPress("Clear Site Data", "trash-2", "clear"):
       ask("clearsite", siteOf(host))
       siteCard = false
       tell(a, "reload", "1")
@@ -805,7 +805,7 @@ proc drawSiteCard*(area: Rect; anchor: Rect) =
   if l.issuer.len > 0:
     let i = l.issuer.find("O=")
     let who = if i >= 0: l.issuer[i + 2 .. ^1].split(',')[0] else: l.issuer
-    label(tr("Certificate from") & " " & who, color = pal.soft)
+    label(tr("Certificate issued by") & " " & who, color = pal.soft)
   # remove a style without any changes
   if si >= 0 and si < m.styles.len and styleFor.len == 0 and dragStyle(m.styles[si]).len == 0 and m.styles[si].js.len == 0: m.styles.delete(si)
   let used = layoutY() - y0 + dp(18)
@@ -1001,7 +1001,7 @@ proc drawPip*(area: Rect) =
       iconButton("pipf" & key, glyph, tip, q, ink = color(255, 255, 255), size = 16, radius = 19).clicked
     let id1 = pip.id
     if small("back", "rotate-ccw", "10 Seconds Back"): film(id1, "by", "-10")
-    if small("on", "rotate-cw", "10 Seconds On"): film(id1, "by", "10")
+    if small("on", "rotate-cw", "10 Seconds Forward"): film(id1, "by", "10")
     if f.has and small("words", "captions", "Subtitles", f.words): film(id1, "words")
     let q = rect(x, y, dp(50), b)
     roundRect(q, dpf(19), color(0, 0, 0, int(150 * show0)))

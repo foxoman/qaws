@@ -16,7 +16,7 @@ Free and open source. No account, no ads and no tracking. In English and Arabic.
    that ends in `arm64.apk` (about 82 MB).
 2. Open it. Android asks once whether your browser or file manager may install apps. Say yes, then press Install.
 3. Bring your bookmarks and passwords from another browser if you like: the first page has both, and the bar finds them later:
-   *bookmarks*, *bring passwords*.
+   *bookmarks*, *import passwords*.
 
 It needs Android 8 or newer and a 64-bit ARM device, which is nearly every tablet and phone of the last years.
 
@@ -114,7 +114,7 @@ Everything Qaws can do is also a command in the bar: type *qr*, *dark*, *pdf*, *
 **Data safety**
 
 - Tabs, notes and settings are saved safely, also when the storage is full.
-- Daily copies for the last seven days. Settings, General, Go Back to an Earlier Day.
+- Daily copies for the last seven days. Settings, General, Restore an Earlier Day.
 - A crashed page reloads by itself, and a page that crashes Qaws at start is not opened again.
 - One button stops a page that keeps opening dialogs.
 
@@ -159,7 +159,7 @@ No account, no advertising, no analytics and no crash reports. Ads and trackers 
 
 ## From a terminal
 
-Settings, About, For Developers has the `qaws` command for Termux:
+Settings, About, Developer Tools has the `qaws` command for Termux:
 
 ```sh
 qaws tabs

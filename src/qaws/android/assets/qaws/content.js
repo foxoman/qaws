@@ -106,7 +106,13 @@
   addEventListener("load", () => soon(60));
   // after a scroll only the top color can change
   let toned = 0;
-  addEventListener("scroll", () => { if (!toned) toned = setTimeout(() => { toned = 0; tone(); }, 300); }, { passive: true, capture: true });
+  const toneSoon = () => { if (!toned) toned = setTimeout(() => { toned = 0; tone(); }, 300); };
+  addEventListener("scroll", toneSoon, { passive: true, capture: true });
+  // sites switch between light and dark with a class or attribute on <html> or <body>
+  document.addEventListener("DOMContentLoaded", () => {
+    const sees = new MutationObserver(toneSoon);
+    for (const e of [document.documentElement, document.body]) if (e) sees.observe(e, { attributes: true });
+  });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => soon(250));
   if (document.readyState !== "loading") look();
 
@@ -286,8 +292,8 @@
       else if (m.do === "scroll") scrollBy({ top: innerHeight * (+m.by || 0.85), behavior: "instant" });
       else {
         const e = find();
-        if (!e) out = { ok: false, error: "nothing of that name on the page" };
-        else if (e.type === "password") out = { ok: false, error: "a password's box is the person's alone" };
+        if (!e) out = { ok: false, error: "no element with this name on the page" };
+        else if (e.type === "password") out = { ok: false, error: "password fields are not allowed" };
         else if (m.do === "click") { e.scrollIntoView({ block: "center" }); e.click(); out.did = (e.innerText || e.value || e.nodeName).trim().slice(0, 80); }
         else if (m.do === "type") {
           e.scrollIntoView({ block: "center" }); e.focus();

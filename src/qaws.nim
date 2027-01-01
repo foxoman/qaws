@@ -9,6 +9,7 @@
 
 import std/[os, strutils, tables, json]
 import retroui, retroui/[system, device, allow, notify, gpubackend]
+from std/unicode import runeSubStr
 from retroui/uirelays/services import nil
 from retroui/typeset import systemGlyph
 import qaws/[keeping, model, omni, engine, state, look, acts, side, bar, prompts, pages, panels, phone, easel, notes, tips, speed, getlist, backup, setlist, renew, photos, words, cards, codes, films, bring, more, moves, serve, devices]
@@ -101,7 +102,7 @@ proc begin() =
       return true
     of "served":
       prefs.serve = false
-      tell2("The qaws command could not begin: something else uses its place")
+      tell2("The qaws command could not start, because its port is in use")
       return true
     of "snap": return snapped(j{"path"}.getStr)
     else: discard
@@ -140,16 +141,16 @@ proc begin() =
   onRefused = proc () {.nimcall.} =
     if refusedAt == 0 or ui.now - refusedAt > 600_000:
       refusedAt = max(1, ui.now)
-      tell2("This device has no room left: what you change now cannot be kept", proc () = openLib(ltDownloads), "Downloads")
+      tell2("The storage is full. New changes cannot be saved", proc () = openLib(ltDownloads), "Downloads")
   renewed()
   if tabsFrom.how == kpDay:
-    tell2(tr("Your tabs could not be read. These are of") & " " & dayWords(tabsFrom.at))
+    tell2(tr("Your tabs could not be read. Restored the copy from") & " " & dayWords(tabsFrom.at))
   elif tabsFrom.how == kpLost:
-    tell2("Your tabs could not be read, and Qaws begins anew. The old file was kept")
+    tell2("Your tabs could not be read, so Qaws started empty. The old file was kept")
   elif falls >= 2:
     let was = heldBack
     if was > 0 and m.has(was):
-      tell2("Qaws stopped twice as it opened, so your last page was left closed", proc () = show(was), "Open It")
+      tell2("Qaws crashed twice at start, so the last page was not opened", proc () = show(was), "Open It")
 
 proc background() =
   ## Keeps the app running in the background with a foreground service while media plays or downloads are active.
@@ -189,7 +190,7 @@ proc fromOutside() =
     var u = ""
     for w in t.splitWhitespace:
       if w.startsWith("http://") or w.startsWith("https://"): u = w
-    openLink(if u.len > 0: u else: searchUrl(Engines[prefs.engine], t), quick = prefs.links == 0 and not freshStart)
+    openLink(if u.len > 0: u else: searchUrl(Engines[prefs.engine], t.runeSubStr(0, 300)), quick = prefs.links == 0 and not freshStart)
   for a in notificationActions():
     if a.tag.startsWith("web:"):
       try: ask("answer", a.tag[4 .. ^1], """{"ok":true}""")
@@ -491,7 +492,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
     styleCard(seen)
     drawExtPopup(seen)
     drawPeek()
-    if not (siteCard or downsOpen or extPopup.id != 0): drawTip(seen)
+    if siteCard or downsOpen or extPopup.id != 0 or sideFloat and phoneNow: tipWaits() else: drawTip(seen)
   drawPip(area)
   if not pipped:
     if not full:

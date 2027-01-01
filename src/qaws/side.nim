@@ -154,7 +154,7 @@ proc drawTab(r: Rect; row: Row; sec: Section; shownRow, narrow: bool) =
       if sec == scToday:
         if closeMark(row.id, cr, ink, "x", "Close Tab"): closeRow(row.id)
       elif awake:
-        if closeMark(row.id, cr, ink, "minimize-2", "Let Go of the Page"): closeRow(row.id)
+        if closeMark(row.id, cr, ink, "minimize-2", "Unload Page"): closeRow(row.id)
       room -= btn
     if l != nil and l.media.playing and not picking:
       let cr = mir(rect(r.x + r.w - btn * (if showClose: 2 else: 1) - dp(7), r.y + (r.h - btn) div 2, btn, btn), r)
@@ -677,7 +677,7 @@ proc chooseBar(r: Rect) =
   btn("close", "archive", "Close Tabs", n > 0)
   btn("share", "share-2", "Share as a List", n > 0)
   if r.w > dp(262): btn("split", "columns-2", "Split View", n in 2 .. 4)
-  btn("folder", "folder-plus", "New Folder With Them", n > 0)
+  btn("folder", "folder-plus", "New Folder With Tabs", n > 0)
   btn("move", "layers", "Move to Space", n > 0)
   case did
   of "x": doneChoosing()
@@ -794,9 +794,9 @@ proc drawSide*(r: Rect; float0 = false; bare = false) =
   let top = rect(x, y, w, b)
   if not bare:
     if phoneNow:
-      if iconButton("side", if float0: "chevron-down" else: "layout-grid", if float0: "Close" else: "Every Space at Once", mir(rect(x, y, b, b), top), ink = pal.soft).clicked:
+      if iconButton("side", if float0: "chevron-down" else: "layout-grid", if float0: "Close" else: "Space Overview", mir(rect(x, y, b, b), top), ink = pal.soft).clicked:
         if float0: sideFloat = false else: act(acSpaces)
-    elif iconButton("side", (if prefs.right != arabic: "panel-right" else: "panel-left"), (if float0 and not narrowNow: "Keep the Sidebar" else: "Put the Sidebar Away"), mir(rect(x, y, b, b), top), ink = pal.soft).clicked: act(acSide)
+    elif iconButton("side", (if prefs.right != arabic: "panel-right" else: "panel-left"), (if float0 and not narrowNow: "Dock Sidebar" else: "Hide Sidebar"), mir(rect(x, y, b, b), top), ink = pal.soft).clicked: act(acSide)
     if iconButton("sidenotes", "notebook-pen", "Notes", mir(rect(x + b + dp(2), y, b, b), top), ink = if noteHere() > 0: pal.accent else: pal.soft, on = noteSide or onTop == pnNote).clicked: act(acNotes)
     let can = l != nil and onTop == pnNone
     if iconButton("reload", if can and l.loading: "x" else: "rotate-cw", if can and l.loading: "Stop" else: "Reload",
@@ -880,7 +880,7 @@ proc drawRail*(r: Rect) =
   var y = r.y + dp(6)
   let a = activeId()
   template cell(): Rect = (let q = rect(x, y, b, b); y += b + dp(2); q)
-  if iconButton("side", if prefs.right != arabic: "panel-right" else: "panel-left", "Show the Sidebar", cell(), ink = pal.soft).clicked: act(acSide)
+  if iconButton("side", if prefs.right != arabic: "panel-right" else: "panel-left", "Show Sidebar", cell(), ink = pal.soft).clicked: act(acSide)
   if iconButton("railnew", "plus", "New Tab", cell(), ink = pal.soft).clicked: startBar()
   let dockH = (if downs.len > 0: 5 else: 4) * (b + dp(2)) + dp(4)
   let foot = r.y + r.h - dockH
@@ -974,10 +974,10 @@ proc sideMenus*() =
         if menuItem("Rename"): startRename(id)
         if menuItem("Change Icon..."): iconFor = id
         if row.feed.len > 0:
-          if menuItem("Get the Newest Now"):
+          if menuItem("Update Now"):
             m.row(w).open = true
             refreshFeed(id)
-          if menuItem("Stop Following"):
+          if menuItem("Stop Updates"):
             m.row(w).feed = ""
             changed()
         if menuItem("New Folder Inside"):
@@ -1006,13 +1006,13 @@ proc sideMenus*() =
         if activeId() > 0 and id notin panes():
           if menuItem("Open Side by Side"): askSplit(activeId(), id)
         if m.splitOf(id) >= 0:
-          if menuItem("Leave the Split"):
+          if menuItem("Leave Split View"):
             m.leaveSplit(id)
             changed()
         if menuItem("Duplicate Tab"): newTab(row.url, under = id)
         if menuItem("Copy Link"): copyLink(id)
         if menuItem("Keep Awake", checked = row.awake): keepAwake(id)
-        if menuItem("Choose Several Tabs"):
+        if menuItem("Select Tabs"):
           choosing = true
           chosen.incl id
         if prefs.syncOn and others.len > 0 and not privateRow(id):
@@ -1023,11 +1023,11 @@ proc sideMenus*() =
                 sendTab(d, rowUrl(id), rowTitle(id), if l0 != nil: l0.far else: 0.0)
                 tell2(tr("Sent to") & " " & d.name)
         if w.section != scToday and row.home != row.url and row.url.len > 0:
-          if menuItem("Back to Its Pinned Page"):
+          if menuItem("Back to the Pinned Page"):
             m.row(w).url = row.home
             if live(id) != nil: go(id, row.home)
             changed()
-          if menuItem("Pin This Page Instead"):
+          if menuItem("Pin the Current Page Instead"):
             m.row(w).home = row.url
             changed()
         menuSeparator()
@@ -1038,7 +1038,7 @@ proc sideMenus*() =
             undoPoint("Close Tabs Below")
             for k in countdown(l.high, w.i + 1): closeRow(l[k].id, quiet = true)
         else:
-          if live(id) != nil and menuItem("Let Go of the Page"): closeRow(id)
+          if live(id) != nil and menuItem("Unload Page"): closeRow(id)
           if menuItem("Delete"): dropRow(id)
   popupMenu "qaws:space":
     let i = clamp(menuSpace, 0, m.spaces.high)
@@ -1056,21 +1056,21 @@ proc sideMenus*() =
       m.moveSpace(i, i + 1)
       changed()
     menuSeparator()
-    if menuItem("Tidy Today's Tabs", enabled = m.spaces[i].today.len > 1):
+    if menuItem("Sort Today's Tabs by Site", enabled = m.spaces[i].today.len > 1):
       goSpace(i)
       tidyTabs()
     if menuItem("Clear Today's Tabs", enabled = m.spaces[i].today.len > 0):
       goSpace(i)
       clearTabs()
     if not m.spaces[i].private:
-      submenu "Archive Its Tabs After":
-        for (h, words) in [(-1, "As in the Settings"), (0, "Never"), (12, "12 h"), (24, "1 day"), (168, "7 days"), (720, "30 days")]:
+      submenu "Archive Tabs After":
+        for (h, words) in [(-1, "Same as Settings"), (0, "Never"), (12, "12 h"), (24, "1 day"), (168, "7 days"), (720, "30 days")]:
           if menuItem(words, checked = m.spaces[i].keeps == h):
             m.spaces[i].keeps = h
             changed()
       menuSeparator()
       if menuItem("Share as a List"): shareRows(m.spaces[i].pinned & m.spaces[i].today, m.spaces[i].name)
-      if menuItem("As a File...") and onGive != nil: onGive(i)
+      if menuItem("Export...") and onGive != nil: onGive(i)
       menuSeparator()
     if menuItem(if m.spaces[i].private: "Close Private Space" else: "Delete Space", enabled = m.spaces.len > 1): dropSpaceAt(i)
   popupMenu "qaws:choose":
@@ -1081,24 +1081,24 @@ proc sideMenus*() =
   popupMenu "qaws:split":
     let sp = m.splitOf(activeId())
     if sp >= 0:
-      if menuItem("Next Page of the Split", (if phoneNow: "" else: "F6")): act(acNextPane)
-      if menuItem("Swap the Pages"):
+      if menuItem("Next Page in Split View", (if phoneNow: "" else: "F6")): act(acNextPane)
+      if menuItem("Swap Pages"):
         reverse(m.splits[sp].panes)
         reverse(m.splits[sp].parts)
         changed()
-      if menuItem(if m.splits[sp].down: "Side by Side" else: "One Over the Other"):
+      if menuItem(if m.splits[sp].down: "Side by Side" else: "Stacked"):
         m.splits[sp].down = not m.splits[sp].down
         changed()
-      if menuItem("The Same Size"):
+      if menuItem("Equal Size"):
         for p in m.splits[sp].parts.mitems: p = 1.0 / float(m.splits[sp].parts.len)
         changed()
       menuSeparator()
-      if menuItem("Leave the Split"): act(acUnsplit)
+      if menuItem("Leave Split View"): act(acUnsplit)
   popupMenu "qaws:goto":
     for i in 0 ..< m.spaces.len:
       if menuItem(m.spaces[i].name, checked = i == m.at): goSpace(i)
     menuSeparator()
-    if menuItem("Every Space at Once"): act(acSpaces)
+    if menuItem("Space Overview"): act(acSpaces)
     if menuItem("New Space"): act(acNewSpace)
   popupMenu "qaws:make":
     if menuItem("New Tab", keysFor("Ctrl+T")): act(acNewTab)
@@ -1110,10 +1110,10 @@ proc sideMenus*() =
     if menuItem("New Note"): act(acNewNote)
     if menuItem("New Easel"): act(acEasel)
     menuSeparator()
-    if canUndoSide() and menuItem("Undo in the Sidebar"): act(acUndo)
-    if menuItem("Choose Several Tabs"): act(acSelect)
+    if canUndoSide() and menuItem("Undo Sidebar Change"): act(acUndo)
+    if menuItem("Select Tabs"): act(acSelect)
     if prefs.syncOn and menuItem("Tabs on Your Other Devices"): act(acDevices)
-    if menuItem("What Is Awake"): act(acAwake)
+    if menuItem("Awake Tabs"): act(acAwake)
     menuSeparator()
     if menuItem("Add-ons"): act(acAddons)
     if menuItem("Settings", keysFor("Ctrl+,")): act(acSettings)

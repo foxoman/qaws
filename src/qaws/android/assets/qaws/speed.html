@@ -1,8 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Qaws</title>
-<!-- Qaws' speed test: a long page scrolled for some seconds, each frame's time taken; then some work for the
-     scripts, the layout and the pictures. It asks the network for nothing. What it found is its title, which
-     the app reads. Developed by Sultan Al Isaiee @foxoman, www.foxoman.net -->
+<!-- Speed test: scrolls a long page for a few seconds and measures every frame, then runs some script and layout work.
+     Developed by Sultan Al Isaiee @foxoman, www.foxoman.net -->
 <style>
 :root{color-scheme:light dark}
 body{font:16px/1.55 system-ui,sans-serif;margin:0;background:Canvas;color:CanvasText}
@@ -14,7 +13,7 @@ h2{font-size:18px;margin:0 0 4px}p{margin:0;opacity:.75}
 <script>
 const words = "sea sand wind harbour copper morning light walk market tide sail lamp stone garden river road bread salt cloud star".split(" ");
 let seed = 7;
-const part = location.hash === "#little" ? 0.05 : 1;      // (on a machine that only stands in for a device)
+const part = location.hash === "#little" ? 0.05 : 1;      // shorter on the slow emulator
 const rnd = n => (seed = (seed * 48271) % 2147483647) % n;
 const say = n => Array.from({ length: n }, () => words[rnd(words.length)]).join(" ");
 function fillPage(n) {
@@ -37,7 +36,7 @@ function fillPage(n) {
 const frame = () => new Promise(r => requestAnimationFrame(r));
 const mid = l => { const s = [...l].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; };
 async function scrolled(ms) {
-  // (the time between frames while the page goes by, up and down, as fast as a finger throws it)
+  // time between frames while the page scrolls up and down at the speed of a fling
   const gaps = [];
   let was = await frame();
   const from = was, high = document.documentElement.scrollHeight - innerHeight;
@@ -51,7 +50,7 @@ async function scrolled(ms) {
   return gaps;
 }
 function scripts() {
-  // (words sorted, counted, written and read back, numbers worked: what a page's scripts mostly do)
+  // typical script work: sorting, counting, JSON and arithmetic
   const t = performance.now();
   let sum = 0;
   for (let k = 0; k < 6; k++) {
@@ -65,7 +64,7 @@ function scripts() {
   return [performance.now() - t, sum];
 }
 function layout() {
-  // (a table of some thousand cells made, measured and made narrower)
+  // creates a table with thousands of cells, measures it and makes it narrower
   const t = performance.now();
   const d = document.createElement("div");
   d.style.cssText = "position:absolute;left:0;top:0;width:900px;visibility:hidden";

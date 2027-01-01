@@ -69,6 +69,21 @@ block:
   want.met = true
   want.theme = 1
   doAssert prefs == want, $prefs
+# page buttons are saved by name, old names are replaced
+writeFile(prefsFile(), "{\"tools\": [\"Reader\", \"Picture\", \"Part\", \"Contents\", \"Every Space\"]}")
+loadPrefs()
+doAssert prefs.tools == @["Reader", "Screenshot", "Area", "Outline", "All Spaces"], $prefs.tools
+# values out of range are corrected, also in a backup
+block:
+  let p = prefsOf("{\"engine\": 99, \"power\": -4, \"seen\": 50, \"sideW\": 90000, \"draw\": 7, \"syncId\": \"other\", \"serveKey\": \"k\"}")
+  doAssert p.engine <= 20 and p.power == 0 and p.seen < 20 and p.sideW == 420 and p.draw == 1
+  # a restored backup keeps the settings of this device
+  prefs = p
+  var mine = Prefs()
+  mine.syncId = "mine"
+  mine.syncOn = true
+  keepDevice(mine)
+  doAssert prefs.syncId == "mine" and prefs.syncOn and prefs.serveKey == "" and prefs.sideW == 420
 
 # ---- zoom per site ----
 doAssert siteZoom("a.test") == 100
