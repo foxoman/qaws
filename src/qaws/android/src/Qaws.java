@@ -536,6 +536,7 @@ public final class Qaws {
     if (t.page != null || act == null) return;
     t.page = new QawsPage(act, t);
     t.session.getTextInput().setView(t.page);     // view for keyboard input
+    QawsKeys.watch(t.session);
     t.page.take(t.session.acquireDisplay());
     RetroGlue.view(act, "qaws:" + t.key, t.page);
   }

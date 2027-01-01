@@ -519,6 +519,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
     drawBar()
     drawAsks()
     drawToast()
+    keyboardRests()
 
   # fullscreen: hide and restore the system bars
   let alone = (l != nil and l.full and pip.id != a and onTop == pnNone and not pipped) or fullWindow

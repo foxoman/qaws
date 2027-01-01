@@ -403,6 +403,7 @@ proc drawBar*() =
   let was = ui.curDialog
   ui.curDialog = id
   ui.dialogTopNow = id
+  dialogFocus(id)
   pushLayer(LayerDialog)
   let t = animated(1.0, 140, "qaws:bar:" & $barFor, start = 0)
   fill(rect(0, 0, ui.w, ui.h), color(0, 0, 0, int(float(if pal.dark: 110 else: 56) * t)))
@@ -511,6 +512,7 @@ proc drawBar*() =
     # URL keyboard: no auto space after a dot and no autocorrect
     textKeyboard((if siteNow.url.len > 0: kbText else: kbUrl), (if siteNow.url.len > 0: keSearch else: keGo), kcNone)
     accessName(tr("Search or enter an address"))
+    if not barFresh: ui.focus = fieldId
     aboveKeys: did = edit(barText, w = fieldW, h = fh - dp(16), hint = (if q.len > 0: "" elif hearing: tr("Listening...") elif siteNow.url.len > 0: tr("Search words") else: tr("Search or enter an address")), style = style(size = if low: 1.08 else: 1.2))
     if did:
       typed = true
@@ -520,12 +522,11 @@ proc drawBar*() =
   fieldId = fid
   if barFresh:
     barFresh = false
-    ui.focus = fid
     var st = state(fid)                         # select the whole URL so typing replaces it
     st.anchor = 0
     st.caret = barText.len
     state(fid) = st
-  elif ui.focus != fid: ui.focus = fid
+  elif ui.focus != fid: (ui.focus = fid; ui.redraw = true)
   discard popFrame()
   if leaveSite or (siteNow.url.len > 0 and barText.len == 0 and not typed and canInput() and keyHit(KeyBackspace)):
     siteNow = Site2()

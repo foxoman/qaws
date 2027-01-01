@@ -25,6 +25,12 @@ get androidx/annotation/annotation/1.5.0/annotation-1.5.0.jar https://dl.google.
 get androidx/core/core/1.15.0/core-1.15.0.aar https://dl.google.com/android/maven2 "$work/core.aar"
 mkdir -p "$work/core" "$work/stub/org/retro" "$work/classes" "$work/out"
 unzip -q -o "$work/core.aar" classes.jar -d "$work/core"
+cat > "$work/stub/org/retro/RetroInput.java" <<'JAVA'
+package org.retro;
+public class RetroInput extends android.view.View {
+  public RetroInput(android.content.Context c) { super(c); }
+}
+JAVA
 cat > "$work/stub/org/retro/RetroGlue.java" <<'JAVA'
 package org.retro;
 public final class RetroGlue {

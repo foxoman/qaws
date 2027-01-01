@@ -186,6 +186,7 @@ proc drawAsks*() =
   if q.kind notin ["choice", "date", "month", "week", "time", "datetime", "color", "file"]: takeKeys()
   ui.curDialog = id
   ui.dialogTopNow = id
+  dialogFocus(id)
   pushLayer(LayerDialog)
   let t = animated(1.0, 150, "qaws:ask:" & $q.at, start = 0)
   fill(rect(0, 0, ui.w, ui.h), color(0, 0, 0, int(float(if pal.dark: 120 else: 70) * t)))
@@ -229,7 +230,7 @@ proc drawAsks*() =
     head("text-cursor-input", if title.len > 0 and q.id == 0: title else: tr("This page asks"), hostOf(rowUrl(tabOf(j{"k"}.getStr))))
     told0(j{"text"}.getStr)
     discard edit(q.text, w = w - dp(44), h = dp(44))
-    if ui.focus == 0: ui.focus = ui.lastId
+    if ui.focus == 0 and ui.dialogTop == id: (ui.focus = ui.lastId; ui.redraw = true)
     wayOut()
     case two("OK", "Cancel")
     of 1: ans = %*{"ok": true, "value": q.text}

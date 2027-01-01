@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.9.3
+
+Keyboard
+
+- Fixed: the keyboard could stay closed when the address bar was opened again. Qaws told Android to show, hide and show it
+  within three frames. Now it is requested once.
+- A page that loses the focus can no longer close the keyboard of the address bar.
+- The keyboard stays open when one text box follows another, for example from the command bar to a new note.
+- If Android does not show the keyboard, Qaws asks again, up to three times.
+
+Notes
+
+- Fixed: the link dialog had no margin on a phone.
+
+Screen readers
+
+- TalkBack reads the letters you type or delete in the app, not the whole box each time.
+
+Stability
+
+- Fixed a crash when the device has no graphics memory left.
+- Fixed a crash when a notification was removed or a sound played while the app was closing.
+- Starting background work no longer blocks the app on a busy device.
+
+Under the hood
+
+- Updated to Retro Nim UI 0.99.61. Images and zip files unpack faster.
+
 ## 1.9.2
 
 Clearer names

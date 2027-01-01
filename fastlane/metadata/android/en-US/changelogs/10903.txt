@@ -1,0 +1,4 @@
+• Fixed: sometimes the keyboard did not open
+• TalkBack reads what you type or delete
+• Fixed rare crashes with low graphics memory and while closing the app
+• Faster icons, previews and backups

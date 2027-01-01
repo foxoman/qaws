@@ -30,7 +30,7 @@ Mozilla's engine by checksum (`src/qaws/android/GECKOVIEW.sha256`). The four eng
 signs the provenance of each file:
 
 ```sh
-gh attestation verify qaws-1.9.2-arm64.apk -R foxoman/qaws
+gh attestation verify qaws-1.9.3-arm64.apk -R foxoman/qaws
 ```
 
 ## Known limits

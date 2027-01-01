@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Qaws",
-  "version": "1.9.2",
+  "version": "1.9.3",
   "description": "Built-in extension of Qaws: favicons, page color, blocking, site styles and the reader.",
   "browser_specific_settings": { "gecko": { "id": "{5d1f0b52-6c1a-4b6e-9a3e-71c0a0a5b7e1}" } },
   "background": { "scripts": ["background.js"] },

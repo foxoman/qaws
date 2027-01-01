@@ -616,6 +616,29 @@ proc ago*(at: int64): string =
   elif s < 86400 * 7: $(s div 86400) & " " & tr("d")
   else: fromUnix(at).local.format("yyyy-MM-dd")
 
+proc dialogFocus*(id: Id) =
+  ## For dialogs drawn by Qaws: call it after setting `ui.dialogTopNow`. The kit clears the focus after the first frame of
+  ## a dialog. If its text field still had the focus from the last time, Android was told to show, hide and show the
+  ## keyboard within three frames, and often it did not open. So the first frame starts without a focus.
+  if ui.dialogTop != id: ui.focus = 0
+
+var
+  typingAt = 0                     # last frame with a focused text field
+  typingAs: tuple[kind: KeyboardKind, enter: KeyboardEnter, caps: KeyboardCaps]
+
+proc keyboardRests*() =
+  ## Between two text fields there can be a few frames without one, for example when a command opens a note. Android was
+  ## told to hide the keyboard and to show it again at once, and then it sometimes stayed hidden. So it is hidden only
+  ## after 150 ms, or at once if the page takes the focus.
+  if ui.takesText:
+    typingAt = ui.now
+    typingAs = (ui.keyboard, ui.keyboardEnter, ui.keyboardCaps)
+  elif typingAt > 0 and ui.now - typingAt < 150 and underHasKeys().len == 0:
+    ui.takesText = true
+    (ui.keyboard, ui.keyboardEnter, ui.keyboardCaps) = typingAs
+    wakeIn(151 - (ui.now - typingAt))
+  else: typingAt = 0
+
 template dialogRoom*(body: untyped) =
   ## Phone dialogs are full pages and need padding, a bare window has none.
   let padWas = ui.m.pad

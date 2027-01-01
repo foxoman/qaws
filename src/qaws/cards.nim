@@ -22,6 +22,7 @@ template card*(key, title: string; wide: int; open: untyped; body: untyped) =
   let was0 = ui.curDialog
   ui.curDialog = id0
   ui.dialogTopNow = id0
+  dialogFocus(id0)
   pushLayer(LayerDialog)
   let t0 = if prefs.motion: animated(1.0, 170, "qaws:card" & key, start = 0) else: 1.0
   fill(rect(0, 0, ui.w, ui.h), color(0, 0, 0, int(float(if pal.dark: 110 else: 56) * t0)))

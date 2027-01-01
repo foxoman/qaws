@@ -475,7 +475,11 @@ proc write(r: Rect; i: int) =
     focusFirstText()
   if ui.pressed and mouseIn(er) and canInput() and ui.popup == 0: downAt = (ui.mx, ui.my, true, richFocused(doc))
   var did = false
+  # the editor draws its link dialog itself, which covers the whole screen on a phone and needs padding
+  let padWas = ui.m.pad
+  if phoneWindow() and ui.dialogTop != 0: ui.m.pad = dp(16)
   aboveKeys: did = richEdit(doc, er.h, key = "qaws:note", placeholder = tr("Write here"))
+  ui.m.pad = padWas
   ui.theme = t0
   # no border, the whole sheet is the editor
   roundFrame(inset(er, -1), dpf(12), dpf(3), pal.card)
