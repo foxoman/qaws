@@ -126,8 +126,50 @@ proc newId*(m: var Model): RowId =
   m.nextId
 
 proc newSpace*(m: var Model; name, icon: string; hue: int; profile = ""): int {.discardable.} =
-  m.spaces.add Space(id: m.newId, name: name, icon: icon, hue: hue, depthOfColor: 50, profile: profile)
-  m.spaces.high
+  ## Adds a space at the end, but before the private one, which stays the last. Returns its index.
+  result = m.spaces.len
+  if result > 0 and m.spaces[^1].private:
+    dec result
+    if m.at >= result: inc m.at
+  m.spaces.insert(Space(id: m.newId, name: name, icon: icon, hue: hue, depthOfColor: 50, profile: profile), result)
+
+func openSpaces*(m: Model): int =
+  ## Number of spaces without the private one.
+  for s in m.spaces:
+    if not s.private: inc result
+
+proc inRow*(m: Model; fit: int; pin: bool; l: var seq[int]) =
+  ## Indexes of the spaces to show in a row with room for `fit`: the ones around the current space. With `pin` the private
+  ## space is always the last of them.
+  l.setLen(0)
+  let n = m.spaces.len
+  if n <= fit:
+    for i in 0 ..< n: l.add i
+    return
+  var own = -1
+  if pin and fit > 1:
+    for i, s in m.spaces:
+      if s.private: own = i
+  # the others, with the current one in the middle
+  let room = if own >= 0: fit - 1 else: fit
+  let rest = if own >= 0: n - 1 else: n
+  var at = m.at
+  if own >= 0 and at >= own: dec at
+  let first = clamp(at - room div 2, 0, max(0, rest - room))
+  for k in first ..< min(rest, first + room): l.add(if own >= 0 and k >= own: k + 1 else: k)
+  if own >= 0: l.add own
+
+func mayDrop*(m: Model; i: int): bool =
+  ## False for the last normal space: after a restart nothing would be left.
+  i in 0 .. m.spaces.high and (m.spaces[i].private or m.openSpaces > 1)
+
+func bare*(m: Model; i: int): bool =
+  ## True if space `i` has no tabs, folders or favorites of its own.
+  let s = m.spaces[i]
+  result = s.pinned.len == 0 and s.today.len == 0
+  if result and s.private:
+    for f in m.favs:
+      if f.profile == s.profile: return false
 
 proc start*(): Model =
   ## Model for the first run: one space.
@@ -431,8 +473,8 @@ proc restoreRow*(m: var Model; id: RowId): RowId =
     if m.archive[i].row.id == id: return m.restore(i)
 
 proc dropSpace*(m: var Model; i: int): seq[RowId] =
-  ## Deletes a space with its tabs, the last space cannot be deleted. Returns the removed ids.
-  if m.spaces.len < 2 or i notin 0 .. m.spaces.high: return
+  ## Deletes a space with its tabs, the last normal space cannot be deleted. Returns the removed ids.
+  if not m.mayDrop(i) or m.spaces.len < 2: return
   for r in m.spaces[i].pinned & m.spaces[i].today:
     m.leaveSplit(r.id)
     result.add r.id

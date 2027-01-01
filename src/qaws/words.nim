@@ -809,4 +809,7 @@ const Arabic* = @[
   ("Open Links With the Keyboard", "فتح الروابط بلوحة المفاتيح"),
   ("Press Alt+F and type the letters shown on a link. Hold Shift with the last letter to open it in the background.", "اضغط Alt+F ثم اكتب الحروف الظاهرة على الرابط. واضغط Shift مع الحرف الأخير لفتحه في الخلفية."),
   ("Drag Files Onto a Page", "سحب الملفات إلى الصفحة"),
-  ("Put your file manager beside Qaws in split screen and drag files onto the page's upload area.", "ضع مدير الملفات بجانب قوس في الشاشة المقسومة واسحب الملفات إلى موضع الرفع في الصفحة.")]
+  ("Put your file manager beside Qaws in split screen and drag files onto the page's upload area.", "ضع مدير الملفات بجانب قوس في الشاشة المقسومة واسحب الملفات إلى موضع الرفع في الصفحة."),
+  ("This does not work on this page", "هذا لا يعمل في هذه الصفحة"),
+  ("Has text you typed", "فيه نص كتبته"),
+  ("Always Show the Private Space", "إظهار المساحة الخاصة دائمًا"), ("Beside your other spaces. Nothing in it is saved.", "بجانب مساحاتك الأخرى. لا يُحفظ شيء مما فيها.")]

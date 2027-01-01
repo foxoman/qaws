@@ -45,7 +45,7 @@ const AllSettings*: seq[Setting] = @[
   (2, "Video on This Device", "drm hdcp widevine codec check"), (2, "Cookies and Sign-ins", "clear delete log out"),
   (2, "Cached Images and Pages", "cache clear"), (2, "Site Permissions", "permissions camera location"), (2, "History", "clear delete"),
   (3, "Archive After", "close old tabs"), (3, "Automatic Picture in Picture", "picture in picture small window"),
-  (3, "Open Links to Other Sites in a Peek", "pinned"), (4, "Show Space Names", "sidebar labels"), (4, "Separate Data per Space", "separate own history closed tabs archive recent workspace"), (4, "New Space", "add"),
+  (3, "Open Links to Other Sites in a Peek", "pinned"), (4, "Always Show the Private Space", "incognito private hidden beside spaces"), (4, "Show Space Names", "sidebar labels"), (4, "Separate Data per Space", "separate own history closed tabs archive recent workspace"), (4, "New Space", "add"),
   (5, "Check for Updates", "update upgrade"), (2, "Qaws Connections", "servers contacts network who privacy"), (5, "Report a Problem...", "bug issue github feedback crash"), (5, "Copy Diagnostics", "bug report problem"), (5, "Tips and Gestures", "help"),
   (5, "Engine Settings (about:config)", "about:config"), (5, "Privacy Policy", "data")]
 

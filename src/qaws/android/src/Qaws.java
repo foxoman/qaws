@@ -77,8 +77,8 @@ public final class Qaws {
     boolean failed;                       // the tab shows an error page
     boolean held, lost;                   // focus loss is hidden from the page for now, and whether it really lost the
                                           // focus
-    boolean loading;
-    boolean letters, lettersSoon;         // Link Letters is open and the keys belong to it; it was asked for before the
+    boolean loading, waitAsked;
+    boolean letters, lettersSeen, lettersSoon;         // Link Letters is open and the keys belong to it; it was asked for before the
                                           // page was ready
     float zoom = 1f, atX, atY;            // atX, atY: last touch position
     long atTime;
@@ -249,7 +249,7 @@ public final class Qaws {
     ui.postDelayed(new Runnable() { public void run() { new File(act.getFilesDir(), "early").delete(); } }, had ? 4000 : 0);
     QawsScreen.smooth(a, cfg("smooth", true));
     // foldable or display size change: send the new size and density
-    app.registerComponentCallbacks(new android.content.ComponentCallbacks() {
+    app.registerComponentCallbacks(new android.content.ComponentCallbacks2() {
       @Override public void onConfigurationChanged(android.content.res.Configuration c) {
         // use the new configuration, the resources of the activity can still have the old values
         if (c.densityDpi == dpi || c.densityDpi <= 0) return;
@@ -257,7 +257,9 @@ public final class Qaws {
         post("shape", j());
         points();
       }
-      @Override public void onLowMemory() { }
+      @Override public void onLowMemory() { onTrimMemory(TRIM_MEMORY_RUNNING_CRITICAL); }
+      // Android closes other apps and would close page processes next. From 20 on the app is hidden, `rest` handles that.
+      @Override public void onTrimMemory(int level) { if (level >= TRIM_MEMORY_RUNNING_LOW && level < TRIM_MEMORY_UI_HIDDEN) post("trim", j("level", level)); }
     });
     // app loses the focus: take the page snapshots while they are still visible
     a.getApplication().registerActivityLifecycleCallbacks(new android.app.Application.ActivityLifecycleCallbacks() {
@@ -643,6 +645,7 @@ public final class Qaws {
     t.port = null;
     t.media = null;
     t.selection = null;
+    t.letters = t.lettersSoon = false;
   }
 
   /** Removes all delegates of a closed session. The engine keeps a small part of each closed session until the app
@@ -679,6 +682,11 @@ public final class Qaws {
             // the page changed its colors without a load, for example to dark: measure the top again
             if (o.optString("t").equals("tone") && t.page != null) t.page.moved(true);
             if (o.optString("t").equals("drop")) { QawsDrop.answer(t, o); return; }
+            if (o.optString("t").equals("letters") && o.has("n")) {
+              // the answer came too late, the keys belong to the page again
+              if (!t.letters) { tell(t, j("t", "letters")); return; }
+              t.lettersSeen = true;
+            }
             if (o.optString("t").equals("letters") && o.optBoolean("off")) {
               // only while the letters are open: the page process must not tap or open tabs by itself
               boolean was = t.letters;
@@ -704,8 +712,42 @@ public final class Qaws {
     t.lettersSoon = false;
     if (t.page == null) return;
     t.letters = true;
+    t.lettersSeen = false;
     tell(t, j("t", "letters", "on", true));
+    // A page that hangs never answers. Give the keys back after a while, otherwise they seem dead.
+    ui.postDelayed(() -> { if (t.letters && !t.lettersSeen && t.page != null) t.page.letters(false); }, 4000);
     if (act.getResources().getConfiguration().keyboard == android.content.res.Configuration.KEYBOARD_NOKEYS) post("letterless", j("k", t.key));
+  }
+
+  // ---- pages without scripts ---- Error pages, PDF files and the engine's own pages run no page script, so a request
+  // that shows something must be answered here. Otherwise the reader waits forever.
+  private static boolean waitsFor(JSONObject o) {
+    String w = o.optString("t");
+    return w.equals("reader") || w.equals("markdown") || w.equals("part") || w.equals("home") || w.equals("outline") || (w.equals("zap") && o.optBoolean("on"));
+  }
+
+  private static void silent(Tab t, JSONObject o) { post("page", j("t", "silent", "k", t.key, "text", o.optString("t"))); }
+
+  /** Error pages and the engine's own pages never run a script. */
+  private static boolean noScript(Tab t) { return !t.loading && (t.failed || !t.url.startsWith("http")); }
+
+  /** Answers requests that no page script will answer. The script of a normal page can connect late, most of all right after
+   *  the start of the app, so there it waits some seconds. A PDF file has a web address but no script. */
+  private static void answerWaiting(Tab t) {
+    if (noScript(t)) giveUp(t);
+    else if (!t.waitAsked) {
+      t.waitAsked = true;
+      ui.postDelayed(() -> { t.waitAsked = false; if (t.loading) answerWaiting(t); else giveUp(t); }, 8000);
+    }
+  }
+
+  private static void giveUp(Tab t) {
+    if (t.port != null) return;
+    for (java.util.Iterator<JSONObject> i = t.waiting.iterator(); i.hasNext(); ) {
+      JSONObject o = i.next();
+      if (waitsFor(o)) { i.remove(); silent(t, o); }
+    }
+    if (t.lettersSoon) { t.lettersSoon = false; post("page", j("t", "letters", "k", t.key, "none", true)); }
   }
 
   static void tell(Tab t, JSONObject o) {
@@ -837,7 +879,7 @@ public final class Qaws {
         t.failed = false;
         post("start", j("k", t.key, "url", named(t, url)));
       }
-      @Override public void onPageStop(GeckoSession g, boolean ok) { t.loading = false; if (t.page != null) { t.page.here(); t.page.moved(true); } post("stop", j("k", t.key, "ok", ok)); }
+      @Override public void onPageStop(GeckoSession g, boolean ok) { t.loading = false; if (noScript(t)) giveUp(t); if (t.page != null) { t.page.here(); t.page.moved(true); } post("stop", j("k", t.key, "ok", ok)); }
       @Override public void onProgressChange(GeckoSession g, int p) { post("progress", j("k", t.key, "p", p)); }
       @Override public void onSecurityChange(GeckoSession g, SecurityInformation i) {
         String by = "";
@@ -1065,6 +1107,7 @@ public final class Qaws {
       return QawsScreen.small(a) ? "1" : "";
     }
     if (what.equals("device")) return QawsScreen.facts(a);
+    if (what.equals("ease")) { ui.post(() -> QawsPage.ease(key.equals("1"))); return ""; }
     if (what.equals("clock")) return String.valueOf(android.os.SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis());
     if (what.equals("isdefault")) return QawsFiles.isDefault(a) ? "1" : "0";
     if (what.equals("config") || what.equals("start")) {
@@ -1215,8 +1258,7 @@ public final class Qaws {
       case "halt": s.stop(); return;
       case "letters":
         if (t.port != null) letters(t);
-        else if (t.loading) t.lettersSoon = true;
-        else post("page", j("t", "letters", "k", key, "none", true));      // no scripts here, for example on an error page
+        else { t.lettersSoon = true; answerWaiting(t); }
         return;
       case "sleep": sleep(t); post("slept", j("k", key)); return;
       case "hold":
@@ -1250,7 +1292,13 @@ public final class Qaws {
         else if (arg.equals("zoom")) { t.zoom = Float.parseFloat(arg2); tell(t, j("t", "zoom", "z", (double) t.zoom)); }
         return;
       }
-      case "tell": tell(t, new JSONObject(arg)); return;
+      case "tell": {
+        JSONObject o = new JSONObject(arg);
+        boolean late = t.port == null && waitsFor(o);
+        tell(t, o);
+        if (late) answerWaiting(t);
+        return;
+      }
       case "find": {
         if (arg.length() == 0) { s.getFinder().clear(); t.find = ""; return; }
         s.getFinder().setDisplayFlags(GeckoSession.FINDER_DISPLAY_HIGHLIGHT_ALL);

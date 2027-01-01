@@ -25,6 +25,7 @@ var
   servedAt = 0
   freshStart = true
   floatsTold = false
+  listedWas = false                # the tab list or the tab switcher was open in the last frame
   sizeWas = (0, 0)
   sizeAt = 0
   lettersReady = false
@@ -273,6 +274,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
     if was > 0 and m.has(was) and live(was) == nil: wake(was)
   settle()
   lockTend()
+  keepPrivate()
   let a = activeId()
   let l = live(a)
   if onTop == pnNone and l != nil and l.tone.a > 0: pageTone = l.tone
@@ -567,6 +569,12 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
   if floats != floatsTold:
     floatsTold = floats
     setAutoPip(floats, (if pip.id != 0: pip.w else: 16), (if pip.id != 0: pip.h else: 9))
+  # the tab list or the tab switcher opens: load the last used tab, most taps go there
+  let listed = sideFloat or switchOn
+  if listed and not listedWas and prefs.early:
+    let l = recentNow(2)
+    if l.len == 2: wakeAhead(l[1])
+  listedWas = listed
   tend()
   busyTend()
   when defined(qawsFuzz): fuzzStep()

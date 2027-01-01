@@ -1,0 +1,5 @@
+• The private space is always beside your other spaces (can be turned off)
+• Fewer tab reloads when memory gets short
+• Tabs with half-written text stay awake
+• Lighter script in every page
+• Fixes for dragging tabs, the reader and Link Letters

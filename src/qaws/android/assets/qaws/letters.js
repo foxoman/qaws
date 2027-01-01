@@ -51,13 +51,15 @@
   function off(tell) {
     if (!now) return;
     now.box.remove();
-    removeEventListener("scroll", stop, true);
+    removeEventListener("scroll", scrolled, true);
     removeEventListener("resize", stop, true);
     removeEventListener("pointerdown", stop, true);
     now = null;
     if (tell) qawsSend({ t: "letters", off: true });
   }
   const stop = () => off(true);
+  // Only a scroll that moves a labelled element. Many pages have a banner that scrolls by itself all the time.
+  const scrolled = e => { if (now && (e.target === document || now.l.some(o => within(o.e, e.target)))) stop(); };
 
   function on() {
     off(false);
@@ -89,7 +91,7 @@
     });
     (document.body || document.documentElement).appendChild(box);
     now = { box, l, typed: "" };
-    addEventListener("scroll", stop, true);
+    addEventListener("scroll", scrolled, true);
     addEventListener("resize", stop, true);
     addEventListener("pointerdown", stop, true);
     qawsSend({ t: "letters", n: l.length });

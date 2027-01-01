@@ -55,7 +55,7 @@ proc due(key: string): bool =
   let a = activeId()
   let l = live(a)
   case key
-  of "spaces": m.spaces.len > 1
+  of "spaces": m.openSpaces > 1
   of "tabs": m.cur.today.len >= 2
   of "address": m.cur.today.len >= 2 and a > 0
   of "pull": prefs.pull != 2 and l != nil and l.painted and not l.loading and ui.now - pulledAt > 5000

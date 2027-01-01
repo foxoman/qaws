@@ -53,7 +53,8 @@ Every feature is also a command in the command bar, for example *qr*, *dark*, *p
 - Today's tabs move to the archive after 12 hours, or a time you choose.
 - Spaces for home, work or travel, each with its own color and icon.
 - Every space has its own history, open tabs, closed tabs and reading list.
-- A space can have its own logins, for two accounts on the same site. A private space saves nothing.
+- A space can have its own logins, for two accounts on the same site.
+- The private space is always one tap away beside the others. It saves nothing and can be locked with your fingerprint.
 - Tab switcher with previews, multi-select and undo.
 - Links from other apps open in a quick window, or in the space you set for that site.
 
@@ -111,7 +112,7 @@ Every feature is also a command in the command bar, for example *qr*, *dark*, *p
 
 - The UI ([Retro Nim UI](https://github.com/foxoman/retroui)) and the pages are rendered on the GPU.
 - A tab shows its last snapshot right away while the page loads.
-- Hidden tabs go to sleep. Settings, Speed Test shows start times and memory use on your device.
+- Hidden tabs go to sleep, but not one with half-written text. Settings, Speed Test shows start times and memory use on your device.
 
 **Data safety**
 

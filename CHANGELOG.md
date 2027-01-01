@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.11.0
+
+Private space
+
+- New: the private space is always beside your other spaces, one tap away. It is the last one in the row, also when not
+  all spaces fit. It uses no memory until you open a tab in it. Turn it off in Settings, Spaces, *Always Show the Private
+  Space*.
+- An empty private space needs no unlock.
+- The last normal space can no longer be deleted while a private space is open.
+
+Fewer reloads
+
+- Fixed: after one low memory signal from Android, Qaws put all hidden tabs to sleep, even with most of the memory free. Now
+  it gives memory back in steps: first the images of hidden pages, then the oldest tab, one at a time.
+- A tab with a half-written message or form does not go to sleep by itself. Awake Tabs shows it as *Has text you typed*.
+- A sleeping tab starts to load while your finger is still on it, and the last used tab when the tab list opens.
+
+Lighter pages
+
+- The script that runs in every page is 40% smaller. The reader, area screenshot, Markdown copy and similar tools are loaded
+  when you use them.
+
+Fixed
+
+- With more spaces than fit in the row, a tab dragged onto a space icon could land in another space.
+- The reader, area screenshot and page outline waited forever on error pages, PDF files and pages that hang. They now say
+  that they do not work there.
+- Link Letters closed by themselves on pages with a banner that scrolls all the time.
+- Link Letters gives the keys back after four seconds if a page does not answer.
+- Dropping files from an app that does not answer no longer blocks later drops.
+- A tap beside Peek or the quick window did not close it.
+
+Tests
+
+- Ran the app with AddressSanitizer and UndefinedBehaviorSanitizer and random input. No memory errors.
+
 ## 1.10.0
 
 Link Letters

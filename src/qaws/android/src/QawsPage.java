@@ -239,7 +239,16 @@ final class QawsPage extends SurfaceView implements SurfaceHolder.Callback, Geck
   private static final java.util.ArrayList<QawsPage> left = new java.util.ArrayList<QawsPage>();
   private static int most = -1;
 
+  private static boolean eased;
+
+  /** Memory is short: hidden pages keep no image until there is room again. */
+  static void ease(boolean on) {
+    eased = on;
+    if (on) lessThan(0);
+  }
+
   private static int most() {
+    if (eased) return 0;
     if (most < 0) try {
       android.app.ActivityManager.MemoryInfo m = new android.app.ActivityManager.MemoryInfo();
       ((android.app.ActivityManager) Qaws.app.getSystemService(Context.ACTIVITY_SERVICE)).getMemoryInfo(m);

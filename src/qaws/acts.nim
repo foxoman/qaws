@@ -5,7 +5,7 @@
 
 import std/[json, tables, strutils, times, sets, hashes, math, os, uri, algorithm]
 import retroui, retroui/[jobs, system, device, allow, mediasession, memwatch, notify]
-import model, omni, answers, engine, state, look, devices, contacts
+import model, omni, answers, engine, state, look, devices, contacts, memsteps
 
 type
   Peek* = object
@@ -40,6 +40,7 @@ type
     title*, by*, site*, html*, url*: string
     words*: int
     rtl*, busy*: bool
+    since*: int                    ## `ui.now` of the request, while `busy`
 
 const PullFar* = 88                 ## pull to refresh distance in design pixels
 
@@ -110,6 +111,10 @@ var
   reportNow*: Problem              ## the problem report the user is writing
   reportFacts* = true              ## include the diagnostics
   keysUsed* = 0                    ## shortcuts used since the start
+  memStep*: MemStep                ## what memory allows now, see memsteps.nim
+  tendSoon = false                 ## run `tend` in this frame
+  memCalm = 0                      ## `ui.now` of the last time it was short
+  trimmed: tuple[level, at: int]   ## last signal from Android
   reportSent* = 0                  ## `ui.now` when the form was opened, 0 = not yet
 
 proc openReport() =
@@ -278,8 +283,9 @@ proc recentNow*(most: int): seq[int] =
     for r in s.today: more(r)
     for r in s.pinned: more(r)
   # favorites do not store the space they were used in
-  if not prefs.ownPast or m.spaces.len < 2:
-    for f in m.favs: more(f.row)
+  if not prefs.ownPast or m.openSpaces < 2 and not m.cur.private:
+    for f in m.favs:
+      if not f.ofPrivate: more(f.row)
   l.sort()
   for (_, id) in l:
     if result.len < most: result.add id
@@ -352,10 +358,21 @@ proc loadAhead*(url: string) =
     if ahead.url == url: return
     dropAhead()
   if not prefs.early or prefs.power == 0 or prefs.autoplay == 0 or m.cur.private or smallScreen and deviceMemory() in 1'i64 .. 3_000_000_000'i64 or
-     memoryPressure() != mpNone or metered(): return
+     memStep != msFine or metered(): return
   let n = odd()
   openTab(n, url, profile = m.cur.profile, desktop = computerNow(), shield = hostOf(url) notin prefs.spared)
   ahead = (n, url, m.cur.profile, ui.now)
+
+proc wakeAhead*(id: int) =
+  ## Loads a sleeping tab a little before it is opened: while the finger is still on its row, or the last used tab when
+  ## the tab list opens. Never with little memory, on battery saver or on a metered network, and not if pages may play
+  ## sound by themselves.
+  if id <= 0 or memStep != msFine or lowPower or prefs.power == 0 or prefs.autoplay == 0 or not m.has(id) or
+     deviceMemory() in 1'i64 .. 3_000_000_000'i64 or metered(): return
+  let l = live(id)
+  if l != nil and l.started and not l.asleep: return
+  wake(id)
+  if live(id) != nil: live(id).shownAt = ui.now       # otherwise it is the oldest one and goes back to sleep
 
 proc ownAhead(id: int; url: string; s: Space): bool =
   ## Uses the preloaded session for row `id`, including the events it already sent.
@@ -458,7 +475,7 @@ proc undoSide*() =
   for i in countdown(min(60, m.archive.high), 0):
     if m.has(m.archive[i].row.id): m.archive.delete(i)
   for k, x in m.spaces:
-    if k < b.spaces.len and x.id == b.spaces[clamp(b.at, 0, b.spaces.high)].id: m.at = k
+    if x.id == b.spaces[clamp(b.at, 0, b.spaces.high)].id: m.at = k
   m.at = clamp(m.at, 0, m.spaces.high)
   if m.has(shown): show(shown)
   elif activeId() > 0: wake(activeId())
@@ -532,7 +549,7 @@ proc reopen*() =
     if not m.archive[i].auto and inSpace(m.archive[i].space):
       show(m.restore(i))
       return
-  tell2(if prefs.ownPast and m.spaces.len > 1: "No closed tabs in this space" else: "No closed tabs")
+  tell2(if prefs.ownPast and m.openSpaces > 1: "No closed tabs in this space" else: "No closed tabs")
 
 proc dropRow*(id: int) =
   undoPoint("Delete")
@@ -575,18 +592,18 @@ var
   lockWants = -1                   # space waiting for the unlock
   lockAsked = false
 
+proc behindLock*(i: int): bool =
+  ## True if space `i` is private and locked, so nothing of it may be shown. An empty one needs no lock.
+  i in 0 .. m.spaces.high and m.spaces[i].private and prefs.lockPrivate and lockedPrivate and canUnlock() and not m.bare(i)
+
 proc sheltered*(i: int): bool =
   ## Returns true and asks for the unlock if space `i` is locked.
-  if i notin 0 .. m.spaces.high or not m.spaces[i].private or not prefs.lockPrivate or not lockedPrivate or not canUnlock(): return false
+  if not behindLock(i): return false
   lockWants = m.spaces[i].id
   if not lockAsked:
     askUnlock(tr("Open your private space"))
     lockAsked = true
   true
-
-proc behindLock*(i: int): bool =
-  ## True if space `i` is private and locked, so nothing of it may be shown.
-  i in 0 .. m.spaces.high and m.spaces[i].private and prefs.lockPrivate and lockedPrivate and canUnlock()
 
 proc goSpace*(i: int)
 
@@ -616,6 +633,7 @@ proc goSpace*(i: int) =
   ## Switches to another space and its last active tab.
   if i notin 0 .. m.spaces.high or i == m.at: return
   if sheltered(i): return
+  if m.spaces[i].private: lockedPrivate = false       # unlocked, or empty: locked again when the user leaves the app
   m.at = i
   spaceCame = ui.now
   sel.on = false
@@ -628,28 +646,37 @@ proc goSpace*(i: int) =
   haptic(hTap)
   changed()
 
-proc newPrivate*() =
-  ## Opens the private space. It is created on demand and deleted with its last tab.
+proc privateAt(): int =
   for i in 0 ..< m.spaces.len:
-    if m.spaces[i].private:
-      goSpace(i)
-      barOpen = true
-      barFresh = true
-      barText = ""
-      barFor = 0
-      return
-  lockedPrivate = false
-  let i = m.newSpace(tr("Private"), "venetian-mask", -1)
-  m.spaces[i].private = true
-  m.spaces[i].profile = "private" & $m.spaces[i].id
+    if m.spaces[i].private: return i
+  -1
+
+proc makePrivate(): int =
+  result = m.newSpace(tr("Private"), "venetian-mask", -1)
+  m.spaces[result].private = true
+  m.spaces[result].profile = "private" & $m.spaces[result].id
+
+proc keepPrivate*() =
+  ## Called once per frame. With the setting on there is always a private space beside the others. It costs nothing while
+  ## it is empty. With the setting off, an empty one goes away when the user leaves it.
+  let i = privateAt()
+  if prefs.privateHere:
+    if i < 0: discard makePrivate()
+  elif i >= 0 and i != m.at and not barOpen and m.bare(i): discard m.dropSpace(i)
+
+proc newPrivate*() =
+  ## Opens the command bar in the private space, which is created on demand.
+  var i = privateAt()
+  if i < 0: i = makePrivate()
   goSpace(i)
+  if m.at != i: return                       # locked: the unlock dialog is open
   barOpen = true
   barFresh = true
   barText = ""
   barFor = 0
 
 proc dropSpaceAt*(i: int) =
-  if m.spaces.len < 2: return
+  if not m.mayDrop(i) or m.spaces.len < 2: return
   let private = m.spaces[i].private
   let prof = m.spaces[i].profile
   if not private: undoPoint("Delete Space")
@@ -815,7 +842,7 @@ proc startEasel*(i = -1; picture = "") =
 proc startReader*() =
   let a = activeId()
   if a == 0: return
-  reader = ReaderPage(busy: true, url: rowUrl(a))
+  reader = ReaderPage(busy: true, url: rowUrl(a), since: ui.now)
   onTop = pnReader
   tell(a, "tell", """{"t":"reader"}""")
 
@@ -1205,11 +1232,17 @@ proc clearTabs*() =
     comeBack(ids))
   changed()
 
+proc staysAwake*(id: int; l: Live): bool =
+  ## True for a tab that must not go to sleep by itself: the user said so, or it has half-written text. Many editors lose
+  ## it when the page is loaded again. After 12 hours the text does not count any more.
+  if l.typed and ui.now - l.shownAt < 12 * 3_600_000: return true
+  withRow(m, id, r): result = r.awake
+
 proc freeMemory*(but: HashSet[int]): int {.discardable.} =
-  ## Puts all hidden tabs without media to sleep.
+  ## Puts all hidden tabs without media and without half-written text to sleep.
   var l: seq[int]
   for id, x in lives:
-    if id > 0 and x.started and not x.asleep and id notin but and not x.media.playing: l.add id
+    if id > 0 and x.started and not x.asleep and id notin but and not x.media.playing and not x.typed: l.add id
   for id in l:
     keepState(id)
     sleepTab(id)
@@ -1227,9 +1260,7 @@ proc restTabs*() =
     if id > 0 and l.started and not l.asleep and id notin shown and not l.media.playing: awake.add (-l.shownAt, id)
   awake.sort()
   for i in stay ..< awake.len:
-    var held = false
-    withRow(m, awake[i][1], r): held = r.awake
-    if held: continue
+    if staysAwake(awake[i][1], lives[awake[i][1]]): continue
     keepState(awake[i][1])
     sleepTab(awake[i][1])
     whySlept[awake[i][1]] = "Qaws was in the background"
@@ -1519,7 +1550,7 @@ proc act*(k: ActKind) =
   of acGetAddons: newTab("https://addons.mozilla.org/" & (if arabic: "ar" else: "en-US") & "/android/")
   of acSettings: onTop = pnSettings
   of acNewSpace:
-    let i = m.newSpace(tr("Space") & " " & $(m.spaces.len + 1), "circle", HuesOfSpaces[m.spaces.len mod HuesOfSpaces.len])
+    let i = m.newSpace(tr("Space") & " " & $(m.openSpaces + 1), "circle", HuesOfSpaces[m.openSpaces mod HuesOfSpaces.len])
     goSpace(i)
     spaceEdit = i
   of acNewFolder:
@@ -1873,6 +1904,9 @@ proc said(event: string; j: JsonNode) =
         keepState(id)
       let w = m.find(id)
       tell(id, "holdout", if w.section != scToday and prefs.peek: siteOf(hostOf(r.url)) else: "")
+  of "trim":
+    trimmed = (j{"level"}.getInt, ui.now)
+    tendSoon = true
   of "letterless": tell2("Type the letters on a keyboard. Hold Shift to open in the background")
   of "dropped":
     if j{"large"}.getBool: tell2("These files are too large to drop. Use the upload button of the page")
@@ -1913,6 +1947,16 @@ proc said(event: string; j: JsonNode) =
       if k notin refusedSaid and id == activeId() and seenWhat(hostOf(rowUrl(id))) == SeenOwn:
         refusedSaid.incl k
         asks.add Asked(kind: "unliked", j: j, at: ui.now, text: $id)
+    of "typed":
+      if live(id) != nil: live(id).typed = j{"on"}.getBool
+    of "silent":
+      # this page runs no scripts, for example an error page or a PDF file
+      let what = j{"text"}.getStr
+      if what == "reader" and laterFor == id: laterFor = 0
+      elif what == "reader" and onTop == pnReader: onTop = pnNone
+      if what == "outline": outlineOn = false
+      if what == "zap": zapping = false
+      tell2(if what in ["reader", "outline", "markdown"]: "No article found on this page" else: "This does not work on this page")
     of "reader":
       if laterFor == id:
         laterFor = 0
@@ -2455,25 +2499,46 @@ proc sleepAuto*(): int =
   let gb = float(deviceMemory()) / 1_000_000_000
   if gb >= 10: 60 elif gb >= 7: 30 elif gb >= 5: 15 elif gb >= 3.5: 10 else: 5
 
+proc easeMemory() =
+  ## Gives memory back step by step, before Android closes page processes or the whole app.
+  let n = memoryNumbers()
+  let signal = if trimmed.level > 0 and ui.now - trimmed.at < TrimMost: trimmed.level else: 0
+  # Not the kit's `memoryPressure`: after any signal from Android it says critical for ten seconds, also with half of the
+  # memory free, and all hidden tabs had to load again.
+  let now = stepOf(n.free, n.device, signal)
+  if now >= memStep: memCalm = ui.now
+  let step = settled(now, memStep, ui.now - memCalm)
+  if (step >= msEase) != (memStep >= msEase): ask("ease", if step >= msEase: "1" else: "0")
+  memStep = step
+  if step == msFine: return
+  dropAhead()
+  let shown = panes()
+  var hidden: seq[HiddenTab]
+  for id, l in lives:
+    if id > 0 and l.started and not l.asleep and id notin shown and not l.media.playing and not l.loading and
+       not staysAwake(id, l): hidden.add (l.shownAt, id)          # if it gets worse, Android closes those processes
+  for id in giveBack(step, hidden):
+    keepState(id)
+    sleepTab(id)
+    whySlept[id] = "Memory was freed"
+  if step >= msLow and hidden.len > 1: wakeIn(5200)          # the next one in a few seconds
+
 proc tend*() =
-  ## Runs every few seconds: puts old hidden tabs to sleep, or all of them when memory is low. Twice an hour it archives
-  ## today's old tabs.
-  if ui.now - tendedAt < 5000: return
+  ## Runs every few seconds: puts old hidden tabs to sleep, and gives memory back when it gets short. Twice an hour it
+  ## archives today's old tabs.
+  if ui.now - tendedAt < 5000 and not tendSoon: return
+  tendSoon = false
   tendedAt = ui.now
   wakeIn(30_000)
   powerTend()
   reloadNamed(late = true)
   syncTend()
   let shown = panes().toHashSet
-  if memoryPressure() == mpCritical:
-    freeMemory(shown)
-    return
+  easeMemory()
   var awake: seq[(int, int)]
   for id, l in lives:
     if id > 0 and l.started and not l.asleep and id notin shown and not l.media.playing and not l.loading:
-      var held = false
-      withRow(m, id, r): held = r.awake
-      if not held: awake.add (l.shownAt, id)
+      if not staysAwake(id, l): awake.add (l.shownAt, id)
   let after = if prefs.sleep == 0: 0 elif lowPower: 2 elif prefs.sleep > 0: prefs.sleep else: sleepAuto()
   for (at, id) in awake:
     if after > 0 and ui.now - at > after * 60_000:

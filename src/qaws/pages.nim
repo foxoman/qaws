@@ -905,6 +905,7 @@ proc drawPeek*() =
     let q = rect(bx, y, dp(44), dp(44))
     roundRect(q, dpf(22), pal.card)
     if iconButton("peekto", "layers", "Open in Space", q, radius = 22).clicked: openPopupMenu("qaws:peekto", q.x, q.y + q.h)
+  let mine = canInput()    # asked before popLayer: after it the answer is always no
   popLayer()
   ui.curDialog = was
   popupMenu "qaws:peekto":
@@ -916,7 +917,7 @@ proc drawPeek*() =
   elif copy:
     putClipboardText(peeked.url)
     tell2("Link copied")
-  elif canInput() and ui.pressed and t >= 1 and not over(r) and not over(if low: rect(0, r.y + r.h, ui.w, ui.h) else: rect(bx - dp(6), r.y, dp(60), r.h)) and ui.popup == 0 and asks.len == 0 and not barOpen:
+  elif mine and ui.pressed and t >= 1 and not over(r) and not over(if low: rect(0, r.y + r.h, ui.w, ui.h) else: rect(bx - dp(6), r.y, dp(60), y - r.y)) and ui.popup == 0 and asks.len == 0 and not barOpen:
     closePeek()
 
 proc drawExtPopup*(area: Rect) =

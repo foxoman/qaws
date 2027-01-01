@@ -94,7 +94,7 @@ proc loginsShown*(): bool =
   result = loginsOpen and onTop == pnLibrary and libTab == ltPasswords
   if loginsOpen and not result: lockLogins()
 
-proc manyPasts(): bool = prefs.ownPast and m.spaces.len > 1
+proc manyPasts(): bool = prefs.ownPast and (m.openSpaces > 1 or m.cur.private)
   ## True if data is separated per space and there is more than one space.
 
 proc listed(space: RowId): bool = libAll or not manyPasts() or space == m.cur.id
@@ -1001,6 +1001,7 @@ proc settingsPanel*(r: Rect) =
             changed()
     of 4:
       tableGroup "":
+        if sw("Always Show the Private Space", prefs.privateHere, about = "Beside your other spaces. Nothing in it is saved."): prefsChanged()
         if sw("Show Space Names", prefs.spaceNames, about = "At the bottom of the sidebar, when there is room."): prefsChanged()
         if sw("Separate Data per Space", prefs.ownPast, about = "Each space has its own history, open and closed tabs and reading list."): prefsChanged()
       tableGroup("Spaces", "Tap a space to change its name, icon, color and sign-ins."):
@@ -1134,6 +1135,9 @@ proc readerPanel*(r: Rect) =
   fill(rect(a2.x + dp(13), a2.y + dp(18), dp(12), max(1, dp(2))), soft)
   if reader.busy:
     spin(r.x + r.w div 2, r.y + r.h div 2, dp(30), soft)
+    if ui.now - reader.since > 15_000:        # the page hangs
+      onTop = pnNone
+      tell2("This page is not responding")
     return
   let w = min(dp(720), r.w - dp(40))
   pushFrame(rect(r.x + (r.w - w) div 2, r.y + dp(50), w, r.h - dp(54)))
@@ -1323,7 +1327,7 @@ proc spaceCard*() =
   label("Use another account of the same site in each space. Favorites belong to the sign-ins.", color = pal.soft)
   space(dp(8))
   row([0, -1, 120]):
-    if button("Delete", enabled = m.spaces.len > 1, h = dp(42)):
+    if button("Delete", enabled = m.mayDrop(i), h = dp(42)):
       spaceEdit = -1
       dropSpaceAt(i)
     space(0)

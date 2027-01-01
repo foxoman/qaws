@@ -16,7 +16,7 @@ proc whyAwake(id: int; l: ptr Live): string =
   else:
     var held = false
     withRow(m, id, r): held = r.awake
-    if held: "Kept awake by you" else: "Used recently"
+    if held: "Kept awake by you" elif l.typed: "Has text you typed" else: "Used recently"
 
 proc awakePanel*(r: Rect) =
   ## Lists the open tabs and the sleeping ones with the reason and actions.

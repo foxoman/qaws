@@ -9,7 +9,7 @@ import model, omni, engine, names, keeping
 export names
 
 const
-  Version* = "1.10.0"
+  Version* = "1.11.0"
   AppId* = "net.foxoman.qaws"
   Home* = "https://github.com/foxoman/qaws"
   PolicyAt* = Home & "/blob/main/PRIVACY.md"
@@ -121,6 +121,7 @@ type
     lists*: seq[string]           ## extra block list URLs
     ownRules*: string             ## custom rules: one blocked site per line, @@site to allow
     lockPrivate*: bool = false    ## lock private spaces with the device lock
+    privateHere*: bool = true     ## the private space is always beside the other spaces
     renames*: bool = true         ## clean up download file names
     counts*: bool = true          ## show unread counts from page titles
     syncOn*: bool = false         ## share open tabs with the user's other devices

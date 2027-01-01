@@ -27,7 +27,6 @@ final class QawsDrop implements View.OnDragListener {
   private static final int PART = 768 * 1024, FILES = 50;
   private static final long MOST = 200L << 20;              // the page keeps the files in memory
   private static final String OWN = "application/x-moz-draganddrop";
-  private static final ExecutorService worker = Executors.newSingleThreadExecutor();
 
   /** One drop: the files and the one that is being read. */
   private static final class Drop {
@@ -38,6 +37,9 @@ final class QawsDrop implements View.OnDragListener {
     InputStream in;
     int at = -1;
     long all;                                                // bytes read so far
+    boolean listed, late;                                    // the other app told the names; it did not in time
+    // A thread of its own: an app whose files never answer blocks only its own drop.
+    final ExecutorService worker = Executors.newSingleThreadExecutor();
     Drop(int n, Qaws.Tab t) { this.n = n; tab = t; }
   }
   private static Drop now;
@@ -136,7 +138,14 @@ final class QawsDrop implements View.OnDragListener {
   private void send(View v, DragEvent e, final Drop d) {
     final JSONObject o = place(v, e, "drop");
     final Context c = Qaws.app;
-    worker.execute(() -> {
+    Qaws.ui.postDelayed(() -> {
+      if (d.listed) return;
+      d.late = true;
+      end(d);
+      off();
+      Qaws.post("dropped", Qaws.j("k", tab.key, "bad", true));
+    }, 15_000);
+    d.worker.execute(() -> {
       JSONArray l = new JSONArray();
       long all = 0;
       for (Uri u : d.files) {
@@ -153,6 +162,8 @@ final class QawsDrop implements View.OnDragListener {
       }
       final boolean large = all > MOST;
       Qaws.ui.post(() -> {
+        d.listed = true;
+        if (d.late) return;
         if (large || tab.port == null) { end(d); off(); if (large) Qaws.post("dropped", Qaws.j("k", tab.key, "large", true)); return; }
         if (now != null) end(now);
         now = d;
@@ -173,7 +184,7 @@ final class QawsDrop implements View.OnDragListener {
     }
     final int i = m.optInt("file");
     if (i < 0 || i >= d.files.size()) { end(d); return; }
-    worker.execute(() -> {
+    d.worker.execute(() -> {
       JSONObject o;
       try {
         if (d.at != i) { shut(d); d.at = i; d.in = Qaws.app.getContentResolver().openInputStream(d.files.get(i)); }
@@ -200,6 +211,8 @@ final class QawsDrop implements View.OnDragListener {
 
   private static void end(final Drop d) {
     if (now == d) now = null;
-    worker.execute(() -> { shut(d); if (d.may != null) { d.may.release(); d.may = null; } });
+    if (d.worker.isShutdown()) return;
+    d.worker.execute(() -> { shut(d); if (d.may != null) { d.may.release(); d.may = null; } });
+    d.worker.shutdown();
   }
 }

@@ -310,7 +310,7 @@ browser.runtime.onMessage.addListener((m, from) => {
   if (m.t === "opensearch") return searches(m.u).catch(() => null);
   if (!from.tab) return;
   if (m.t === "film") return film(from.tab.id, m).catch(() => null);
-  if (m.t === "more" && /^(letters|drop)$/.test(m.name)) return browser.tabs.executeScript(from.tab.id, { file: m.name + ".js", runAt: "document_start" }).then(() => true, () => false);
+  if (m.t === "more" && /^(tools|letters|drop)$/.test(m.name)) return browser.tabs.executeScript(from.tab.id, { file: m.name + ".js", runAt: "document_start" }).then(() => true, () => false);
   if (m.t === "docs") return browser.tabs.executeScript(from.tab.id, { file: "docs.js", runAt: "document_end" }).then(() => true, () => false);
 });
 

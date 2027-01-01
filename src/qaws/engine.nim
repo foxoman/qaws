@@ -66,6 +66,7 @@ type
     lookedAt*: int           ## `ui.now` when the user selected the tab (0 = already shown)
     bare*: bool              ## awake without a surface, which is created again on selection
     woken*: bool             ## the tab was asleep and had to be restored
+    typed*: bool             ## the user typed text into the page that a reload could lose
   Say* = proc (event: string; j: JsonNode)
 
 var
@@ -391,6 +392,7 @@ proc rested(l: ptr Live) =
   l.blankAt = 0
   l.loading = false
   l.active = false
+  l.typed = false
   l.foot = (0, 0)
   l.footHid = false
   l.lookedAt = 0
@@ -619,6 +621,7 @@ proc handle(event: string; j: JsonNode) =
       l.langNow = ""
       l.findOf = 0
       l.footHid = false
+      l.typed = false
       l.toneSeen = false
       l.title = ""
   of "tone":

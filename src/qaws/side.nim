@@ -25,11 +25,12 @@ type
 var
   drag*: Drag
   spots, spotsNext: seq[Spot]
-  dockSpots: seq[Rect]
+  dockSpots: seq[tuple[r: Rect, space: int]]      ## space icons on the screen. If they do not all fit, the first is not space 0
   heldId, heldX, heldY = 0
   pageDrop*: Rect                  ## page area, for dropping a tab into a split
   dropSide*: int                   ## 1 left, 2 right, 3 top, 4 bottom, 0 none
   dropOn: Spot
+  inDock: seq[int]                 # indexes of the spaces shown at the bottom
   dropSpace = -1
   swipeDx = 0
   swiping = false
@@ -94,6 +95,8 @@ proc press(id: RowId; r: Rect; h: Hit; folder: bool): bool =
     else:
       menuId = id
       openPopupMenu("qaws:row", ui.mx, ui.my)
+  # the finger is down and does not scroll: start loading, the tap ends about 0.1 s later
+  if not folder and not choosing and pressSeen(h) and not h.dragging: wakeAhead(id)
   # mouse drags at once, touch only after a long press
   if h.dragging and not finger() and not drag.on and (abs(h.x - h.startX) > dp(6) or abs(h.y - h.startY) > dp(6)):
     drag = Drag(on: true, id: id, x: ui.mx, y: ui.my, dx: h.startX - r.x, dy: h.startY - r.y)
@@ -516,21 +519,20 @@ proc spaceStrip(r: Rect) =
   let cw0 = clamp(r.w div n, dp(54), dp(104))
   let fit = max(1, min(n, r.w div cw0))
   let cw = min(r.w div fit, dp(104))
-  let first = if n > fit: clamp(m.at - fit div 2, 0, n - fit) else: 0
+  m.inRow(fit, prefs.privateHere, inDock)
   let x0 = r.x + (r.w - fit * cw) div 2
   # animated marker of the current space
-  let k0 = m.at - first
+  let k0 = max(0, inDock.find(m.at))
   let drawn = if swipeDx != 0 and m.spaces.len > 1: float(abs(swipeDx)) / float(max(1, r.w)) else: 0.0
-  let toward = m.at + (if swipeDx < 0: 1 else: -1) - first
+  let toward = inDock.find(m.at + (if swipeDx < 0: 1 else: -1))
   var at = float(k0)
-  if drawn > 0 and toward in 0 ..< fit: at += (float(toward) - at) * clamp(drawn, 0, 1)
+  if drawn > 0 and toward >= 0: at += (float(toward) - at) * clamp(drawn, 0, 1)
   elif prefs.motion: at = animated(at, 200, "qaws:strip")
   let mr = rtl(rect(x0 + int(at * float(cw)) + dp(2), r.y, cw - dp(4), r.h), r)
   roundRect(mr, dpf(13), withAlpha(pal.accent, if pal.dark: 62 else: 38))
-  for k in 0 ..< fit:
-    let i = first + k
+  for k, i in inDock:
     let c = mir(rect(x0 + k * cw, r.y, cw, r.h), r)
-    dockSpots.add c
+    dockSpots.add (c, i)
     let s = m.spaces[i]
     withId(s.id):
       let h = control(idOf("dock"), c, arTab, s.name, focusable = false, chosen = i == m.at)
@@ -571,14 +573,12 @@ proc dock(r: Rect; spaces = true) =
   let room = r.w - lead - b - dp(8)
   let cell = clamp(room div max(1, m.spaces.len), dp(22), dp(34))
   let fit = max(1, room div cell)
-  var first = 0
-  if m.spaces.len > fit: first = clamp(m.at - fit div 2, 0, m.spaces.len - fit)
-  let shownN = min(fit, m.spaces.len)
+  m.inRow(fit, prefs.privateHere, inDock)
+  let shownN = inDock.len
   let x0 = r.x + lead + dp(4) + (room - shownN * cell) div 2
-  for k in 0 ..< shownN:
-    let i = first + k
+  for k, i in inDock:
     let cr = mir(rect(x0 + k * cell, r.y + (r.h - b) div 2, cell, b), r)
-    dockSpots.add cr
+    dockSpots.add (cr, i)
     let s = m.spaces[i]
     withId(s.id):
       let h = control(idOf("dock"), cr, arTab, s.name, focusable = false, chosen = i == m.at)
@@ -597,7 +597,7 @@ proc findDrop() =
   dropOn = Spot()
   dropSpace = -1
   dropSide = 0
-  for i, r in dockSpots:
+  for (r, i) in dockSpots:
     if mouseIn(r): dropSpace = i
   if dropSpace >= 0: return
   let folder = block:
@@ -1074,7 +1074,7 @@ proc sideMenus*() =
       if menuItem("Share as a List"): shareRows(m.spaces[i].pinned & m.spaces[i].today, m.spaces[i].name)
       if menuItem("Export...") and onGive != nil: onGive(i)
       menuSeparator()
-    if menuItem(if m.spaces[i].private: "Close Private Space" else: "Delete Space", enabled = m.spaces.len > 1): dropSpaceAt(i)
+    if menuItem(if m.spaces[i].private: "Close Private Space" else: "Delete Space", enabled = m.mayDrop(i) and not (m.spaces[i].private and prefs.privateHere and m.bare(i))): dropSpaceAt(i)
   popupMenu "qaws:choose":
     for i in 0 ..< m.spaces.len:
       if menuItem(m.spaces[i].name): moveChosen(scToday, i)
