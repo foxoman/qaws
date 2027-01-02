@@ -25,7 +25,13 @@ code=$(echo "$version" | awk -F. '{print $1 * 10000 + $2 * 100 + $3}')
 retroapk=${RETROAPK:-$(command -v retroapk || true)}
 for kit in ../retroui ../foxoman/retroui; do
   [ -n "$retroapk" ] && break
-  [ -x "$kit/build/retroapk" ] && retroapk=$kit/build/retroapk
+  [ -x "$kit/build/retroapk" ] || continue
+  # retroapk contains the kit's Java part, so one from before a kit update would pack the old one
+  if [ "$kit/src/retroui/androiddex.nim" -nt "$kit/build/retroapk" ] || [ "$kit/src/retroapk.nim" -nt "$kit/build/retroapk" ]; then
+    echo "retroapk is older than the kit, building it again"
+    (cd "$kit" && nim c -d:release --hints:off -o:build/retroapk src/retroapk.nim)
+  fi
+  retroapk=$kit/build/retroapk
 done
 [ -n "$retroapk" ] || { echo "no retroapk: nimble install retroui, or RETROAPK=..."; exit 1; }
 python3 tools/engine.py "$abi" > build/engine.log 2>&1 || { cat build/engine.log; exit 1; }

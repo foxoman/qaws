@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.11.2
+
+Kit
+
+- Uses Retro Nim UI 0.99.63. Getting the GPU back after Android took it away is now part of the kit, so the code for it in
+  Qaws is gone.
+- Less memory with Vulkan while nothing is drawn. The buffers that grew for a heavy frame shrink again.
+- Lists that are thrown move more evenly.
+
+Typing
+
+- Fixed: with a keyboard at a tablet, an arrow, Home or Backspace inside a word moved the word with the cursor.
+- TalkBack reads what you type letter by letter.
+
+CI
+
+- The run of main no longer waits for the run of the tag, and only one run at a time can publish a version.
+- `tools/build-apk.sh` builds `retroapk` again when the kit is newer. It packed the Java part of the older kit before.
+
 ## 1.11.1
 
 Private space

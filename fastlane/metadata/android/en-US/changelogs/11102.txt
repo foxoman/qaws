@@ -1,0 +1,4 @@
+• Less memory while nothing moves on the screen
+• Lists move more evenly when thrown
+• Arrow keys, Home and Backspace work inside a word with a keyboard
+• TalkBack reads what you type letter by letter
