@@ -29,9 +29,10 @@ on:
 permissions:
   contents: read
 
-# a commit and its tag pushed together start two runs, only the one of the tag makes the release
+# A commit and its tag pushed together start two runs, and only the one of the tag makes the release. They do not wait for
+# each other: the run of main sees the tag and ends after a few seconds.
 concurrency:
-  group: build-${{ github.sha }}
+  group: build-${{ github.ref }}-${{ github.sha }}
 
 env:
   KIT: v0.99.62                       # version of the UI kit
@@ -190,6 +191,7 @@ jobs:
     needs: [plan, apk]
     if: needs.plan.outputs.release == 'true'
     runs-on: ubuntu-latest
+    concurrency: release-${{ needs.plan.outputs.version }}       # one at a time for each version
     permissions:
       contents: write                 # create the release
       id-token: write                 # sign the build provenance
@@ -215,6 +217,10 @@ jobs:
           # Create a draft, upload all files, then publish it, so no device sees an incomplete release. An old draft is
           # deleted first.
           draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || true)
+          if [ "$draft" = false ]; then
+            echo "::notice::$TAG is already released"
+            exit 0
+          fi
           if [ "$draft" = true ]; then gh release delete "$TAG" --yes; fi
           # Pass the commit only if the tag does not exist yet (engine update). For an existing tag the API fails with
           # 403 if main has moved on and this workflow file has changed since, as with 1.8.1.
