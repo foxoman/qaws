@@ -914,9 +914,7 @@ proc drawPeek*() =
   if close: closePeek()
   elif keep: keepPeek()
   elif beside: keepPeek(split = true)
-  elif copy:
-    putClipboardText(peeked.url)
-    tell2("Link copied")
+  elif copy: copyLink(peeked.id)
   elif mine and ui.pressed and t >= 1 and not over(r) and not over(if low: rect(0, r.y + r.h, ui.w, ui.h) else: rect(bx - dp(6), r.y, dp(60), y - r.y)) and ui.popup == 0 and asks.len == 0 and not barOpen:
     closePeek()
 

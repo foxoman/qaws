@@ -8,7 +8,9 @@ import android.media.MediaDrm;
 import android.os.Build;
 import android.view.Display;
 import android.view.Surface;
+import android.view.SurfaceView;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import java.util.UUID;
 import org.json.JSONArray;
@@ -23,6 +25,20 @@ final class QawsScreen {
 
   static float best = 0;                 // requested refresh rate (0 = system default)
   static boolean told;                   // wallpaper listener is registered
+
+  /** Gives the app's UI a new surface. Android lets the GPU draw on a surface only if nothing else has drawn on it, and
+   *  after the GPU was lost the UI was drawn without it for a moment. */
+  static void fresh(Activity a) {
+    ViewGroup all = a.findViewById(android.R.id.content);
+    if (all == null) return;
+    for (int i = all.getChildCount() - 1; i >= 0; i--) {
+      final View v = all.getChildAt(i);
+      if (!(v instanceof SurfaceView)) continue;      // the pages have theirs deeper in the tree
+      v.setVisibility(View.INVISIBLE);
+      v.postDelayed(new Runnable() { public void run() { v.setVisibility(View.VISIBLE); } }, 50);
+      return;
+    }
+  }
 
   /** Requests the highest refresh rate for the current resolution. Many tablets stay at 60 Hz if an app does not
    *  ask. */

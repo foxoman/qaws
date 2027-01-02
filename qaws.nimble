@@ -1,11 +1,11 @@
-version       = "1.11.0"
+version       = "1.11.1"
 author        = "Sultan Al Isaiee (@foxoman)"
 description   = "Qaws: a browser for Android tablets, phones and folding phones in the manner of Arc, on Firefox's engine"
 license       = "MIT"
 srcDir        = "src"
 bin           = @["qaws"]
 
-requires "nim >= 2.4.4", "retroui >= 0.99.61"
+requires "nim >= 2.4.4", "retroui >= 0.99.62"
 
 task desktop, "the window on a computer, with a stand-in for the engine: to work on the interface":
   exec "nim c -r -d:release -d:useMalloc -d:retroFonts=none -o:build/qaws src/qaws.nim"

@@ -352,7 +352,7 @@ public final class Qaws {
           if (x.optBoolean("click")) n.click(); else n.dismiss();
         }});
         post("notify", j("id", id, "title", n.title == null ? "" : n.title, "text", n.text == null ? "" : n.text,
-                         "from", n.source == null ? "" : n.source, "tag", n.tag));
+                         "from", n.source == null ? "" : n.source, "tag", n.tag, "private", n.privateBrowsing));
         n.show();
       }
     });
@@ -1156,6 +1156,7 @@ public final class Qaws {
       case "config": apply(); keep(a.getApplicationContext(), config.toString()); QawsScreen.smooth(a, cfg("smooth", true)); return;
       case "turn": QawsScreen.turn(a, key); return;
       case "bars": QawsScreen.bars(a, key.equals("0")); return;
+      case "surface": QawsScreen.fresh(a); return;
       case "source": {
         // article text as received
         final Tab q = tabs.get(key);

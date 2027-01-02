@@ -14,9 +14,7 @@ var
   downId = 0                        # download whose menu is open
   menuAt = 0
   thumbs*: Table[string, string]    ## thumbnail by file URI (empty = none or still loading)
-  downsOpen*: bool                  ## the small panel is open
   cardAt = Rect()
-  cardFor = 0                       # tab it was opened on, it closes when another tab is selected
 
 proc sizeWords*(b: int64): string =
   if b < 0: "" elif b < 1024: $b & " B" elif b < 1024 * 1024: $(b div 1024) & " KB"
@@ -220,7 +218,7 @@ proc downsButton*(key: string; r: Rect) =
   if iconButton(key, "download", "Downloads", r, ink = (if n > 0 or downsNew: pal.accent else: pal.soft), on = downsOpen).clicked:
     downsOpen = not downsOpen
     cardAt = r
-    cardFor = activeId()
+    downsFor = activeId()
     downsNew = false
   if n > 0:
     let c = (float(r.x + r.w div 2), float(r.y + r.h div 2))
@@ -229,7 +227,7 @@ proc downsButton*(key: string; r: Rect) =
 
 proc drawDowns*(whole: Rect) =
   ## Panel with the last downloads, next to its button.
-  if downsOpen and activeId() != cardFor: downsOpen = false
+  if downsOpen and activeId() != downsFor: downsOpen = false
   if not downsOpen: return
   let w = min(dp(400), whole.w - dp(16))
   let n = min(downs.len, 5)

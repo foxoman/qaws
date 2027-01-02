@@ -16,6 +16,9 @@ type
     from0*: int              ## the tab it was opened from
     whole*: bool
     quick*: bool             ## link from another app, like Arc's Little Arc
+    private*: bool           ## opened in a private space
+    zoom*: int               ## zoom of a private page, which is not saved
+    over*: tuple[panel: typeof(pnNone), space: RowId, tab: int]   ## what was in front when it opened
     at*: int
   MenuOn* = object
     id*, x*, y*, kind*: int
@@ -104,6 +107,8 @@ var
   chargeCame: bool
   noteCame: bool                   ## notes were docked before the window got too narrow
   siteCard*: bool                  ## site card (lock icon and site settings)
+  downsOpen*: bool                 ## the small downloads list
+  downsFor*: int                   ## tab it was opened on, it closes when another tab is selected
   spaceCame*: int                  ## `ui.now` of the last space switch
   pull*: tuple[id, by: int; go: bool]   ## pull to refresh: distance in pixels, and true once it is far enough
 
@@ -166,8 +171,21 @@ proc rowTitle*(id: int): string =
   if id == peeked.id: (if peeked.title.len > 0: peeked.title else: hostOf(peeked.url)) else: ""
 
 proc privateRow*(id: int): bool =
+  ## True if tab `id`, or the peek with that id, belongs to a private space.
   let w = m.find(id)
-  w.i >= 0 and (if w.section == scFavorites: m.favs[w.i].ofPrivate else: m.spaces[w.space].private)
+  if w.i < 0: id != 0 and id == peeked.id and peeked.private
+  elif w.section == scFavorites: m.favs[w.i].ofPrivate
+  else: m.spaces[w.space].private
+
+proc pageNow*(): int =
+  ## The page in front: the peek, else the active tab.
+  if peeked.open: peeked.id else: activeId()
+
+proc closePeek*() =
+  if not peeked.open: return
+  closeTab(peeked.id)
+  peeked = Peek()
+  ui.redraw = true
 
 proc spaceOf(id: int): int =
   let w = m.find(id)
@@ -178,6 +196,7 @@ proc zoomOf*(id: int): int =
   let h = hostOf(rowUrl(id))
   if h.len > 0 and not privateRow(id): return siteZoom(h)
   result = 100
+  if id == peeked.id and peeked.zoom > 0: result = peeked.zoom
   withRow(m, id, r): (if r.zoom > 0: result = r.zoom)
 
 proc undress(id: int) =
@@ -606,6 +625,7 @@ proc sheltered*(i: int): bool =
   true
 
 proc goSpace*(i: int)
+proc shutWindows*()
 
 proc lockTend*() =
   ## called once per frame: handle the unlock result
@@ -624,6 +644,7 @@ proc lockNow*() =
   if not prefs.lockPrivate or not canUnlock(): return
   lockedPrivate = true
   if m.cur.private:
+    shutWindows()
     for i in 0 ..< m.spaces.len:
       if not m.spaces[i].private:
         m.at = i
@@ -707,20 +728,27 @@ proc splitWith*(down = false) =
   if best == 0: tell2("Open another tab first")
   else: askSplit(a, best, down = down)
 
-proc closePeek*() =
-  if not peeked.open: return
-  closeTab(peeked.id)
-  peeked = Peek()
-  ui.redraw = true
-
 proc openPeek*(url: string; from0 = 0; quick = false) =
   ## Opens a link in a peek.
   closePeek()
   let id = odd()
   let s = m.cur
   openTab(id, url, profile = s.profile, private = s.private, desktop = computerNow(), shield = hostOf(url) notin prefs.spared)
-  peeked = Peek(open: true, id: id, url: url, from0: from0, quick: quick, at: ui.now)
+  peeked = Peek(open: true, id: id, url: url, from0: from0, quick: quick, private: s.private, at: ui.now, over: (onTop, s.id, activeId()))
   ui.redraw = true
+
+proc peekTend*() =
+  ## Called once per frame. A tab, a space or a panel that comes to the front takes the place of the peek. It was hidden
+  ## behind it before. A tab that only goes away, for example to the archive, changes nothing.
+  if not peeked.open: return
+  let now = (panel: onTop, space: m.cur.id, tab: activeId())
+  if now == peeked.over: return
+  let p = peeked
+  if now.space == p.over.space and now.tab in [0, p.over.tab] and now.panel in [pnNone, p.over.panel]:
+    peeked.over = now
+    return
+  closePeek()
+  if not p.private and p.url.startsWith("http"): tell2("Page closed", proc () = openPeek(p.url, quick = p.quick))
 
 proc keepPeek*(space = -1; split = false) =
   ## Turns the peek into a normal tab.
@@ -855,12 +883,13 @@ proc zoomSaid(id, z: int) =
 
 proc zoomBy*(d: int; exact = 0) =
   ## Changes the zoom of the site in all tabs and saves it. In a private space only this tab changes.
-  let a = activeId()
+  let a = pageNow()
   let z0 = zoomOf(a)
   let z = if exact > 0: exact else: clamp(((z0 + 5) div 10) * 10 + d, 30, 300)
   let h = hostOf(rowUrl(a))
   if h.len == 0 or privateRow(a):
     withRow(m, a, r): r.zoom = z
+    if a == peeked.id: peeked.zoom = z
     zoomSaid(a, z)
   else:
     keepZoom(h, z)
@@ -1212,7 +1241,7 @@ proc toggleNotes*() =
 
 proc addToNote*(text: string) =
   ## Adds selected page text to the open note, else the note of this page, else a new one.
-  let a = activeId()
+  let a = pageNow()
   let here = noteHere()
   let to = if (noteSide or onTop == pnNote) and noteOf(noteId) >= 0: noteId elif here > 0: here else: 0
   let secret = privateRow(a)
@@ -1475,8 +1504,15 @@ proc checkSignIn*(asked = false) =
         tell2("This Wi-Fi asks you to sign in", proc () = newTab("http://detectportal.firefox.com/canonical.html"), "Sign In")
         if asked: newTab("http://detectportal.firefox.com/canonical.html"))
 
+const OfTab = {acPin, acFavorite, acDuplicate, acSplit, acSplitDown, acReader, acFind, acDesktop, acTranslate, acPip, acStyle, acBlock,
+  acLater, acAsk, acSource, acCapture, acNotes, acOutline, acMarkdown, acPart, acRepair, acSeen, acHome, acQr, acSendTo, acKeepAwake}
+  ## Commands for a page that need it in a tab.
+
 proc act*(k: ActKind) =
+  ## Runs a command. Commands for a page work on the one in front: a peek becomes a tab first if the command needs one.
+  if peeked.open and k in OfTab: keepPeek()
   let a = activeId()
+  let p = pageNow()
   case k
   of acNewTab: startBar()
   of acPrivate: newPrivate()
@@ -1487,18 +1523,18 @@ proc act*(k: ActKind) =
     elif a > 0: closeRow(a)
   of acPin: pin(a)
   of acFavorite: favorite(a)
-  of acReload: tell(a, "reload", "0")
-  of acHardReload: tell(a, "reload", "1")
+  of acReload: tell(p, "reload", "0")
+  of acHardReload: tell(p, "reload", "1")
   of acBack:
-    let l = live(a)
-    if onTop != pnNone: onTop = pnNone
-    elif l != nil and l.canBack: tell(a, "back")
-  of acForward: tell(a, "forward")
+    let l = live(p)
+    if onTop != pnNone and not peeked.open: onTop = pnNone
+    elif l != nil and l.canBack: tell(p, "back")
+  of acForward: tell(p, "forward")
   of acSide:
     siteCard = false
     if narrowNow: sideFloat = not sideFloat
     else:
-      # toggle the docked notes
+      # toggle the docked sidebar
       prefs.side = not prefs.side
       sideFloat = false
       if not prefs.side and prefs.away == 1 and not prefs.saidSide:
@@ -1523,13 +1559,13 @@ proc act*(k: ActKind) =
     siteCard = true
     if langs.len == 0: ask("langs")
   of acPip: doPip()
-  of acShot: tell(a, "shot")
-  of acPdf: tell(a, "pdf", rowTitle(a))
-  of acPrint: tell(a, "print", rowTitle(a))
+  of acShot: tell(p, "shot")
+  of acPdf: tell(p, "pdf", rowTitle(p))
+  of acPrint: tell(p, "print", rowTitle(p))
   of acShare:
-    if a > 0: discard share(text = rowTitle(a), url = rowUrl(a))
+    if p != 0: discard share(text = rowTitle(p), url = rowUrl(p))
   of acCopy:
-    if a > 0: copyLink(a)
+    if p != 0: copyLink(p)
   of acStyle: startStyle()
   of acBlock:
     let h = hostOf(rowUrl(a))
@@ -1620,8 +1656,8 @@ proc act*(k: ActKind) =
       if outlineOn: tell(a, "tell", """{"t":"outline"}""")
   of acMarkdown: tell(a, "tell", """{"t":"markdown"}""")
   of acLinkMd:
-    if a > 0:
-      putClipboardText("[" & rowTitle(a).multiReplace(("[", "("), ("]", ")")) & "](" & rowUrl(a) & ")")
+    if p != 0:
+      putClipboardText("[" & rowTitle(p).multiReplace(("[", "("), ("]", ")")) & "](" & rowUrl(p) & ")")
       tell2("Link copied")
   of acPart:
     if a > 0:
@@ -1630,11 +1666,10 @@ proc act*(k: ActKind) =
   of acRepair:
     if a > 0: repairOn = true
   of acLetters:
-    let id = if peeked.open: peeked.id else: a
-    if id != 0 and live(id) != nil and live(id).started:
+    if p != 0 and live(p) != nil and live(p).started:
       siteCard = false
-      giveKeys(id)
-      tell(id, "letters", "1")
+      giveKeys(p)
+      tell(p, "letters", "1")
   of acContacts: onTop = pnContacts
   of acReport: openReport()
   of acSeen:
@@ -1677,7 +1712,7 @@ proc act*(k: ActKind) =
   of acPlaces:
     keptPart = 1
     openLib(ltPasswords)
-  of acTop: tell(a, "tell", """{"t":"top"}""")
+  of acTop: tell(p, "tell", """{"t":"top"}""")
 
 proc nextTab*(d: int) =
   let l = m.order(m.at)
@@ -1696,7 +1731,9 @@ proc doKey*(name: string): bool =
   case name
   of "Ctrl+L", "Ctrl+K":
     let a = activeId()
-    if name == "Ctrl+L" and a > 0 and onTop == pnNone: startBar(rowUrl(a), a) else: startBar()
+    if name == "Ctrl+L" and peeked.open: startBar(peeked.url)
+    elif name == "Ctrl+L" and a > 0 and onTop == pnNone: startBar(rowUrl(a), a)
+    else: startBar()
   of "Ctrl+O":
     if peeked.open: keepPeek()
   of "F9": act(acSide)
@@ -1755,9 +1792,21 @@ proc quieted(id: int; kind: string; n: int): bool =
     let b = bombs.getOrDefault(id)
     bombs[id] = ((if b.times > 0 and ui.now - b.at < 5000: b.times + 1 else: 1), ui.now)
 
+proc shutWindows*() =
+  ## Closes every window that shows something of the page in front, when the private space locks.
+  closePeek()
+  endStyle()
+  for x in [addr barOpen, addr siteCard, addr finding, addr outlineOn, addr qrOn, addr partOn, addr repairOn, addr seenOn, addr sendAsk]: x[] = false
+  sel.on = false
+  if onTop == pnReader: onTop = pnNone
+  for i in countdown(asks.high, 0):
+    if asks[i].id > 0 and privateRow(tabOf(asks[i].j{"k"}.getStr)):
+      answer(asks[i].id, %*{"ok": false})
+      asks.delete(i)
+
 proc goBack*(): bool =
-  ## Back button: closes open panels first, then goes back in the page, then to the opener tab. Returns false if there
-  ## is nothing left.
+  ## Back button: closes the window in front first, in the order they are drawn, then goes back in the page, then to the
+  ## opener tab. Returns false if there is nothing left. tests/windows.nim checks it.
   result = true
   let a = activeId()
   let l = live(a)
@@ -1769,14 +1818,18 @@ proc goBack*(): bool =
       answered(tabOf(q.j{"k"}.getStr))
       answer(q.id, %*{"ok": false})
     asks.delete(0)
-  elif siteCard: siteCard = false
+  elif downsOpen: downsOpen = false
   elif playingOn: playingOn = false
   elif outlineOn: outlineOn = false
+  elif spaceEdit >= 0: spaceEdit = -1
+  elif peeked.open and not (sel.on and sel.id == peeked.id):
+    let p = live(peeked.id)
+    if p != nil and p.canBack: tell(peeked.id, "back") else: closePeek()
+  elif siteCard: siteCard = false
   elif choosing: (choosing = false; chosen.clear())
   elif extPopup.id != 0:
     closeTab(extPopup.id)
     extPopup = (0, "", 0)
-  elif spaceEdit >= 0: spaceEdit = -1
   elif finding:
     finding = false
     tell(a, "find", "", "1")
@@ -1787,9 +1840,6 @@ proc goBack*(): bool =
   elif sel.on:
     sel.on = false
     tell(sel.id, "selection", "UNSELECT")
-  elif peeked.open:
-    let p = live(peeked.id)
-    if p != nil and p.canBack: tell(peeked.id, "back") else: closePeek()
   elif sideFloat: sideFloat = false
   elif l != nil and l.full and pip.id != a: tell(a, "exitfull")
   elif onTop == pnNote and noteId > 0:
@@ -2238,7 +2288,7 @@ proc said(event: string; j: JsonNode) =
       for i, d in downs:
         if d.url == j{"url"}.getStr and d.url.len > 0 and d.state == "done": had = i
       let old = if had >= 0: downs[had] else: Down()
-      downs.insert(Down(id: n, at: ui.now, since: ui.now, private: privateRow(activeId())), 0)
+      downs.insert(Down(id: n, at: ui.now, since: ui.now, private: (if activeId() == 0 or peeked.open: m.cur.private else: privateRow(activeId()))), 0)
       at = 0
       if had >= 0: tell2("You already have this file. Downloading it again", proc () = onOpenDown(old), "Open It")
       else: tell2(tr("Downloading") & " " & j{"name"}.getStr, proc () = openLib(ltDownloads), "Show")
@@ -2398,7 +2448,9 @@ proc said(event: string; j: JsonNode) =
     filmCheck.hdcp = j{"hdcp"}.getStr
   of "notify":
     let n = j{"id"}.getInt
-    if n > 0: discard notify(j{"title"}.getStr, j{"text"}.getStr & "\n" & hostOf(j{"from"}.getStr), tag = "web:" & $n)
+    if n > 0:
+      if j{"private"}.getBool: discard notify(tr("Private page"), "", tag = "web:" & $n)
+      else: discard notify(j{"title"}.getStr, j{"text"}.getStr & "\n" & hostOf(j{"from"}.getStr), tag = "web:" & $n)
   of "cleared": tell2("Cleared")
   of "back":
     if j{"t"}.getStr == "hosts": sendHosts()
@@ -2445,8 +2497,11 @@ proc tellMedia*() =
   var at = l.media.at + (if l.media.playing: float(ui.now - l.media.since) / 1000 else: 0)
   # looping sound: keep the position below the length, or it updates every frame
   if l.media.duration > 0: at = min(at, l.media.duration)
-  setNowPlaying(NowPlaying(title: (if l.media.title.len > 0: l.media.title else: rowTitle(id)),
-    artist: (if l.media.artist.len > 0: l.media.artist else: hostOf(rowUrl(id))), album: l.media.album, artPath: l.media.art,
+  # Android shows this on the lock screen, so a private page gives no title, site or picture
+  let hidden = privateRow(id)
+  setNowPlaying(NowPlaying(title: (if hidden: tr("Private page") elif l.media.title.len > 0: l.media.title else: rowTitle(id)),
+    artist: (if hidden: "" elif l.media.artist.len > 0: l.media.artist else: hostOf(rowUrl(id))),
+    album: (if hidden: "" else: l.media.album), artPath: (if hidden: "" else: l.media.art),
     playing: l.media.playing, positionMs: int(at * 1000), durationMs: (if l.media.duration > 0 and l.media.duration < 1e7: int(l.media.duration * 1000) else: 0),
     canNext: l.media.next, canPrevious: l.media.prev, canSeek: l.media.seek))
   for k in mediaKeys():

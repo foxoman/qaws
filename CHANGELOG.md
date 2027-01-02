@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.11.1
+
+Private space
+
+- Fixed: a Peek or quick window from the private space stayed on the screen after the space was locked. It closes now, like
+  the cards that show something of a private page.
+- Fixed: the media notification, which Android also shows on the lock screen, named the site of a private page. It only says
+  *Private page* now. The same for notifications from private pages.
+- Fixed: a page in such a window was not treated as private everywhere. Its zoom level, its icon and its search engine could
+  be saved.
+
+Peek and quick window
+
+- Shortcuts work on the page you see. Reload, back, forward, zoom, print and copy link went to the page behind it.
+- Commands that need a tab, for example find, pin, reader and split view, turn the window into a tab first.
+- A tab, a space or a panel that you open comes to the front. It stayed hidden behind the window.
+
+Back button
+
+- Back closes the downloads list. It went back in the page or left the app.
+- With two windows open, Back always closes the one in front.
+
+Graphics
+
+- Fixed: when Android took the GPU away for a moment, for example because its driver restarted, the UI stayed slow until the
+  app was closed. Qaws gets the GPU back by itself now.
+
+Kit
+
+- Uses Retro Nim UI 0.99.62. The page behind a dialog is dimmed, and bold text in the system font uses the real bold letters.
+
+Tests
+
+- New test that opens every window, card, menu and question and closes each with Back and with a tap beside it.
+- Random input now also changes the window size, sends the app to the background and reports low memory.
+
 ## 1.11.0
 
 Private space

@@ -21,7 +21,7 @@ const
     "gone": "how k", "heard": "end text why", "homeput": "ok", "iconmade": "id ok out", "key": "name", "keyup": "name",
     "lang": "error from k now to", "langs": "to", "leaves": "k url", "logins": "saved", "look": "k",
     "media": "album art artist at k next of off on prev seek title", "memory": "all free list", "menu": "alt k link src text type x y",
-    "netback": "", "nettrouble": "", "noapp": "mime url", "nofolder": "", "notify": "from id tag text title", "offer": "k", "openurl": "url",
+    "netback": "", "nettrouble": "", "noapp": "mime url", "nofolder": "", "notify": "from id tag text title private", "offer": "k", "openurl": "url",
     "other": "k tapped url", "paint": "k", "parted": "card h path w", "places": "saved", "pressed": "k", "preview": "k url", "progress": "k p",
     "pull": "by done k up", "reads": "on", "ready": "version", "renew": "got path size state why", "secure": "by excused host k none ok",
     "select": "can flags h k text w x y", "serve": "body id", "served": "no", "shape": "", "shot": "name uri", "shown": "k", "slept": "k",

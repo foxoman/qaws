@@ -9,7 +9,7 @@ const Arabic* = @[
   ("Duplicate Tab", "تكرار التبويب"), ("Rename", "إعادة تسمية"), ("Move to Space", "نقل إلى مساحة"), ("Close Tabs Below", "إغلاق ما تحته"),
   ("Unload Page", "إلغاء تحميل الصفحة"), ("Back to the Pinned Page", "العودة إلى الصفحة المثبتة"), ("Pin the Current Page Instead", "تثبيت هذه الصفحة بدلها"),
   ("Delete", "حذف"), ("New Folder", "مجلد جديد"), ("New Folder Inside", "مجلد جديد بداخله"), ("Open All", "فتح الكل"), ("Delete Folder", "حذف المجلد"),
-  ("Tab closed", "أُغلق التبويب"), ("No closed tabs", "لا تبويبات مغلقة"), ("Undo", "تراجع"), ("Private", "خاص"), ("Space", "مساحة"), ("Spaces", "المساحات"),
+  ("Tab closed", "أُغلق التبويب"), ("Page closed", "أُغلقت الصفحة"), ("Private page", "صفحة خاصة"), ("No closed tabs", "لا تبويبات مغلقة"), ("Undo", "تراجع"), ("Private", "خاص"), ("Space", "مساحة"), ("Spaces", "المساحات"),
   ("New Space", "مساحة جديدة"), ("Another space?", "مساحة أخرى؟"), ("Name, Icon and Color...", "الاسم والأيقونة واللون..."), ("Move Earlier", "نقل إلى ما قبل"),
   ("Move Later", "نقل إلى ما بعد"), ("Close Private Space", "إغلاق المساحة الخاصة"), ("Delete Space", "حذف المساحة"), ("Clear Today's Tabs", "أرشفة تبويبات اليوم"),
   ("Clear", "مسح"), ("Drag tabs here to keep them", "اسحب التبويبات إلى هنا لتثبيتها"), ("Moved to", "نُقل إلى"), ("Home", "الرئيسية"), ("New", "جديد"),

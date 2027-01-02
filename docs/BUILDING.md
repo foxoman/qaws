@@ -163,6 +163,16 @@ The second one runs the app and sends random engine events (`tests/fuzz_events.n
 `QAWS_FUZZ_LOG=file` writes all events, so after a crash the last line is the cause. The kit's `tests/faults/faults.c` can
 be loaded with `LD_PRELOAD` to make system calls fail as well.
 
+## Windows and the Back button
+
+```sh
+nim c -d:release -d:useMalloc -d:qawsWindows -d:retroCheck -o:build/windows src/qaws.nim
+QAWS_DATA=/tmp/windows RETRO_SIZE=1280x800 RETRO_TOUCH=1 RETRO_SNAPSHOT=/tmp/w.png RETRO_SCRIPT="wait:300" build/windows
+```
+
+Opens every window, card, menu and question and closes it with Back and with a tap beside it (`tests/windows.nim`). Each must
+close alone. Also try `RETRO_SIZE=360x800`. A new window goes into `winList`.
+
 ## Memory
 
 `sh tools/memory.sh` prints the memory of each process. Qaws uses one process for the app, the engine and the GPU, and a

@@ -12,6 +12,7 @@ import retroui, retroui/[system, device, allow, notify, gpubackend]
 from std/unicode import runeSubStr
 from retroui/uirelays/services import nil
 from retroui/typeset import systemGlyph
+from retroui/gfx import gpuAgain, gpuComing
 import qaws/[keeping, model, omni, engine, state, look, acts, side, bar, prompts, pages, panels, phone, easel, notes, tips, speed, getlist, backup, setlist, renew, photos, words, cards, codes, films, bring, more, moves, serve, devices]
 
 var
@@ -41,6 +42,9 @@ var
   refusedAt = 0                    # time of the last "storage full" message
   secretTold = (false, false)      # FLAG_SECURE is set for a private space or the passwords
   coverTold = false                # overlays of other apps are blocked
+  gpuHad = false                   # the GPU has drawn the UI
+  gpuAsked = 0                     # time a new surface was requested after the GPU was lost
+  gpuTries = 0
 
 proc language() =
   ## Sets the UI language. Arabic is mirrored.
@@ -62,7 +66,34 @@ proc screenKind() =
   if engineVersion.len > 0 and (prefs.seen != 0 or prefs.seenBy.len > 0): tellNames()
   if engineVersion.len > 0: tellEngine(isDark())
 
+proc gpuTend() =
+  ## Called once per frame. Gets the GPU back after Android took it away, for example because its driver restarted. The kit
+  ## draws the next frames without it, and then Android refuses the GPU on that surface. Without this the UI was drawn
+  ## without the GPU, and slowly, until the app was closed. So the UI gets a new surface.
+  if drawnWithGpu():
+    gpuHad = true
+    gpuAsked = 0
+    return
+  if not gpuHad or ui.paused or gpuTries > 3: return
+  if gpuComing():
+    # the kit tries it once by itself, a few frames later
+    drawAllAnew()
+    wakeIn(16)
+  elif gpuAsked == 0:
+    inc gpuTries
+    if gpuTries > 3: troubles.add "the GPU was lost and did not come back: " & gpuDescription()
+    else:
+      gpuAsked = max(1, ui.now)
+      ask("surface")
+      wakeIn(4050)
+  elif ui.now - gpuAsked > 4000: gpuAsked = 0
+
+backHooks.add proc () {.nimcall.} =
+  # The window has a new surface. Nothing has drawn on it yet, so this is the moment to start the GPU.
+  if gpuHad and not drawnWithGpu(): gpuAgain()
+
 when defined(qawsFuzz): include ../tests/fuzz_events
+when defined(qawsWindows): include ../tests/windows
 
 proc begin() =
   ## First frame: load the saved data, start the engine, open the last tab.
@@ -260,6 +291,7 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
     renewBack()
   when defined(qawsLog):
     if ui.paused: echo "QAWS away: frame ", ui.frameNo, " at ", ui.now
+  when defined(android): gpuTend()
   language()
   screenKind()
   if ord(isDark()) != darkWas:
@@ -275,6 +307,8 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
   settle()
   lockTend()
   keepPrivate()
+  peekTend()
+  when defined(qawsWindows): windowsStep()
   let a = activeId()
   let l = live(a)
   if onTop == pnNone and l != nil and l.tone.a > 0: pageTone = l.tone
@@ -299,6 +333,8 @@ app "Qaws", 1280, 800, version = Version, id = AppId, gpu = gmGpu, zoom = unitNo
       # it was opened again before Android had removed the window.
       cancelClose()
       when defined(android): minimizeApp()
+    else:
+      when defined(qawsWindows): leftApp()
 
   if full: fill(whole, color(0, 0, 0)) else: drawGround(whole)
 

@@ -1,0 +1,4 @@
+• A quick window from the private space closes when the space is locked
+• Shortcuts in Peek work on the page you see
+• Back closes the downloads list and always the window in front
+• New version of the UI kit
